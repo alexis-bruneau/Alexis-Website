@@ -1,0 +1,197 @@
+# Listing agent: "find me the 5 best homes" (design proposal)
+
+**Status: proposal only (2026-11-23, branch `Rag-listing`). No code, blob or workflow was changed.** Builds on P1
+(DECISIONS.md:439-446). Facts about the data come from the read-only silver cache at `redfin/valuation/.cache/`
+(pulled 2026-11-23 by the valuation EDA on `feature/ml-price-estimator`) and from that branch's
+`redfin/valuation/eda/outputs/02_inventory.txt` ("inventory" below). Model prices are from the Claude API reference
+cached 2026-11-03; embedding prices were **not verified**.
+
+## 0. Answers from the code
+
+**Which listings have descriptions?** Only sold ones. `transform.text` reads `store.list_bronze()`
+(text.py:62), which keeps only three-part names `bronze/<day>/<file>` (azure_store.py:66-73), so `bronze/active/<day>/<MLS>`
+pages (four parts) are never read. It writes `property_id, MLS, text, bronze_day` (text.py:42, :90). The cache confirms it:
+**0 of 1,122 active MLS numbers have a `listing_text` row.** `transform.active` already opens every active page it uses
+(active.py:72) but keeps only events, type and image (active.py:45-61). The active census has `listingRemarks` (a short
+preview, see `tests/fixtures/search_homes.json`) that `census_row` drops (parsing.py:345-379).
+
+**Smallest change that adds active text without breaking an invariant:** in `transform.active`, call
+`parsing.extract_remarks(html)` (parsing.py:228-242) on the page `build_rows` already reads, and write a third output,
+`silver/active/listing_text.parquet` (`mls, text, page_day, as_of`), next to `OUT_BLOB` / `RECONCILED_BLOB` (active.py:37-38,
+189-190). It is under `silver/active/` like D8, does not end in `listed_properties.parquet` (redfin/CLAUDE.md:56), adds no
+download (the HTML is already in memory), and dates come from the census day (active.py:157-158), never the clock. It is
+written every run, so a delisted home's text disappears with its row. A separate file rather than a column follows D10's
+reasoning (DECISIONS.md:88-95).
+
+**How many rows?** Sold: 8,977 listings, every one with text, median 1,293 characters (p10 769, p90 1,917), about
+2.9 M tokens in total (inventory §10). Active: 1,122 listings as of 2026-11-22, out of 4,555 in the census; the snapshot grows
+by up to 200 pages a day (D14). Even at full coverage that is under 15,000 documents. **No vector store is needed:**
+15,000 × 1,024 float32 is 60 MB, and a full dot product over it takes milliseconds in numpy. The app already holds both
+frames in memory (main.py:413-447).
+
+**Structured fields for hard filters** (active, `silver/active/listings.parquet`, columns from `census_row` and `build_row`):
+`list_price`, `beds`, `baths`, `property_type_name` (grouped by `property_group`), `latitude`/`longitude`,
+neighbourhood id (assigned at read time, main.py:435-447), `days_on_market`, `cumulative_dom`, `price_changes`,
+`last_change_*`, `price_vs_original`, `hoa` (parsing.py:365; 33% filled, 100% of condos), `lot_size` (62%, units unclear),
+`is_new_construction`, `postal_code`. The filter code exists: `apply_active_filters` (active_filters.py:47-). Sold adds sale
+price, date and the sale metrics (ARCHITECTURE.md:206-211). **Text-only today:** backyard (57% of texts mention a yard),
+renovated kitchen (46% renovation words), garage (36%; 0% of active pages carry the amenity field, inventory §11),
+quiet street (8%), pool, in-law suite. Finished basement (45%) and parking become structured if P8 lands (basement on 92%
+of active pages).
+
+**Language and boilerplate.** The text is English: only 6 of 8,977 descriptions have an accent density over 0.3%, and
+the ones sampled are English with accented names. The feed is the TRREB board's (`TREB #`, parsing.py:74-77). "French" hits
+are mostly "French doors" (201). Visitors may still type French. Boilerplate that would skew keyword retrieval:
+"irrevocable" offer terms 9.2%, brokerage / "book a showing" 6.8%, open house 3.8%, leftover `* *` banners 1.9%, 22 exact
+duplicate texts. 91 texts hit about 2,000 characters, which looks like a feed cap (truncated). Steering language is common
+in the source: "school" 49.6%, "safe" or "family-friendly" 16.8%.
+
+**Where it would run.** Not GitHub Pages (static; `build_site.py:14-15` excludes the Redfin pages). The Flask app on
+Azure Container Apps `ca-alexis-web` (D25), one gunicorn worker with **4 threads** (Dockerfile:47, D24). Secrets: `.env`
+loaded by `redfin.config` (config.py:25) and `app/main.py:35`; in production the Container App secret `conn` (CLAUDE.md).
+There is no rate limiting in the app today. The client IP is reliable behind the proxy (main.py:223-224).
+
+## 1. Recommended architecture: hybrid, deterministic where possible
+
+```
+visitor msg ─► POST /ask (SSE)  app/main.py, thin route
+                │
+                ▼
+   [1] criteria update   Haiku 5.5, structured output ─► SearchState {hard, soft[], near[], exclude[], like[]}
+                │            (state echoed by the client; no server-side chat store)
+                ▼
+   [2] hard filters      pandas: apply_active_filters + area + hoa/near-station   (redfin.analytics, existing)
+                │            too few? ─► [2b] relax in code, record what was relaxed
+                ▼
+   [3] shortlist ~40     BM25 over cleaned text, query = soft terms + LLM synonyms  (+ embeddings if phase 2 earns it)
+                ▼
+   [4] rerank to 5       Sonnet 5.5, structured output: mls ∈ enum(candidates), quote, reason
+                ▼
+   [5] verify            code: quote is a substring of that listing's text, else drop the claim
+                ▼
+   stream answer + 5 MLS ─► map highlights pins, opens listing panel
+```
+
+| Stage | What | Where (new unless noted) | Reads |
+|---|---|---|---|
+| 1 Criteria | one LLM call, JSON schema; also writes 3-8 English synonyms per soft criterion and a clarifying question only when needed | `redfin/src/redfin/search/criteria.py` | previous state + last 4 turns |
+| 2 Filters | pure pandas, reuses the map's filters so the agent and the map agree | `search/retrieve.py` calling `redfin.analytics.active_filters` (existing) | active frame (main.py:435) |
+| 2b Relax | fixed order: soft criteria, area +50%, price +5%/+10%, beds −1; each step logged in the state | `search/relax.py` | |
+| 3 Shortlist | BM25 (pure Python, built once per data load like `sold_frame`) over text with boilerplate sentences cut | `search/text_index.py`, `search/clean.py` | `silver/active/listing_text.parquet` |
+| 4 Rerank | one LLM call over ~40 candidates (structured fields + text, delimited as data) | `search/rerank.py` | shortlist |
+| 5 Verify | substring check, MLS ⊆ candidates, hard-filter re-check | `search/verify.py` | |
+
+Cleaning lives in `search/clean.py`, at read time, as D10 says ("cleaning belongs to the embedding step"). Nothing new is
+stored for the first version.
+
+## 2. Alternatives
+
+| | Cost / search turn | Latency | Soft-criteria quality | Build | Fit |
+|---|---|---|---|---|---|
+| A. LLM tool use over DuckDB + `ILIKE` | ~$0.03-0.10 (several tool rounds) | 5-15 s | weak: misses paraphrase ("big lot" vs "backyard"); text-to-SQL can drop filters silently | small | good (DuckDB already there) but hard to verify |
+| B. Embeddings + vector search, then filters | <$0.001 query embed + rerank if any | 1-3 s | good recall, no reasons; numbers ("under 750k") handled poorly | medium; numpy in memory is enough, `vss` or hosted store add nothing at 15k rows | needs an offline embedding pass and a new prefix |
+| **C. Hybrid (P1 "(c)")**: SQL/pandas filters → BM25 (+opt. embeddings) → LLM rerank with quotes | **~$0.05 Sonnet rerank, ~$0.003 Haiku rerank** | 3-6 s, streamed | best: exact filters + quoted evidence | medium | best: reuses `apply_active_filters`, nothing new in Azure for v1 |
+| D. Offline LLM enrichment to a features table | ~$0.6 one-off for 10k listings on Haiku 5.5 Batch (50% off), then free queries | <1 s | good only for the fixed list of features; "quiet street", "south-facing" never covered | medium; schema change per feature | overlaps P8, which gets basement/parking/sub-type/fee from page JSON deterministically and free |
+| E. C, but BM25 + LLM query expansion first, embeddings only if the eval shows a recall gap | as C | as C | close to C on concrete criteria (measure) | smallest | no offline pass, no new prefix, no new provider |
+
+**Recommendation: E, growing into C.** Change my mind: if recall@40 of BM25+expansion is below ~85% of embeddings' on
+the eval set, add embeddings (C). If Haiku 5.5 rerank matches Sonnet 5.5 within 0.05 precision@5, use Haiku everywhere.
+If P8 lands, its fields become hard filters and D is unnecessary. Use D only if a feature is asked for so often that it
+should be a filter on the map too.
+
+## 3. What to consider
+
+**Data.** Active first: buyers want what is for sale. Sold "what sold like this" is the same pipeline over the sold
+frame and `listing_text.parquet`, with a "sold on <date> for $X" label; phase 4. Stale rows: a home sold after the last
+`transform.sold` still shows as active (STATUS.md known issues); the answer says "as of <as_of>" and links the Redfin page.
+Only 1,122 of 4,555 census listings have a page, so say "searched N listings with descriptions". Everything rebuilds
+from bronze. Embeddings, if added, are derived and not deterministic API output, so they belong in **`gold/search/`**
+keyed by `(key, sha256(text), model)`, incremental by text hash. `gold/` is a new prefix (invariant, redfin/CLAUDE.md:50),
+already requested by P10, so decide it once.
+
+**Correctness.** The rerank schema makes `mls` an enum of the candidate MLS numbers, so a made-up listing cannot validate.
+Every reason carries a `quote`. Code checks it is an exact (whitespace-normalised) substring of that listing's text and
+drops the claim if not. Structured claims (price, beds) come from the row, not the model. Fewer than 5 matches: show
+them and say so. Relaxation happens in code and is stated: "Nothing under $600k mentions a garage; these 5 relax the price
+to $640k."
+
+**Conversation.** Search on the first turn when there is at least one anchor (price, area, type or beds). Otherwise ask
+one question, never two in a row, and attach a refining question to results instead. The state object is the source of
+truth. "Cheaper" becomes `max_price × 0.9`, "drop the backyard" removes a soft term, "more like #2" adds #2's top terms
+and its type and price band. Only the last 4 turns go to the model.
+
+**Model and cost.** Extraction: Haiku 5.5 ($0.10/$0.50 per MTok), effort `low`. Rerank: Sonnet 5.5 ($2/$10, cache reads
+$0.10), effort `low`, to compare against Haiku. The system prompts and schemas are a fixed, cached prefix. One search turn
+is about 40 candidates × ~400 tokens + 2k instructions ≈ 18k input and ~1.5k output: **≈ $0.05 on Sonnet, ≈ $0.003 on
+Haiku**. A 3-search conversation costs ≈ $0.15 or ≈ $0.01. Embeddings, if needed: Anthropic has none of its own. Use Voyage
+(price not verified) or a small local model run offline. The whole corpus is ~3 M tokens, so cents either way.
+
+**Hosting and security.** `ANTHROPIC_API_KEY` as a Container App secret, like `conn`; never in the browser or a
+workflow. Only phase 4 (offline embeddings) would add a GitHub secret. **Threads:** a streamed answer holds one of 4
+threads for 5 s, so a few chatters would stall the map. Cap concurrent `/ask` at 2 (semaphore, "busy, try again"), and raise
+`--threads` once measured. Rate limit per visitor hash (the analytics salt scheme, ANALYTICS.md:42-47): 15 turns/hour,
+40/day. Set a global daily token budget in process (one worker, D24, so one counter) and a monthly spend limit in the Anthropic
+Console (verify it is available for the account). Log only counts, tokens, latency and the returned MLS numbers; never the
+message text or the IP. Prompt injection: listing text goes in delimited data blocks with an instruction that it is
+untrusted. The model has no tools with side effects and cannot fetch URLs, and the verifier and the enum bound what it can
+output.
+
+**Fairness.** Familial status, race and other protected grounds apply to housing in Ontario (Human Rights Code). The agent
+does not rank or filter on "safe", "good for families", "nice people", schools' demographics or crime. It answers once that
+it can't judge that, and offers objective criteria instead: bedrooms, yard, distance to a park, school or station if
+we add those layers. The verifier also drops quotes like "family-friendly neighbourhood" used as a reason. MLS content:
+redfin/CLAUDE.md:91-92 says never redistribute raw listing data. Short quotes (≤ 25 words) plus a link to the listing is
+the most this should show, and only to a limited audience (open question 3).
+
+**UI.** An "Ask" tab on `/ottawa_active`, next to Insights | Listings | Areas (D18). On phones it is a full-height
+sheet. Results reuse the existing markers: highlight 5 pins, number them 1-5, fit the map to them, and open the listing panel
+through `showListings()` (D23). Stream with SSE from Flask. `active.js` is already off the Pages build (build_site.py:15).
+
+**Evaluation.** 20 hand-written requests on a frozen snapshot (the cache, as of 2026-11-22). Include 3 steering
+probes, 2 French ones, 2 impossible ones and 3 refinement chains. Label by pooling: the union of the top 10 from every method
+is graded 0/1/2 once. Metrics: precision@5 and nDCG@5; evidence validity (automated substring check, target 100%);
+invented MLS (must be 0); hard-filter violations (must be 0); honest relaxation; correct refusals. Retrieval-only recall@40
+compares ILIKE, BM25, BM25+expansion and embeddings for free. Only the best two get the LLM rerank: 20 × 2 models ×
+~$0.05 ≈ $2 per full run.
+
+## 4. Phased roadmap
+
+| Phase | Ships | Files | Tests | Production workflows | Size |
+|---|---|---|---|---|---|
+| 0 | active descriptions | `transform/active.py` (third output), `run/verify.py` (text file as of census day), STATUS, DECISIONS | fixture page → text row; output name not `*listed_properties.parquet`; same rows on re-run | `daily_scrape.yml` unchanged, but the run it calls (`run.daily`, step 7) writes one more blob; say so in the PR | ½ day |
+| 1 | CLI over local parquet, no UI: `python -m redfin.search.cli --data redfin/valuation/.cache "3 bed …"` | new `redfin/src/redfin/search/` (criteria, retrieve, relax, clean, text_index, rerank, verify), `anthropic` in a `search` extra | fake LLM client; relax order; verifier rejects a bad quote and a foreign MLS; filters equal the map's | none | 2-3 days |
+| 2 | eval harness + decision | `redfin/search/eval/requests.yaml`, `eval.py`, committed aggregate scores | metric functions | none | 1-2 days + labelling |
+| 3 | web: `POST /ask` (SSE), rate limit, spend cap, Ask tab | `app/main.py` (thin route), `static/js/active.js`, `templates/ottawa_active.html`, `Dockerfile` threads, `requirements.txt` | Flask test client: limits, 429, no key → 503, response MLS ⊆ snapshot | `deploy_azure.yml` redeploys on merge; Pages unaffected | 3-4 days |
+| 4 | optional: embeddings in `gold/search/`, sold "like this" mode | `run/daily.py` step, `search/embed.py` | incremental by hash | `daily_scrape.yml` gains an embedding secret | 2 days |
+| 5 | P8 fields as filters (basement, parking, sub-type, fee) | `search/retrieve.py` | | as P8 | ½ day after P8 |
+
+## 5. Open questions for you
+
+1. **Monthly budget.** Recommend a **$20/month** Console limit plus an in-app daily cap of $1. That is ~130 Sonnet
+   conversations or ~2,000 Haiku ones a month.
+2. **Scope.** Recommend **active only** for v1; sold "what sold like this" in phase 4.
+3. **Public or private.** Recommend **private first** (an access code or allow-list) until P2 (public container) and the
+   MLS-content question are settled, then public with short quotes only.
+4. **Provider.** Recommend **Anthropic: Haiku 5.5 for criteria, Sonnet 5.5 for rerank** (switch to Haiku if the eval allows),
+   no embeddings until phase 2 shows the need.
+5. **`gold/` prefix.** Recommend deciding it together with P10, since phase 4 and the valuation scores both need it.
+
+## Proposed DECISIONS.md entry (not written; P6-P11 are taken on `feature/ml-price-estimator`)
+
+```
+## P12. Listing agent: hybrid filter → BM25 → LLM rerank with verified quotes, active listings first
+- **Date**: 2026-11-23 (branch `Rag-listing`; design in docs/LISTING_AGENT.md). Refines P1 for listing search.
+- **Question**: how should a visitor's plain-language request return the 5 best-matching listings with evidence?
+- **Proposal**: (1) `transform.active` also writes `silver/active/listing_text.parquet` (mls, text, page_day, as_of) from the
+  page it already reads; (2) a pure `redfin.search` package: an LLM turns the conversation into a structured search state,
+  hard filters reuse `redfin.analytics.active_filters`, relaxation is done in code and stated, a BM25 shortlist (~40) over
+  text cleaned at read time, an LLM rerank whose MLS field is an enum of the candidates, and a code check that every quote
+  is a substring of that listing's text; (3) a rate-limited, spend-capped `POST /ask` on the Flask app, key only in the
+  Container App secrets, no message text or IP logged; (4) embeddings only if the 20-request eval shows a recall gap,
+  then in `gold/search/` (with the P10 prefix decision).
+- **Why**: under 15k documents fit in memory, so no vector store; English-only text with concrete vocabulary suits BM25
+  plus LLM synonyms; the enum and substring check make invented listings and unsupported claims impossible to show.
+- **Alternatives considered**: text-to-SQL with ILIKE (misses paraphrase, hard to verify); embeddings first (new prefix and
+  provider before a measured need); offline LLM enrichment (fixed feature list; P8 covers the structured part for free).
+- **Status**: proposed
+```
