@@ -570,6 +570,22 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   recent sales. School ratings are empty and the school data is from 2021.
 - **Status**: accepted (active tables: written by the daily run after merge; sold tables: silver_v2, switch pending)
 
+## D33. The two maps are the pages search engines list on quartierinsights.ca
+- **Date**: 2026-11-28
+- **Context**: the domain had no sitemap, robots.txt, descriptions or canonical addresses, the maps' only heading was the
+  phone's "Listings" title, and the portfolio pages answered on the same domain as on GitHub Pages.
+- **Decision**: `/ottawa_map` and `/ottawa_active` each carry a title, description, canonical address, social preview tags,
+  icons, and a visible `h1` that opens a short introduction (`#aboutMap`, in the HTML, no script). `/robots.txt` allows
+  everything (search engines run the pages, which call the data routes); `/sitemap.xml` lists the two maps. `/` on the map
+  hosts answers **301** (was 302), cached by browsers for one day. Every other file from `templates/` is sent with
+  `X-Robots-Tag: noindex` on the map hosts only.
+- **Alternatives rejected**: hidden text for search engines (against their guidelines); a search page per address or listing
+  (redistributes listing data, see "Redfin rate limits and Terms of Use"); a canonical link from the domain's portfolio
+  pages to GitHub Pages (more templates to edit for pages that should simply not be listed).
+- **Consequences**: the public address is written in `app/main.py` (`SITE_URL`) and in both map templates; change them
+  together. On desktop the heading is hidden while the list or table panel is open, where the control pill takes its place.
+- **Status**: accepted (not deployed)
+
 ## P1. RAG / Q&A design over listings and insights
 - **Date**: 2026-11-21
 - **Question**: how should "ask a question about the market" work?

@@ -1,4 +1,4 @@
-from flask import Flask, render_template, request, jsonify, send_file, send_from_directory, redirect
+from flask import Flask, Response, render_template, request, jsonify, send_file, send_from_directory, redirect
 import hmac
 import os
 import duckdb
@@ -251,7 +251,7 @@ def is_map_host():
 
 @app.after_request
 def count_map_pageview(response):
-    """Counts a view of the sold map (analytics.TRACKED_PATHS). On the map hosts "/" answers 302 and the visit is counted
+    """Counts a view of the sold map (analytics.TRACKED_PATHS). On the map hosts "/" answers 301 and the visit is counted
     at /ottawa_map; on any other host "/" is the portfolio home page, which is not counted."""
     if request.path != "/" or is_map_host():
         analytics.track_request(request, response)
@@ -261,9 +261,12 @@ def count_map_pageview(response):
 @app.route("/")
 def home():
     if is_map_host():
-        # A relative Location, so the browser keeps https (behind Azure's proxy this app only sees http)
-        response = redirect("/ottawa_map")
+        # A relative Location, so the browser keeps https (behind Azure's proxy this app only sees http).
+        # Permanent (301), so search engines list /ottawa_map; browsers may reuse the answer for a day only, which
+        # leaves "/" free to become its own page later.
+        response = redirect("/ottawa_map", code=301)
         response.autocorrect_location_header = False
+        response.headers["Cache-Control"] = "public, max-age=86400"
         return response
     return render_template("index.html")
 
@@ -326,10 +329,34 @@ def ottawa_map():
 def ottawa_active():
     return render_template("ottawa_active.html")
 
+# ---------------- Search engines -------------------------------------------
+# The one address search engines should list; each map template repeats it in its canonical and social preview tags.
+SITE_URL = "https://quartierinsights.ca"
+SITEMAP_PATHS = ("/ottawa_map", "/ottawa_active")
+
+
+@app.route("/robots.txt")
+def robots_txt():
+    """Everything may be crawled: search engines run the pages' scripts, which call the data routes."""
+    return Response(f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}/sitemap.xml\n", mimetype="text/plain")
+
+
+@app.route("/sitemap.xml")
+def sitemap_xml():
+    urls = "".join(f"  <url><loc>{SITE_URL}{path}</loc></url>\n" for path in SITEMAP_PATHS)
+    return Response('<?xml version="1.0" encoding="UTF-8"?>\n'
+                    f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n',
+                    mimetype="application/xml")
+
+
 # Restoring: Serve other HTML files (menu_bar, Contact, etc.)
 @app.route("/<path:filename>", methods=["GET"])
 def serve_static_html(filename):
-    return send_from_directory("../templates", filename)
+    response = send_from_directory("../templates", filename)
+    if is_map_host():
+        # The portfolio pages are also published on GitHub Pages: keep this domain's search results about the maps
+        response.headers["X-Robots-Tag"] = "noindex"
+    return response
 
 @app.route("/update-coordinates", methods=["POST"])
 def update_coordinates():

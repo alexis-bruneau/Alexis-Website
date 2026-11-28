@@ -5,6 +5,10 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Search engine basics for the maps** (D33, `feature/seo`, 2026-11-28, tested locally, **not deployed**): titles,
+  descriptions, canonical and social preview tags, icons, a heading with a short introduction, `/robots.txt`,
+  `/sitemap.xml`, a 301 from `/`, portfolio pages kept out of the domain's search results. **To do by hand after the
+  deploy:** submit `sitemap.xml` in Google Search Console and Bing Webmaster Tools.
 - **The data routes are rate limited** (D30, `feature/rate-limit`, 2026-11-28, tested locally, **not deployed**): 120
   requests a minute per visitor over the four map data routes, then HTTP 429 and a "wait a minute" message. It stops
   floods, not a patient scraper. **After the first deploy:** check that one visitor being limited does not limit others

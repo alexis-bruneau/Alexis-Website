@@ -4,8 +4,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ottawa Active Listings</title>
-  <link rel="icon" href="data:," />
+  <title>Ottawa Homes for Sale &amp; Price Cuts | QuartierInsights</title>
+  <meta name="description" content="Map of Ottawa homes for sale with asking prices, days on market and price cuts. See how long similar homes took to sell, by neighbourhood or radius." />
+  <link rel="canonical" href="https://quartierinsights.ca/ottawa_active" />
+  <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/static/images/favicon-192.png" />
+  <link rel="apple-touch-icon" href="/static/images/apple-touch-icon.png" />
+
+  <!-- ─── Social preview (links shared on LinkedIn, etc.) ── -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="QuartierInsights" />
+  <meta property="og:title" content="Ottawa Homes for Sale and Price Cuts" />
+  <meta property="og:description" content="Asking prices, days on market and price cuts for Ottawa homes for sale, on a map." />
+  <meta property="og:url" content="https://quartierinsights.ca/ottawa_active" />
+  <meta property="og:image" content="https://quartierinsights.ca/static/images/social-card.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
 
   <!-- ─── Vendor styles ─────────────────────────────────── -->
   <link href="https://cdn.jsdelivr.net/npm/nouislider@15.7.0/dist/nouislider.min.css" rel="stylesheet" />
@@ -27,9 +42,20 @@
     <a href="/ottawa_active" class="active" aria-current="page">Active</a>
   </nav>
 
+  <!-- ─── The page's heading; a short introduction opens under it ── -->
+  <details id="aboutMap" class="about-map">
+    <summary><h1>Ottawa homes for sale</h1><span class="about-ico" aria-hidden="true">ⓘ</span></summary>
+    <div class="about-body">
+      <p>QuartierInsights maps homes for sale in Ottawa. Compare asking prices, days on market and price changes, and see how long similar homes took to sell.</p>
+      <p>Search within a radius or by neighbourhood, and filter by asking price, days on market, bedrooms, property type and price changes.</p>
+      <p>Listings may be incomplete or out of date and are for general information only.</p>
+      <p><a href="/ottawa_map">See Ottawa sold house prices</a></p>
+    </div>
+  </details>
+
   <!-- ═══ PHONE · D: bottom tabs. Each tab is its own full-screen view; the map tab has only the map ═══ -->
   <div id="mTopBar" class="m-topbar m-only">
-    <div class="m-bar-text"><h1 id="mBarTitle">Listings</h1><span class="m-bar-sub" data-period-label></span></div>
+    <div class="m-bar-text"><p class="m-bar-title" id="mBarTitle">Listings</p><span class="m-bar-sub" data-period-label></span></div>
   </div>
   <div id="mSumStatus" class="m-sum-status m-only" hidden></div>
   <div id="mSelBar" class="m-selbar m-only" hidden></div>

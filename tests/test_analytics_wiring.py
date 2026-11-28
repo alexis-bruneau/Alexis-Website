@@ -40,8 +40,8 @@ def test_the_sold_map_is_counted(client):
 
 def test_the_front_door_redirect_counts_once_at_the_map(client):
     response = get(client, "/", Referer="https://www.reddit.com/r/ottawa/")
-    assert response.status_code == 302
-    assert client.jobs == []                                  # the 302 is not a view; the browser now asks for /ottawa_map
+    assert response.status_code == 301
+    assert client.jobs == []                                  # the 301 is not a view; the browser now asks for /ottawa_map
     get(client, "/ottawa_map", Referer="https://www.reddit.com/r/ottawa/")
     assert [j["referrer_host"] for j in client.jobs] == ["www.reddit.com"]
 
