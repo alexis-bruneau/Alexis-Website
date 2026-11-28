@@ -225,11 +225,14 @@ let circle = L.circle(handle.getLatLng(), {
 handle.on("drag", () => circle.setLatLng(handle.getLatLng()));
 handle.on("dragend", () => fetchFilteredPoints());
 
+// For controls that change step by step while a key is held (the radius box and the sliders): ask once they settle
+const fetchWhenSettled = afterPause(() => fetchFilteredPoints());
+
 radiusInput.addEventListener("change", () => {
   const r = Math.min(parseFloat(radiusInput.value) || 0, 60);
   radiusInput.value = r;
   circle.setRadius(r * 1000);
-  fetchFilteredPoints();
+  fetchWhenSettled();
 });
 
 
@@ -716,7 +719,7 @@ noUiSlider.create(slider, {
   tooltips: false
 });
 slider.noUiSlider.on("update", updateDateLabels);
-slider.noUiSlider.on("change", () => fetchFilteredPoints());
+slider.noUiSlider.on("change", () => fetchWhenSettled());
 updateDateLabels();
 
 
@@ -738,7 +741,7 @@ priceSlider.noUiSlider.on("update", (values) => {
   labelPriceMin.textContent = `$${minPrice.toLocaleString()}`;
   labelPriceMax.textContent = `$${maxPrice.toLocaleString()}`;
 });
-priceSlider.noUiSlider.on("change", () => fetchFilteredPoints());
+priceSlider.noUiSlider.on("change", () => fetchWhenSettled());
 
 // The filters the page sends: the same for the circle, the neighbourhood and the neighbourhood summary.
 function currentFilters() {
@@ -778,12 +781,14 @@ async function fetchFilteredPoints() {
     area = { type: "circle", center: [center.lat, center.lng], radius_km: circle.getRadius() / 1000 };
   }
 
+  let httpStatus;
   try {
     const res = await fetch("/filtered-points", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ area, filters }),
     });
+    httpStatus = res.status;
     const { points, summary, truncated, error } = await res.json();
     if (requestId !== pointsRequestId) return;   // a newer request is on its way
     if (error) throw new Error(error);
@@ -812,7 +817,7 @@ async function fetchFilteredPoints() {
     console.error("Failed to fetch filtered points:", err);
     if (requestId !== pointsRequestId) return;
     finishLoading();
-    setDataStatus("error", "Couldn't load the sales.", [{ label: "Try again", run: () => fetchFilteredPoints() }]);
+    setDataStatus("error", failureMessage(httpStatus, "Couldn't load the sales."), [{ label: "Try again", run: () => fetchFilteredPoints() }]);
     setChartEmpty(document.querySelector(".chart-container-full"), "Couldn't load the chart.");
   }
 }

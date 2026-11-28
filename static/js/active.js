@@ -102,11 +102,13 @@ const circle = L.circle(handle.getLatLng(), {
 }).addTo(map);
 handle.on("drag", () => circle.setLatLng(handle.getLatLng()));
 handle.on("dragend", () => fetchActivePoints());
+// For controls that change step by step while a key is held (the radius box and the sliders): ask once they settle
+const fetchWhenSettled = afterPause(() => fetchActivePoints());
 radiusInput.addEventListener("change", () => {
   const r = Math.min(parseFloat(radiusInput.value) || 0, 60);
   radiusInput.value = r;
   circle.setRadius(r * 1000);
-  fetchActivePoints();
+  fetchWhenSettled();
 });
 
 /************** VIEWS (insights footer <-> listings sidebar) **************/
@@ -206,7 +208,7 @@ priceSlider.noUiSlider.on("update", (values) => {
   document.getElementById("labelPriceMin").textContent = money(lo);
   document.getElementById("labelPriceMax").textContent = hi >= MAX_PRICE ? `${money(hi)}+` : money(hi);
 });
-priceSlider.noUiSlider.on("change", () => fetchActivePoints());
+priceSlider.noUiSlider.on("change", () => fetchWhenSettled());
 
 // Days on market: finer steps for the first weeks, where most of the movement is.
 const domSlider = document.getElementById("domRangeSlider");
@@ -219,7 +221,7 @@ domSlider.noUiSlider.on("update", (values) => {
   document.getElementById("labelDomMin").textContent = `${lo} day${lo === 1 ? "" : "s"}`;
   document.getElementById("labelDomMax").textContent = hi >= MAX_DOM ? `${hi}+ days` : `${hi} day${hi === 1 ? "" : "s"}`;
 });
-domSlider.noUiSlider.on("change", () => fetchActivePoints());
+domSlider.noUiSlider.on("change", () => fetchWhenSettled());
 
 document.getElementById("filterToggle").addEventListener("click", (e) => {
   L.DomEvent.stopPropagation(e);
@@ -307,12 +309,14 @@ async function fetchActivePoints() {
     area = { type: "circle", center: [center.lat, center.lng], radius_km: circle.getRadius() / 1000 };
   }
 
+  let httpStatus;
   try {
     const res = await fetch("/active-points", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ area, filters })
     });
+    httpStatus = res.status;
     const { points, summary, error, sold_curve, sold_sample, sold_window, extent } = await res.json();
     if (error) throw new Error(error);
     if (seq !== fetchSeq) return;   // a newer search (circle dragged, filter changed) is already on its way
@@ -337,7 +341,7 @@ async function fetchActivePoints() {
     console.error("Failed to fetch active listings:", err);
     if (seq !== fetchSeq) return;
     finishLoading();
-    setDataStatus("error", "Couldn't load the listings.", [{ label: "Try again", run: () => fetchActivePoints() }]);
+    setDataStatus("error", failureMessage(httpStatus, "Couldn't load the listings."), [{ label: "Try again", run: () => fetchActivePoints() }]);
     document.querySelectorAll(".chart-box").forEach((box) => setChartEmpty(box, "Couldn't load the chart."));
   }
 }

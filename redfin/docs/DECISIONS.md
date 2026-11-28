@@ -484,6 +484,26 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   beyond a wider box. Zoom limits are unchanged: zoomed all the way out, a wide screen shows more than the listings.
 - **Status**: accepted
 
+## D30. The map's data routes are rate limited per visitor, in memory
+- **Date**: 2026-11-28 (`feature/rate-limit`)
+- **Problem**: nothing limited requests (D28 "Not solved"). A script could call the data routes as fast as the app answers,
+  which on one replica (D28) slows the site for everyone and adds data transfer cost.
+- **Decision**: `/filtered-points`, `/active-points`, `/neighbourhood-summary` and `/active-neighbourhood-summary` share one
+  limit of 120 requests a minute per visitor, over a sliding window (`app/ratelimit.py`). Over it: HTTP 429 with
+  `Retry-After`, and the page says to wait a minute. The visitor is the address ProxyFix takes from Azure's proxy (IPv6: the
+  /64). `DATA_REQUESTS_PER_MINUTE` changes the number; 0 turns it off. The radius box and the sliders now wait 300 ms before
+  asking, so a held arrow key sends one request.
+- **Why in memory, and written here rather than Flask-Limiter**: the app is one process (D24, D28), so no shared store is
+  needed; addresses are never written to disk or logs (docs/ANALYTICS.md), where Flask-Limiter logs the key of a refused
+  request; and it is under 100 lines with no new dependency.
+- **Why 120**: a click sends one request, two in Neighbourhood mode. People behind one address (office, campus, mobile
+  carrier) share the limit, so it is set well above one person's use.
+- **Not solved**: this stops floods, not scraping. A full copy takes only a few dozen requests, well within the limit.
+  `/points.json`, the boundaries file, the pages and the public photo container (D31) are not limited.
+- **Consequences**: the count starts again on every deploy or restart. With more than one worker or replica each would count
+  on its own.
+- **Status**: accepted
+
 ## D31. Photos move to their own public container; redfin-data becomes private
 - **Date**: 2026-11-28 (`feature/private-container`). Supersedes P2.
 - **Problem**: `redfin-data` allowed anonymous reads because the map pages link photos directly, so bronze and silver were

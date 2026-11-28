@@ -5,6 +5,10 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **The data routes are rate limited** (D30, `feature/rate-limit`, 2026-11-28, tested locally, **not deployed**): 120
+  requests a minute per visitor over the four map data routes, then HTTP 429 and a "wait a minute" message. It stops
+  floods, not a patient scraper. **After the first deploy:** check that one visitor being limited does not limit others
+  (docs/AZURE_DEPLOY.md, "Cost limits").
 - **Listing details in silver** (D32, branch `Rag-listing`, 2026-11-28, tested offline and trialled into `silver_v2/`,
   **not written to live `silver/` yet**): `transform.details` decodes the API data embedded in every detail page.
   `transform.active` writes `silver/active/listing_features`, `listing_attributes`, `listing_text` and `census_extras`

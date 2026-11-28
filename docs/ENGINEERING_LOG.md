@@ -79,6 +79,18 @@ are left out. Separate tables keep the map's load and the existing tables unchan
 live table exactly; 12,358 properties located; full sold rebuild in 201 s. Use by the search chat: TBD.
 **Refs:** `redfin/src/redfin/transform/details.py`, `redfin/tests/test_details.py`, [DECISIONS.md D32](../redfin/docs/DECISIONS.md).
 
+### 2026-11-28 — Per-visitor rate limit on the public data routes
+**Area:** security
+**Decision / what:** A sliding-window limit (120 requests a minute per visitor) shared by the map's four data routes, held in
+memory, answering 429 with `Retry-After`. Visitors are told apart by the proxy-supplied address (IPv6 by /64), and a visitor's
+own `X-Forwarded-For` entries are ignored. Slider and radius requests are debounced so normal use stays far below it.
+**Why / trade-offs:** One process, so no Redis or other shared store; the count resets on deploy and would multiply with more
+replicas. Written in-house (no new dependency) so that no IP address reaches a log, in line with the cookieless analytics.
+It protects uptime and cost against floods; it does not stop a patient scraper, who needs only a few dozen requests.
+**Tech:** Flask view decorator, `collections.deque`, `ipaddress`, werkzeug `ProxyFix`.
+**Impact:** TBD (not deployed).
+**Refs:** `app/ratelimit.py`, `tests/test_rate_limit.py`, [DECISIONS.md D30](../redfin/docs/DECISIONS.md).
+
 ### 2026-11-28 — Closed public access to the data lake: photos split into their own container
 **Area:** security
 **Decision / what:** Raw pages and Parquet tables shared a publicly readable blob container with the listing photos. Photos
