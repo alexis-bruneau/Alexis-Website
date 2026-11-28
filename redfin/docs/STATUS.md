@@ -5,6 +5,12 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Map limits follow the listings** (D29, `feature/map-data-limits`, 2026-11-28, tested locally, **not deployed**): both maps
+  drag to about 100 px past the outermost listing, panels included.
+- **The sold map sends less** (D28, `feature/map-data-limits`, 2026-11-28, tested locally, **not deployed**): `/points.json`
+  holds only locations and the date range, `/filtered-points` lists at most 5,000 sales (figures still count all),
+  responses are compressed, deploys cap the app at 1 replica. **To do by hand:** the Azure budget alert
+  (docs/AZURE_DEPLOY.md, "Cost limits"). Scraping and bots are not blocked.
 - **New sales are fetched first** (D27, `fix/sold-queue-newest-first`, 2026-11-26, tested offline, **not yet run against
   redfin.ca**): discovery puts the sales not yet in silver on top of the queue, newest first; older queued URLs get what is
   left of the limit. Before, a backlog in the committed queue kept the live map at 2026-11-22.

@@ -7,6 +7,7 @@ import numpy as np
 import sys
 import traceback
 from dotenv import load_dotenv
+from flask_compress import Compress
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 # Page-view counting for the sold map (docs/ANALYTICS.md). Imported as a package module under gunicorn (app.main:app)
@@ -223,6 +224,15 @@ app = Flask(__name__, template_folder="../templates", static_folder="../static")
 PROXY_HOPS = 1
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=PROXY_HOPS, x_proto=0, x_host=0, x_port=0, x_prefix=0)
 
+# Compresses text responses (HTML, CSS, JS, JSON) for browsers that accept it: the map's data shrinks to a fraction.
+# The GeoJSON type is not in the library's default list. Files sent from disk need to be named in the "conditional"
+# list, or a browser re-checking its cached copy would download it again instead of getting "304 Not Modified".
+app.config["COMPRESS_MIMETYPES"] = ["text/html", "text/css", "text/plain", "text/xml", "text/javascript",
+                                    "application/javascript", "application/json", "application/geo+json",
+                                    "image/svg+xml"]
+app.config["COMPRESS_STREAMING_ENDPOINT_CONDITIONAL"] = ["static", "neighbourhood_boundaries", "serve_static_html"]
+Compress(app)
+
 # On the real-estate domain the front door is the sold map. The portfolio home page is still served on any other host
 # (local development, the long azurecontainerapps.io address) and at /index.html.
 MAP_HOSTS = ("quartierinsights.ca", "www.quartierinsights.ca")
@@ -272,59 +282,11 @@ def refresh_data():
 
 @app.route("/points.json")
 def points():
+    """What the sold map needs before its first /filtered-points answer: every location that has a sale (one entry each,
+    to create the markers) and the first and last sale dates (for the date slider). No listing details: those come from
+    /filtered-points, for the area and period being looked at."""
     try:
-        # 1. Query DuckDB for ALL points (with valid coords)
-        query = """
-            SELECT 
-                latitude, longitude, "Sold Price" as price, 
-                "Sold Date" as sold_date, 
-                "Address" as address, 
-                MLS as mls, 
-                "Number Beds" as beds, 
-                "Number Baths" as baths, 
-                url, 
-                photo_blob, 
-                "Days On Market" as dom,
-                sold_vs_last_list as diff_last,
-                sold_vs_original_list as diff_original,
-                "Property Type" as ptype,
-                photo_type
-            FROM properties
-            WHERE latitude IS NOT NULL AND longitude IS NOT NULL
-        """
-        # Return as Pandas DataFrame for easy manipulation
-        df = con.execute(query).fetchdf()
-        
-        # 2. Add calculated fields
-        add_asking_diffs(df)
-
-        # Construct Image URL
-        if "photo_blob" in df.columns:
-            df["photo"] = df["photo_blob"].apply(
-                photo_url
-            )
-        else:
-            df["photo"] = None
-
-        # Clean NaNs for JSON - Convert to object type first to handle Nones
-        df = df.astype(object).where(pd.notnull(df), None)
-        points_data = df.to_dict(orient="records")
-        
-        # Sanitize output
-        def sanitize(obj):
-            if isinstance(obj, (np.integer, int)):
-                return int(obj)
-            if isinstance(obj, (np.floating, float)):
-                if np.isnan(obj) or np.isinf(obj):
-                    return None
-                return float(obj)
-            if isinstance(obj, dict):
-                return {k: sanitize(v) for k, v in obj.items()}
-            if isinstance(obj, list):
-                return [sanitize(v) for v in obj]
-            return obj
-            
-        points_data = sanitize(points_data)
+        locations = sold_frame()[["latitude", "longitude"]].dropna().drop_duplicates()
 
         # Get the actual date range from the data
         date_range = {"min_date": None, "max_date": None}
@@ -342,7 +304,7 @@ def points():
         except Exception as e:
             sys.stderr.write(f"Date range error: {e}\n")
 
-        return jsonify({"points": points_data, "date_range": date_range})
+        return jsonify({"points": locations.to_dict(orient="records"), "date_range": date_range})
 
     except Exception as e:
         sys.stderr.write(f"ERROR in points: {str(e)}\n{traceback.format_exc()}\n")
@@ -392,6 +354,9 @@ def sanitize_numbers(obj):
 # filters, so the numbers always agree.
 DEFAULT_CENTER = [45.4215, -75.6972]  # Ottawa
 DEFAULT_RADIUS_KM = 5
+# The most sales one /filtered-points answer lists, so a single request cannot copy the whole data set (the page says
+# when it hits this). A radius limit would not do that: 30 km around downtown already holds nearly every sale.
+MAX_SOLD_POINTS = 5000
 
 SOLD_SELECT = """
     SELECT latitude, longitude, "Sold Price" AS price, "Sold Date" AS sold_date, "Address" AS address, MLS AS mls,
@@ -487,6 +452,15 @@ def select_area(df, area):
     return df[haversine_km(lng, lat, df["longitude"], df["latitude"]) <= area["radius_km"]]
 
 
+def listing_extent(df):
+    """[[south, west], [north, east]] around every listing of `df`, or None without any: how far the map can be moved."""
+    spots = df[["latitude", "longitude"]].dropna()
+    if spots.empty:
+        return None
+    low, high = spots.min(), spots.max()
+    return [[float(low["latitude"]), float(low["longitude"])], [float(high["latitude"]), float(high["longitude"])]]
+
+
 @app.route("/neighbourhood-boundaries.geojson")
 def neighbourhood_boundaries():
     """The neighbourhood polygons (id + name), the same file the server uses to place the sales."""
@@ -530,7 +504,10 @@ def active_neighbourhood_summary():
 def filtered_points():
     """The sales in an area that pass the filters, and their summary. The area is a circle or a neighbourhood:
     {"area": {"type": "circle", "center": [lat, lng], "radius_km": r}} or {"area": {"type": "neighbourhood", "id": n}}.
-    The old body (top-level `center` and `radius_km`) still means a circle."""
+    The old body (top-level `center` and `radius_km`) still means a circle.
+
+    At most MAX_SOLD_POINTS sales come back, the newest ones, and `truncated` says when some were left out. The summary
+    (counts, averages, months) is always computed over every sale that matches."""
     try:
         data = request.get_json(silent=True) or {}
         try:
@@ -539,10 +516,14 @@ def filtered_points():
             return jsonify({"error": str(e)}), 400
         df = apply_sale_filters(select_area(sold_frame(), area), data.get("filters", {}))
 
-        # Construct Image URL
-        df["photo"] = df["photo_blob"].apply(photo_url)
-
         # ---------------- Response Preparation ----------------------------
+
+        truncated = len(df) > MAX_SOLD_POINTS
+        listed = df
+        if truncated:
+            listed = df.sort_values("sold_date", ascending=False, na_position="last", kind="stable").head(MAX_SOLD_POINTS)
+        # Construct Image URL
+        listed = listed.assign(photo=listed["photo_blob"].apply(photo_url))
 
         # Select Output Columns
         out_cols = [
@@ -551,9 +532,9 @@ def filtered_points():
             "diff_last", "diff_original", "diff_pct_last", "diff_pct_original"
         ]
         # Valid columns only
-        out_cols = [c for c in out_cols if c in df.columns]
+        out_cols = [c for c in out_cols if c in listed.columns]
 
-        points_df = df[out_cols].dropna(subset=["latitude", "longitude"])
+        points_df = listed[out_cols].dropna(subset=["latitude", "longitude"])
 
         # Clean NaNs for JSON (Must cast to object to hold None)
         points_df = points_df.astype(object).where(pd.notnull(points_df), None)
@@ -587,7 +568,7 @@ def filtered_points():
             "by_month": by_month,
         }
 
-        response = {"points": sanitize_numbers(points), "summary": sanitize_numbers(summary)}
+        response = {"points": sanitize_numbers(points), "summary": sanitize_numbers(summary), "truncated": truncated}
         if area["type"] == "neighbourhood":
             response["area"] = {"type": "neighbourhood", "id": area["id"], "name": get_neighbourhoods().name_of(area["id"])}
         return jsonify(response)
@@ -681,7 +662,8 @@ def active_points():
             }
         except Exception as e:
             sys.stderr.write(f"ERROR in active_points sold curve: {e}\n{traceback.format_exc()}\n")
-        response = {"points": sanitize_json(points), "summary": sanitize_json(summary), **sanitize_json(sold)}
+        response = {"points": sanitize_json(points), "summary": sanitize_json(summary), **sanitize_json(sold),
+                    "extent": listing_extent(active_frame())}
         if area["type"] == "neighbourhood":
             response["area"] = {"type": "neighbourhood", "id": area["id"], "name": get_neighbourhoods().name_of(area["id"])}
         return jsonify(response)

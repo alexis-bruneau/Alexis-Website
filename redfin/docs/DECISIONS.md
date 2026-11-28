@@ -452,6 +452,38 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   delays new sales, since each run rediscovers them.
 - **Status**: accepted
 
+## D28. The sold map sends less: slim /points.json, a result limit, compression, one replica
+- **Date**: 2026-11-28 (`feature/map-data-limits`)
+- **Problem**: `GET /points.json` returned every sale with its details (10,139 records, 5.6 MB, uncompressed) to anyone, and
+  the sold map fetched it on every visit although it uses only the coordinates and the date range. That is slow on a phone,
+  and it hands out the whole data set in one request (redfin/CLAUDE.md: never redistribute raw listing data).
+- **Decision**:
+  - `/points.json` returns each location once (latitude, longitude) and the date range.
+  - `/filtered-points` lists at most `MAX_SOLD_POINTS` (5,000) sales, the newest ones, and answers `truncated: true` when it
+    left some out. The summary and the monthly chart still cover every match. The page takes all its figures from the summary
+    (it used to average days on market and sold-vs-ask from the points) and says when only part is listed.
+  - Text responses are compressed (`Flask-Compress`), GeoJSON included.
+  - The deploy workflow sets min and max replicas to 1. A budget alert is a manual portal step (docs/AZURE_DEPLOY.md).
+- **Why a result limit, not a radius limit**: 30 km around downtown holds 97% of the sales and the page allows 60 km, so a
+  radius limit the page can live with stops nothing. 5,000 leaves the default view (6 months, 15 km: about 1,400) and one
+  year across the city (about 4,500) complete; all-time views are cut.
+- **Not solved**: this is not protection against scraping. Repeated requests with narrower periods or areas still get
+  everything, and bots are neither blocked nor rate limited. `/active-points` is unchanged. Public redistribution of listing
+  data stays an open question.
+- **Consequences**: a new web dependency; the address search in the list only searches the listed sales when a view is cut.
+- **Status**: accepted
+
+## D29. The maps can be dragged only a little past the outermost listing
+- **Date**: 2026-11-28 (`feature/map-data-limits`)
+- **Problem**: both maps had one fixed box (45.25 to 45.75, -76.0 to -75.4). It left about 25 km of empty map north of the last
+  sale, while 1,013 of 10,139 sales lay outside it.
+- **Decision**: the limit is the box around the outermost listings (`static/js/mapbounds.js`) plus 100 px on screen, plus
+  whatever floats over the map on that side. The sold map takes the locations from `/points.json`; `/active-points` answers
+  an `extent` over all active listings. All listings count, not only the filtered ones, so the search circle can be moved
+  anywhere there is data. A City of Ottawa box applies until the data arrives; a coordinate far outside the region is ignored
+  beyond a wider box. Zoom limits are unchanged: zoomed all the way out, a wide screen shows more than the listings.
+- **Status**: accepted
+
 ## P1. RAG / Q&A design over listings and insights
 - **Date**: 2026-11-21
 - **Question**: how should "ask a question about the market" work?

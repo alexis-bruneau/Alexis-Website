@@ -68,9 +68,7 @@ const map = L.map("map", { minZoom: 10, scrollWheelZoom: true, zoomControl: fals
 L.control.zoom({ position: "bottomright" }).addTo(map);
 // The map follows its own box: any layout change (a panel opening, a footer growing, a font loading) resizes it
 if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById("map"));
-const ottawaBounds = L.latLngBounds([45.25, -76.0], [45.75, -75.4]);
-map.setMaxBounds(ottawaBounds);
-map.on("drag", () => map.panInsideBounds(ottawaBounds, { animate: false }));
+const showWithinListings = limitMapToListings(map);   // how far it can be dragged (mapbounds.js)
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
 
 const markersCluster = L.markerClusterGroup({
@@ -315,9 +313,10 @@ async function fetchActivePoints() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ area, filters })
     });
-    const { points, summary, error, sold_curve, sold_sample, sold_window } = await res.json();
+    const { points, summary, error, sold_curve, sold_sample, sold_window, extent } = await res.json();
     if (error) throw new Error(error);
     if (seq !== fetchSeq) return;   // a newer search (circle dragged, filter changed) is already on its way
+    showWithinListings(extent);
     // The price-change filter is applied here: it only needs fields already on each point.
     basePoints = selectedChanges.length ? points.filter((p) => selectedChanges.includes(p.last_change_direction)) : points;
     serverSummary = summary;
