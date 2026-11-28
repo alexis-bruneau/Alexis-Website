@@ -1,12 +1,23 @@
 # Listing agent: "find me the 5 best homes" (design proposal)
 
-**Status: proposal only (2026-11-23, branch `Rag-listing`). No code, blob or workflow was changed.** Builds on P1
+**Status: proposal (2026-11-23, branch `Rag-listing`); phase 0, the data it needs, is built as D32 (2026-11-28). The agent itself (phases 1-5) is not built.** Builds on P1
 (DECISIONS.md:439-446). Facts about the data come from the read-only silver cache at `redfin/valuation/.cache/`
 (pulled 2026-11-23 by the valuation EDA on `feature/ml-price-estimator`) and from that branch's
 `redfin/valuation/eda/outputs/02_inventory.txt` ("inventory" below). Model prices are from the Claude API reference
 cached 2026-11-03; embedding prices were **not verified**.
 
 ## 0. Answers from the code
+
+> **Update 2026-11-28 (D32, DECISIONS.md).** Phase 0 is built, wider than proposed below: `transform.active` now writes
+> `silver/active/listing_text.parquet` (full `description`, census preview only when the page has none with `is_preview`,
+> `highlight_tags`, census `key_facts` / `listing_tags`, and Redfin's machine-written `ai_summary` / `ai_details`, never
+> evidence), plus `listing_features` (typed: tax, sub-type, basement, parking, garage, stories, heating, cooling, lot, pool,
+> fee...), `listing_attributes` (every amenity value) and `census_extras`. Sold features and
+> `silver/property_location.parquet` (walk/transit/bike scores, nearest rail / grocery / park, schools) come from
+> `transform.details` (silver_v2 until the comparison is accepted). Several "text-only" criteria below are now structured
+> fields: garage (`has_garage`, 81% of sampled active pages: the "0%" below came from the rendered list, not the embedded
+> JSON), finished basement, pool, parking, direction faced. Storage: `redfin-data` is private since D31 (supersedes P2).
+> The rest of this section is the 2026-11-23 analysis, kept as written.
 
 **Which listings have descriptions?** Only sold ones. `transform.text` reads `store.list_bronze()`
 (text.py:62), which keeps only three-part names `bronze/<day>/<file>` (azure_store.py:66-73), so `bronze/active/<day>/<MLS>`
@@ -158,20 +169,21 @@ compares ILIKE, BM25, BM25+expansion and embeddings for free. Only the best two 
 
 | Phase | Ships | Files | Tests | Production workflows | Size |
 |---|---|---|---|---|---|
-| 0 | active descriptions | `transform/active.py` (third output), `run/verify.py` (text file as of census day), STATUS, DECISIONS | fixture page → text row; output name not `*listed_properties.parquet`; same rows on re-run | `daily_scrape.yml` unchanged, but the run it calls (`run.daily`, step 7) writes one more blob; say so in the PR | ½ day |
+| 0 | active descriptions (**done: D32**, with features, attributes and census extras) | `transform/active.py` (third output), `run/verify.py` (text file as of census day), STATUS, DECISIONS | fixture page → text row; output name not `*listed_properties.parquet`; same rows on re-run | `daily_scrape.yml` unchanged, but the run it calls (`run.daily`, step 7) writes one more blob; say so in the PR | ½ day |
 | 1 | CLI over local parquet, no UI: `python -m redfin.search.cli --data redfin/valuation/.cache "3 bed …"` | new `redfin/src/redfin/search/` (criteria, retrieve, relax, clean, text_index, rerank, verify), `anthropic` in a `search` extra | fake LLM client; relax order; verifier rejects a bad quote and a foreign MLS; filters equal the map's | none | 2-3 days |
 | 2 | eval harness + decision | `redfin/search/eval/requests.yaml`, `eval.py`, committed aggregate scores | metric functions | none | 1-2 days + labelling |
 | 3 | web: `POST /ask` (SSE), rate limit, spend cap, Ask tab | `app/main.py` (thin route), `static/js/active.js`, `templates/ottawa_active.html`, `Dockerfile` threads, `requirements.txt` | Flask test client: limits, 429, no key → 503, response MLS ⊆ snapshot | `deploy_azure.yml` redeploys on merge; Pages unaffected | 3-4 days |
 | 4 | optional: embeddings in `gold/search/`, sold "like this" mode | `run/daily.py` step, `search/embed.py` | incremental by hash | `daily_scrape.yml` gains an embedding secret | 2 days |
-| 5 | P8 fields as filters (basement, parking, sub-type, fee) | `search/retrieve.py` | | as P8 | ½ day after P8 |
+| 5 | D32 fields as filters (basement, parking, garage, sub-type, fee; D32 implements P8's extractor) | `search/retrieve.py` | | as P8 | ½ day after P8 |
 
 ## 5. Open questions for you
 
 1. **Monthly budget.** Recommend a **$20/month** Console limit plus an in-app daily cap of $1. That is ~130 Sonnet
    conversations or ~2,000 Haiku ones a month.
 2. **Scope.** Recommend **active only** for v1; sold "what sold like this" in phase 4.
-3. **Public or private.** Recommend **private first** (an access code or allow-list) until P2 (public container) and the
-   MLS-content question are settled, then public with short quotes only.
+3. **Public or private.** Recommend **private first** (an access code or allow-list) until the MLS-content question is
+   settled, then public with short quotes only. (The open-container half of this question was P2; D31 closed it on
+   2026-11-28: `redfin-data` is private, only photos are public.)
 4. **Provider.** Recommend **Anthropic: Haiku 5.5 for criteria, Sonnet 5.5 for rerank** (switch to Haiku if the eval allows),
    no embeddings until phase 2 shows the need.
 5. **`gold/` prefix.** Recommend deciding it together with P10, since phase 4 and the valuation scores both need it.
@@ -182,8 +194,8 @@ compares ILIKE, BM25, BM25+expansion and embeddings for free. Only the best two 
 ## P12. Listing agent: hybrid filter → BM25 → LLM rerank with verified quotes, active listings first
 - **Date**: 2026-11-23 (branch `Rag-listing`; design in docs/LISTING_AGENT.md). Refines P1 for listing search.
 - **Question**: how should a visitor's plain-language request return the 5 best-matching listings with evidence?
-- **Proposal**: (1) `transform.active` also writes `silver/active/listing_text.parquet` (mls, text, page_day, as_of) from the
-  page it already reads; (2) a pure `redfin.search` package: an LLM turns the conversation into a structured search state,
+- **Proposal**: (1) active descriptions and structured fields come from D32 (`silver/active/listing_text.parquet`,
+  `listing_features.parquet`, `silver/property_location.parquet`); (2) a pure `redfin.search` package: an LLM turns the conversation into a structured search state,
   hard filters reuse `redfin.analytics.active_filters`, relaxation is done in code and stated, a BM25 shortlist (~40) over
   text cleaned at read time, an LLM rerank whose MLS field is an enum of the candidates, and a code check that every quote
   is a substring of that listing's text; (3) a rate-limited, spend-capped `POST /ask` on the Flask app, key only in the

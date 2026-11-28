@@ -15,6 +15,7 @@ flowchart LR
     TR --> SH[(silver/<br/>sale_history.parquet)]
     TR -->|photo URL from page| IM[(images/)]
     BR --> TX[transform.text] --> LT[(silver/<br/>listing_text.parquet)]
+    BR --> DT[transform.details] --> LF[(silver/<br/>listing_features + property_location)]
     SL --> APP[Flask app / DuckDB]
     SH -.->|next: gold models| GD[(gold/<br/>insights)]
     SL -.-> GD
@@ -92,7 +93,7 @@ until the app reads the new names. Listings whose sold event has no MLS (e.g. So
 | Layer | Location | Written by | Mutable? |
 |---|---|---|---|
 | bronze | `bronze/<day>/<MLS or P+property_id>.html.gz` | extract | never (write-once) |
-| silver | `silver/<YYYY-MM>/listed_properties.parquet`, `silver/sale_history.parquet`, `silver/listing_text.parquet` | transform | rebuilt from bronze |
+| silver | `silver/<YYYY-MM>/listed_properties.parquet`, `silver/sale_history.parquet`, `silver/listing_text.parquet`, `silver/listing_features.parquet` and `silver/property_location.parquet` (D32, once switched) | transform | rebuilt from bronze |
 | silver_v2 | same layout as silver | full rebuilds, for comparison (DECISIONS D3) | scratch |
 | images | `images/<key>_1.jpg` / `_sv.jpg`, in the `redfin-images` container | transform | idempotent |
 | gold | not built yet | | |
@@ -115,6 +116,8 @@ transform.active   census row (identity, price, coordinates) + the NEWEST page o
                    (events: metrics.active_metrics), minus homes already sold (matched on MLS)
                                                                                        -> silver/active/listings.parquet
                                                                                        -> silver/active/reconciled_out.parquet (mls, sold_date, reason)
+                   + the D32 detail tables from the same pages (below)                 -> silver/active/listing_features, listing_attributes,
+                                                                                          listing_text, census_extras (.parquet)
 app/main.py        /ottawa_active page, POST /active-points (circle + filters + insights)
 ```
 
@@ -130,6 +133,29 @@ app/main.py        /ottawa_active page, POST /active-points (circle + filters + 
   sale only with a Sold/Closed event for its MLS in `sale_history`, or a sale metric on the row; `Sold Date` alone is not proof.
 * `python -m redfin.run.daily` runs the whole chain, then `redfin.run.verify` (silver is as new as bronze and the census) and a reload of
   the running app; the maps read silver and the app caches it in memory. See [../CLAUDE.md](../CLAUDE.md), Commands, and D15.
+
+### Listing details from the embedded page data (D32)
+
+Detail pages embed Redfin's API cache (`root.__reactServerState.InitialContext`): `transform.details.page_payloads` decodes it to
+{API path: payload} and `transform.details.extract` turns it into sections shared by sold and active pages. Older pages
+(before 2026-11) keep amenities and schools in `/stingray/api/home/details/belowTheFold`; newer ones in the `v1` paths.
+Fields are read by their `referenceName` code (e.g. `TAX_ANNUAL_AMOUNT`), not their display label. Never stored: agent/broker
+fields, virtual-tour HTML, MoreInformationLink, user/session data, anything that looks like HTML or a URL.
+
+| Table | Key | Written by | What |
+|---|---|---|---|
+| `silver/active/listing_features.parquet` | `mls` | transform.active, every run | typed columns (tax, sub-type, basement, parking, garage, stories, heating, cooling, lot, pool, fee, ...) with the raw text next to each number; `*_source` says page / census / listing_info |
+| `silver/active/listing_attributes.parquet` | `mls` + one row per value | transform.active | every amenity entry: `super_group, group, ref, label, value_raw, value_num` |
+| `silver/active/listing_text.parquet` | `mls` | transform.active | full `description` (census preview when the page has none, `is_preview`), `highlight_tags`, census `key_facts` / `listing_tags`, and `ai_summary` / `ai_details` (**Redfin machine-written: never evidence**) |
+| `silver/active/census_extras.parquet` | `mls` | transform.active | for every census home: remarks preview, key facts, tags, parking, stories, open house, tour flags; `as_of` = census day |
+| `silver/listing_features.parquet` | `(property_id, MLS)` | transform.details (sold) | same columns as the active one, `bronze_day` |
+| `silver/property_location.parquet` | `property_id` | transform.details, from sold and active pages | walk/transit/bike scores, `nearest_rail_km` (from stop coordinates), `nearest_grocery_km` / `nearest_park_km` (Redfin's capped place list, miles converted: None means not in the list, not none nearby), `transit_stop_count_1km`, `schools` (list of name, grades, km, level, type; ratings are empty, data from 2021) |
+
+Rules: the detail page wins over the census; the census fills parking and stories only when the page lacks them. Lot area:
+Lot Size Area with its unit > Lot Size Acres > width x depth (feet unless the unit is Square Meters, where it is left out) >
+Redfin's `lotSqFt`; never a guessed unit. The active tables are written every run and hold only rows in
+`listings.parquet`, so delisted and sold homes disappear. `run.verify` fails when a checked field's fill rate drops below
+half the rate measured on 2026-11-28 (a Redfin label rename).
 
 ### Insight charts on /ottawa_active (read time, nothing stored)
 
