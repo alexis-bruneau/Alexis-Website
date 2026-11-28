@@ -131,8 +131,10 @@ jobs:
           if [ "${WITH_REFRESH_TOKEN:-}" = "true" ]; then
             extra=(--set-env-vars "REFRESH_TOKEN=secretref:refresh-token")
           fi
+          # Exactly one copy: a flood of requests cannot start (and bill) more, and /refresh-data reaches the only one.
           az containerapp update -n "$APP_NAME" -g "$AZ_RG" \
             --image "$ACR_NAME.azurecr.io/$IMAGE_REPO:$GITHUB_SHA" \
+            --min-replicas 1 --max-replicas 1 \
             --revision-suffix "$suffix" "${extra[@]}" -o none
           echo "NEW_REVISION=$APP_NAME--$suffix" >> "$GITHUB_ENV"
           echo "New revision: $APP_NAME--$suffix"

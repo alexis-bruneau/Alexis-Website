@@ -364,6 +364,8 @@
   .m-sum-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; position: fixed; left: 12px; right: 12px; top: calc(var(--m-bar-h) + 6px); z-index: 1250; padding: 8px 12px; border-radius: 12px; font-size: 13px; color: #78350f; background: #fffbeb; border: 1px solid #fcd34d; box-shadow: var(--shadow); }
   body[data-mtab="map"] .m-sum-status { top: calc(66px + var(--m-top)); }
   .m-sum-status[hidden] { display: none; }
+  /* "Only part is listed" is not urgent: it floats on the map only. The other pages would have it over their controls. */
+  body:not([data-mtab="map"]) .m-sum-status.is-limit { display: none; }
   .m-sum-status.is-error { color: #7f1d1d; background: #fef2f2; border-color: #fca5a5; }
   .m-sum-status button { min-height: var(--tap); padding: 0 14px; border: 1px solid #cdd6e3; border-radius: 10px; background: #fff; font: inherit; font-weight: 700; color: var(--ink); }
 

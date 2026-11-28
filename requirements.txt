@@ -1,4 +1,5 @@
 Flask==2.3.2
+Flask-Compress==1.26
 gunicorn==20.1.0
 numpy
 pandas

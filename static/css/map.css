@@ -2474,7 +2474,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, summary:focus-visib
   line-height: 1.35;
 }
 .data-status[hidden] { display: none; }
-.data-status.is-empty { background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; }
+.data-status.is-empty, .data-status.is-limit { background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; }
 .data-status.is-error { background: #fef2f2; border: 1px solid #fca5a5; color: #7f1d1d; }
 .data-status-text { flex: 1 1 140px; min-width: 0; }
 .data-status-btn {

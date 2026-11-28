@@ -94,10 +94,13 @@ until the app reads the new names. Listings whose sold event has no MLS (e.g. So
 | bronze | `bronze/<day>/<MLS or P+property_id>.html.gz` | extract | never (write-once) |
 | silver | `silver/<YYYY-MM>/listed_properties.parquet`, `silver/sale_history.parquet`, `silver/listing_text.parquet` | transform | rebuilt from bronze |
 | silver_v2 | same layout as silver | full rebuilds, for comparison (DECISIONS D3) | scratch |
-| images | `images/<key>_1.jpg` / `_sv.jpg` | transform | idempotent |
+| images | `images/<key>_1.jpg` / `_sv.jpg`, in the `redfin-images` container | transform | idempotent |
 | gold | not built yet | | |
 
-Also in the container: `silver_backup/<timestamp>/`, manual copies of silver made before full rewrites (read by nothing).
+Two containers (DECISIONS D31): `redfin-data` holds bronze and silver and is private (read with the storage key only);
+`redfin-images` holds the photos, which anyone may read by name because the map pages link to them.
+
+Also in `redfin-data`: `silver_backup/<timestamp>/`, manual copies of silver made before full rewrites (read by nothing).
 
 ## Active listings (listings still for sale)
 
