@@ -99,9 +99,7 @@ L.control.zoom({ position: "bottomright" }).addTo(map);
 // The map follows its own box: any layout change (a panel opening, a footer growing, a font loading) resizes it
 if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById("map"));
 
-const ottawaBounds = L.latLngBounds([45.25, -76.0], [45.75, -75.4]);
-map.setMaxBounds(ottawaBounds);
-map.on("drag", () => map.panInsideBounds(ottawaBounds, { animate: false }));
+const showWithinListings = limitMapToListings(map);   // how far it can be dragged (mapbounds.js)
 
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
@@ -182,6 +180,7 @@ fetch("/points.json")
     });
 
     map.addLayer(markersCluster);
+    showWithinListings(points.map(p => [p.latitude, p.longitude]));
     updateListingsCount();
     fetchFilteredPoints();
   })
@@ -543,6 +542,21 @@ function getPageNumbers(current, total) {
   return pages;
 }
 
+/** How many sales the area holds: the summary's count, which can be more than the points listed (server limit). */
+function areaTotal(points) {
+  return Math.max(points.length, (lastSummaryData && lastSummaryData.count) || 0);
+}
+
+/** At the top of the list when the server's limit cut it off: the list, and its search, hold only the newest sales. */
+function appendLimitBanner(container) {
+  const total = areaTotal(currentPoints);
+  if (total <= currentPoints.length) return;
+  const banner = document.createElement("div");
+  banner.className = "selection-banner";
+  banner.innerHTML = `<span>Listing the newest ${currentPoints.length.toLocaleString()} of ${total.toLocaleString()} sales</span>`;
+  container.appendChild(banner);
+}
+
 function updateListingsSidebar(points) {
   let list = points.slice();
 
@@ -597,7 +611,8 @@ function updateListingsSidebar(points) {
   const container = document.getElementById("listingRows");
   container.innerHTML = "";
 
-  appendAreaBanner(container, points.length);
+  appendAreaBanner(container, areaTotal(points));
+  appendLimitBanner(container);
 
   // Show selection banner if location is selected
   if (selectedLocationKey) {
@@ -769,14 +784,14 @@ async function fetchFilteredPoints() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ area, filters }),
     });
-    const { points, summary, error } = await res.json();
+    const { points, summary, truncated, error } = await res.json();
     if (requestId !== pointsRequestId) return;   // a newer request is on its way
     if (error) throw new Error(error);
 
     finishLoading();
     clearDataStatus();
     updateMapMarkers(points); // Update markers with filtered points
-    updateStats(summary, points); // Pass points to calculate detailed stats client-side
+    updateStats(summary); // the summary counts every match, also when the points were cut off
     currentPoints = points;
     currentPage = 1; // Reset to page 1 on new data
     selectedLocationKey = null; // Clear location selection
@@ -789,6 +804,9 @@ async function fetchFilteredPoints() {
       setDataStatus("empty", "No sales match these filters.", [
         { label: "Clear filters", run: () => document.getElementById("clearFilters").click() }
       ]);
+    } else if (truncated) {
+      setDataStatus("limit", `The map and list show the newest ${points.length.toLocaleString()} of ${summary.count.toLocaleString()} sales. ` +
+        "The figures count all of them. Narrow the area or period to see the rest.");
     }
   } catch (err) {
     console.error("Failed to fetch filtered points:", err);
@@ -932,7 +950,7 @@ window.renderChart = function (metric) {
   const basisGroup = document.getElementById("diffBasisGroup");
   if (basisGroup) basisGroup.hidden = metric !== "diff";
   if (lastSummaryData) {
-    updateStats(lastSummaryData, lastPointsData);
+    updateStats(lastSummaryData);
   }
 };
 
@@ -941,7 +959,7 @@ window.setDiffBasis = function (basis) {
   document.querySelectorAll("#diffBasisGroup .chart-btn").forEach(b =>
     b.classList.toggle("active", b.dataset.basis === basis));
   if (lastSummaryData) {
-    updateStats(lastSummaryData, lastPointsData);
+    updateStats(lastSummaryData);
   }
   if (typeof refreshNeighbourhoodViews === "function") refreshNeighbourhoodViews();   // table and colours use the basis too
 };
@@ -971,11 +989,11 @@ function askingBadge(pt) {
 }
 
 let lastSummaryData = null;
-let lastPointsData = null;
 
-function updateStats(summary, points) {
+/** The cards and the chart. Every figure comes from the server's summary, never from the listed points: those stop at
+ *  the server's limit, the summary covers every sale that matches. */
+function updateStats(summary) {
   lastSummaryData = summary;
-  lastPointsData = points;
 
   if (!summary || summary.count === 0) {
     ["count", "avg", "max", "min", "dom", "diff"].forEach(id => {
@@ -997,36 +1015,8 @@ function updateStats(summary, points) {
     return;
   }
 
-  // Calculate metrics client-side if points are available
-  let clientAvgDom = null;
-  let clientAvgDiff = null;
-
-  if (points && points.length > 0) {
-    let domSum = 0;
-    let domCount = 0;
-    let diffSum = 0;
-    let diffCount = 0;
-
-    points.forEach(pt => {
-      if (pt.dom !== null && pt.dom !== undefined && !isNaN(pt.dom)) {
-        domSum += pt.dom;
-        domCount++;
-      }
-      if (isNumber(pt[`diff_pct_${diffBasis}`])) {
-        diffSum += pt[`diff_pct_${diffBasis}`];
-        diffCount++;
-      }
-    });
-
-    if (domCount > 0) clientAvgDom = domSum / domCount;
-    if (diffCount > 0) clientAvgDiff = diffSum / diffCount;
-
-  }
-
-  const { count, average_price, max_price, min_price, by_month } = summary;
-  // Use client-side calculations if available, otherwise fallback to summary (or null)
-  const avg_dom = clientAvgDom;
-  const avg_diff_pct = clientAvgDiff;
+  const { count, average_price, max_price, min_price, by_month, avg_dom } = summary;
+  const avg_diff_pct = summary[`avg_diff_pct_${diffBasis}`];
 
   document.getElementById("stat-count").textContent = count.toLocaleString();
   document.getElementById("stat-avg").textContent = `$${Math.round(average_price).toLocaleString()}`;
@@ -1333,7 +1323,8 @@ function offsetToDateStr(offset) {
 
     mobileListingRows.innerHTML = "";
 
-    appendAreaBanner(mobileListingRows, currentPoints.length);
+    appendAreaBanner(mobileListingRows, areaTotal(currentPoints));
+    appendLimitBanner(mobileListingRows);
 
     // Selection banner
     if (selectedLocationKey) {

@@ -14,7 +14,7 @@ window.cssVar = function (name, fallback) {
 (function () {
   const bar = () => document.getElementById("dataStatus");
 
-  /** kind: "empty" | "error" | "loading"; actions: [{label, run}] */
+  /** kind: "empty" | "error" | "loading" | "limit" (only part of the results are listed); actions: [{label, run}] */
   window.setDataStatus = function (kind, message, actions) {
     const el = bar();
     if (!el) return;

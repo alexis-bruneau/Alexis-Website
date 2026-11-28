@@ -120,7 +120,8 @@
   const status = $("dataStatus"), mirror = $("mSumStatus");
   function refreshStatus() {
     if (status.hidden || !status.firstChild) { mirror.hidden = true; mirror.replaceChildren(); return; }
-    mirror.className = `m-sum-status ${status.className.includes("is-error") ? "is-error" : ""}`;
+    const kind = ["is-error", "is-limit"].find((k) => status.classList.contains(k)) || "";
+    mirror.className = `m-sum-status ${kind}`;
     mirror.replaceChildren();
     const t = status.querySelector(".data-status-text");
     if (t) { const s = document.createElement("span"); s.textContent = t.textContent; mirror.appendChild(s); }

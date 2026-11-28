@@ -613,7 +613,7 @@ function showNoNeighbourhoodSelectedSold() {
   finishLoading();
   clearDataStatus();
   updateMapMarkers([]);
-  updateStats(null, []);
+  updateStats(null);
   currentPoints = [];
   currentPage = 1;
   selectedLocationKey = null;

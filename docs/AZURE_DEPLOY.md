@@ -241,6 +241,26 @@ From gentlest to hardest. Any of them leaves the app running as it is.
 To go back to deploying by hand: set the image tag in the portal (Container App → **Application** → **Containers** →
 **Edit and deploy** → pick the container → change the image tag → Save). That creates a new revision like the workflow does.
 
+## Cost limits
+
+**One copy of the app.** Every deploy creates its revision with a minimum and a maximum of **1 replica** (the step "Create the
+new revision" in the workflow). A burst of visitors or bots then cannot start more copies; the one copy gets slower instead.
+**Check after a deploy:** Container App → **Application** → **Scale**: min 1, max 1. To allow more, change the two numbers in
+the workflow (a value changed only in the portal is overwritten by the next deploy), and remember that `/refresh-data`
+reaches just one copy.
+
+**Budget alert (portal, once).** It emails you; it does **not** stop spending, and Azure's cost figures can lag by about a day.
+The replica limit does not cover data transfer, storage or the container registry, so the alert is what catches those.
+
+1. Portal: **Subscriptions** → your subscription → **Cost Management** → **Budgets** → **Add**.
+2. Name `monthly-budget`, reset period **Monthly**, amount a little above your usual monthly bill (**Cost analysis**, on the
+   same menu, shows it). **Next**.
+3. Alert conditions: **Actual** 80%, **Actual** 100% and **Forecasted** 100%. Alert recipients: an email address you read.
+   **Create**.
+4. **Check:** the budget is listed under **Budgets** with its amount and current spend.
+
+Leave the optional action group empty: nothing should switch the app off by itself.
+
 ## What is not covered here
 
 - The running app loads its data when it starts and again when `/refresh-data` is called with the token (part 7). The daily
