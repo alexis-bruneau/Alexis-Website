@@ -499,9 +499,27 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
 - **Why 120**: a click sends one request, two in Neighbourhood mode. People behind one address (office, campus, mobile
   carrier) share the limit, so it is set well above one person's use.
 - **Not solved**: this stops floods, not scraping. A full copy takes only a few dozen requests, well within the limit.
-  `/points.json`, the boundaries file, the pages and the public blob container (P2) are not limited.
+  `/points.json`, the boundaries file, the pages and the public photo container (D31) are not limited.
 - **Consequences**: the count starts again on every deploy or restart. With more than one worker or replica each would count
   on its own.
+- **Status**: accepted
+
+## D31. Photos move to their own public container; redfin-data becomes private
+- **Date**: 2026-11-28 (`feature/private-container`). Supersedes P2.
+- **Problem**: `redfin-data` allowed anonymous reads because the map pages link photos directly, so bronze and silver were
+  downloadable by anyone who knew a name, and the names follow patterns written in this repo. Checked on 2026-11-28 without
+  a key: silver files and raw pages answered (listing the files was refused), and raw pages carried the identifiers of the
+  signed-in Redfin account whose cookies the scraper uses.
+- **Decision**: photos go to a second container, `redfin-images`, with anonymous read by blob name (not listing).
+  `redfin-data` is set to private. Blob names stay `images/<key>_1.jpg` / `_sv.jpg`, so silver's `photo_blob` values do not
+  change and nothing is rebuilt. `scripts/copy_images.py` copies the existing photos (server-side, dry run by default).
+- **Order of the switch** (photos never missing): create `redfin-images`; copy; deploy; copy again; check the site; set
+  `redfin-data` to private. Do not run `backfill_images.py --apply` before the copy: it clears photos it cannot find.
+- **Alternatives rejected**: serving photos through the Flask app (every image would use the one replica and its bandwidth);
+  signed (SAS) addresses (expiry to manage, and they change what the API returns on each request).
+- **Not solved**: photos are still public, and can be fetched by anyone who knows an MLS number.
+- **Consequences**: the old copies under `redfin-data/images/` can be deleted once the new container has proven itself.
+  Making the container private is a manual portal step.
 - **Status**: accepted
 
 ## P1. RAG / Q&A design over listings and insights

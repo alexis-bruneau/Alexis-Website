@@ -9,6 +9,10 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
   requests a minute per visitor over the four map data routes, then HTTP 429 and a "wait a minute" message. It stops
   floods, not a patient scraper. **After the first deploy:** check that one visitor being limited does not limit others
   (docs/AZURE_DEPLOY.md, "Cost limits").
+- **Photos in their own container** (D31, `feature/private-container`, 2026-11-28, tested offline, **not deployed**): the
+  code reads and writes photos in `redfin-images`. The container is created and the first copy ran on 2026-11-28 (12,208
+  photos, none missing, copies open without a key, listing refused). **To do by hand, in order:** merge, copy again
+  (`scripts/copy_images.py --apply`), check the site, set `redfin-data` to private.
 - **Map limits follow the listings** (D29, `feature/map-data-limits`, 2026-11-28, tested locally, **not deployed**): both maps
   drag to about 100 px past the outermost listing, panels included.
 - **The sold map sends less** (D28, `feature/map-data-limits`, 2026-11-28, tested locally, **not deployed**): `/points.json`
@@ -118,7 +122,7 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 | `/active-points` hides every non-`Active` status, including `Pending` | `app/main.py` | only `Active` and `Off Market` have been seen (the 4-home fixture); check the real census before relying on it |
 | `redfin.run.daily` reloads `http://127.0.0.1:5000/refresh-data` unless told otherwise | `daily.py` | locally an app that isn't running is not an error. The scheduled run passes `--refresh-url https://quartierinsights.ca/refresh-data --require-refresh` and the token in `REFRESH_TOKEN` (D26); unreachable, refused (403) or `success: false` fails the run |
 | The first scheduled run of the whole pipeline (D26) has not happened yet | `daily_scrape.yml` | it was written and tested offline (158 tests, endpoint cases through Flask's test client); the Azure and Redfin sides run for the first time on the first dispatch after merge. Volume rises from 300 sold pages to 200 sold + 200 active + the census |
-| Container is publicly readable, including bronze/silver | Azure | P2 |
+| `redfin-data` is publicly readable, including bronze/silver, until the last step of D31 is done | Azure | D31 |
 | Manual backups under `silver_backup/<timestamp>/` contain `listed_properties` files | Azure | harmless (the map only reads `silver/`), but nothing documents or cleans them |
 | Map still reads the legacy columns `Days On Market` / `Sold Price Difference` | `app/main.py` | dropping them needs the app switched to the new names first |
 | Heroku files were removed (D12) | | if the Flask app is still deployed on Heroku, that deploy is broken |
