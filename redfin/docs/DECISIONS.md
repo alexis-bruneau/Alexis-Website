@@ -522,6 +522,54 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   Making the container private is a manual portal step.
 - **Status**: accepted
 
+## D32. Listing details from the API data embedded in every detail page, into separate silver tables
+- **Date**: 2026-11-28 (branch `Rag-listing`). Implements P8's extractor (P8 is on `feature/ml-price-estimator`); feeds the
+  listing agent (LISTING_AGENT.md, P12 reserved).
+- **Problem**: the listing-search chat needs descriptions, structured facts (tax, basement, parking, garage, lot, fee...),
+  and location context for active homes. Bronze already holds them; silver dropped them. The price model (P8) wants the same
+  fields, so two extractors would drift between training and serving.
+- **Decision**: one pure module, `transform/details.py`. `page_payloads(html)` decodes
+  `root.__reactServerState.InitialContext` -> `dataCache[path?query].res.text` (prefix `{}&&` stripped) -> `payload`;
+  `extract(html)` gives sections both page kinds share. Fields are read by `referenceName` (e.g. `TAX_ANNUAL_AMOUNT`):
+  flags such as `GARAGE_YN` have no display label, and the code is steadier than the label. Pages before 2026-11 keep
+  amenities and schools under `/stingray/api/home/details/belowTheFold` (no `v1`); both are read.
+  - `transform.active` writes, every run, from the pages it already reads (no extra download):
+    `silver/active/listing_features.parquet` (key `mls`; typed columns, raw text next to every number),
+    `listing_attributes.parquet` (every amenity value: group, ref, label, value_raw, value_num), `listing_text.parquet`
+    (full description, else the census preview with `is_preview`; highlight tags; census key facts and tags; `ai_summary`,
+    `ai_details`) and `census_extras.parquet` (every census home: preview, key facts, tags, parking, stories, open house,
+    tour flags; `as_of` = census day). Only rows in `listings.parquet` get details, so sold and delisted homes disappear.
+  - `python -m redfin.transform.details` (modelled on `transform.text`: same page-selection rule, newest page wins) writes
+    `<prefix>/listing_features.parquet` (sold, key `(property_id, MLS)`) and `<prefix>/property_location.parquet` (key
+    `property_id`, from sold and active pages, the newest page wins): walk/transit/bike scores, nearest rail (from stop
+    coordinates), nearest grocery and park (Redfin's capped place list; distances in miles converted), transit stops
+    within 1 km, schools. Default prefix `silver_v2` (D3); a `run.daily` step only after the comparison is accepted.
+  - The detail page wins over the census; the census fills parking and stories only when the page lacks them.
+  - `run.verify` fails when tax, sub-type, parking, heating or basement falls below half the fill measured on 2026-11-28
+    (a Redfin label rename shows as a field dropping to almost nothing). The sold table is judged on its newest month.
+- **Rules that avoid guessing**: lot area comes from Lot Size Area with its unit, then Lot Size Acres, then width x depth,
+  then Redfin's `lotSqFt`. Checked on 200 active pages: `lotSqFt` is width x depth whatever the unit, and dimensions are
+  feet with no unit, Square Feet or Acres (50 x 110 with 0.126 acres). With Square Meters some are metres (9.14 x 27 on a
+  detached home) and some look like feet, so those dimensions are left out. `basement_finished` is None for "Full",
+  "Partial" or "Partially Finished"; `has_garage` / `has_fireplace` are True or None (Redfin omits a false flag);
+  `fireplaces` is a count only when the page gives one; a community pool is not `pool=True`.
+- **Never stored**: agent/broker fields, virtual-tour HTML, MoreInformationLink, user/session payloads (D31), any value that
+  looks like HTML or a URL. Nothing new goes to `redfin-images` (D31). `ai_summary` and `ai_details` are Redfin's
+  machine-written text: stored, flagged in `details.MACHINE_WRITTEN`, never evidence.
+- **Measured (trial into silver_v2, 2026-11-28)**: active 2,171 listings: tax 87%, sub-type 94%, basement 92%, parking 94%,
+  heating 92%, stories 83%, lot area 56%, condo fee 37%; description 100% (no preview needed), highlight tags 98%,
+  ai_summary 54%. Census extras 4,333. Sold 10,177 listings, keys equal live `listed_properties` exactly; tax 94% on pages
+  from 2026-10 on but 0% on the 7,464 fetched in 2026-02/03 (nothing in those pages holds it), so 25% overall. Location
+  12,358 properties: walk score 100%, bike 83%, rail within the stop list 12.5%, grocery 99.5%, park 77%, schools 99.6%.
+  Full sold run: 201 s.
+- **Alternatives rejected**: new columns in `listed_properties` or `listings.parquet` (forces rebuilds, bloats map loads;
+  D10's reasoning); parsing the rendered `<li class="entryItem">` list (different per page kind, labels only); a second
+  extractor for the price model (training/serving skew).
+- **Not available** (verified, do not try): square footage, year built, flood or climate risk, commute, permits, AVM.
+- **Consequences**: the daily run writes four more blobs under `silver/active/` once merged. Sold tax is usable only for
+  recent sales. School ratings are empty and the school data is from 2021.
+- **Status**: accepted (active tables: written by the daily run after merge; sold tables: silver_v2, switch pending)
+
 ## P1. RAG / Q&A design over listings and insights
 - **Date**: 2026-11-21
 - **Question**: how should "ask a question about the market" work?
@@ -537,7 +585,7 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   downloadable by anyone who guesses a name.
 - **Options**: move `bronze/` and `silver/` to a private container and keep only `images/` public; or serve images through
   the Flask app / SAS URLs. Either way this changes blob locations, so it needs its own migration plan.
-- **Status**: proposed
+- **Status**: superseded by D31
 
 ## P3. Redfin Flask routes as a blueprint
 - **Date**: 2026-11-21

@@ -63,6 +63,22 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Log
 
+### 2026-11-28 — One extractor for listing details, serving both search and the price model
+**Area:** data
+**Decision / what:** Detail pages embed the site's own API responses. A pure decoder turns them into shared sections, and the
+pipeline writes them to separate silver tables: typed listing features (raw text kept next to every number), a long table of every
+attribute, full descriptions, census extras and per-property location context (walk/transit scores, nearest rail, grocery and park,
+schools). The active tables are rebuilt every daily run from pages already downloaded; the sold ones go through a silver_v2
+rebuild-and-compare before the switch.
+**Why / trade-offs:** No new requests to the source. One extractor for the listing search and the valuation model avoids
+training/serving skew. Fields are keyed by stable reference codes rather than display labels, and a fill-rate check fails the daily
+run when a field collapses (a silent upstream rename). Units are never guessed: lot dimensions whose unit was ambiguous in the data
+are left out. Separate tables keep the map's load and the existing tables unchanged.
+**Tech:** Python, `json.JSONDecoder.raw_decode`, pandas / Parquet (nested list and struct columns), Azure Blob.
+**Impact:** Trial: 2,171 active listings with full descriptions (100%) and tax on 87%; 10,177 sold listings whose keys match the
+live table exactly; 12,358 properties located; full sold rebuild in 201 s. Use by the search chat: TBD.
+**Refs:** `redfin/src/redfin/transform/details.py`, `redfin/tests/test_details.py`, [DECISIONS.md D32](../redfin/docs/DECISIONS.md).
+
 ### 2026-11-28 — Per-visitor rate limit on the public data routes
 **Area:** security
 **Decision / what:** A sliding-window limit (120 requests a minute per visitor) shared by the map's four data routes, held in

@@ -20,6 +20,10 @@ listings.parquet and written to silver/active/reconciled_out.parquet (mls, sold_
 
 Both outputs live under silver/active/ and do not end in listed_properties.parquet, so the map of sold homes never loads them.
 
+Listing details (D32, transform.details) from the same pages, no extra download, written every run under <details prefix>/active/:
+listing_features (typed columns), listing_attributes (every amenity value), listing_text (full description, tags, Redfin's
+machine-written summaries) for the rows of listings.parquet, and census_extras for every census home.
+
     python -m redfin.transform.active                 # latest census day
     python -m redfin.transform.active --day 2026-10-18 --skip-images
 """
@@ -32,7 +36,7 @@ import pandas as pd
 from redfin import runstats
 from redfin.extract import census
 from redfin.storage import azure_store as store
-from redfin.transform import metrics, parsing
+from redfin.transform import details, metrics, parsing
 
 OUT_BLOB = "silver/active/listings.parquet"
 RECONCILED_BLOB = "silver/active/reconciled_out.parquet"
@@ -40,6 +44,12 @@ RECONCILED_COLUMNS = ["mls", "sold_date", "reason"]
 REASON_EVENT = "sale_history"     # a Sold/Closed event for this MLS
 REASON_METRICS = "sold_metrics"   # a sale metric on the listed_properties row
 NO_MLS = {"", "None", "nan", "N/A"}
+# The listing details pages and census carry but listings.parquet does not (D32), under <details prefix>/ (default silver).
+FEATURES_BLOB = "active/listing_features.parquet"
+ATTRIBUTES_BLOB = "active/listing_attributes.parquet"
+TEXT_BLOB = "active/listing_text.parquet"
+CENSUS_EXTRAS_BLOB = "active/census_extras.parquet"
+DETAIL_BLOBS = (FEATURES_BLOB, ATTRIBUTES_BLOB, TEXT_BLOB, CENSUS_EXTRAS_BLOB)
 
 
 def build_row(census_row, html, as_of, streetview=False):
@@ -61,18 +71,50 @@ def build_row(census_row, html, as_of, streetview=False):
     return row, (image_url if image_kind == "listing" else None)
 
 
-def build_rows(census_by_mls, pages, read_html, as_of):
+def build_rows(census_by_mls, pages, read_html, as_of, sections=None):
     """Rows for every census listing that has a page. pages is {MLS: (page day, blob)}, read_html(blob) -> html.
-    Returns ([row], {MLS: image url or None}). Pure given read_html; sorted by MLS."""
+    Returns ([row], {MLS: image url or None}). Pure given read_html; sorted by MLS.
+    sections: a dict to fill with {MLS: details.extract(page)} from the same pages (no extra download)."""
     rows, image_urls = [], {}
     for mls in sorted(census_by_mls):
         if mls not in pages:
             continue
         page_day, blob = pages[mls]
-        row, image_urls[mls] = build_row(census_by_mls[mls], read_html(blob), as_of)
+        html = read_html(blob)
+        row, image_urls[mls] = build_row(census_by_mls[mls], html, as_of)
+        if sections is not None:
+            sections[mls] = details.extract(html)
         row["page_day"] = page_day
         rows.append(row)
     return rows, image_urls
+
+
+def detail_tables(listings, sections, homes, as_of):
+    """The D32 tables of one run. Pure.
+    listings: the final active rows (mls, property_id, page_day), so homes removed as sold or delisted get no detail row;
+    sections: {MLS: details.extract(page)}; homes: {MLS: raw census home} of the census day (every census home goes into
+    census_extras). Returns {blob name relative to the prefix: DataFrame}, every frame sorted by mls."""
+    as_of = str(as_of)
+    feats, attrs, texts = [], [], []
+    for mls, pid, page_day in sorted(zip(listings["mls"], listings["property_id"], listings["page_day"])):
+        s, home = sections.get(mls), homes.get(mls)
+        if s is None:
+            continue
+        key = {"mls": mls, "property_id": pid}
+        feats.append({**key, **details.features_row(s, home), "page_day": page_day, "as_of": as_of, "source": "active_page"})
+        attrs += [{"mls": mls, **a, "page_day": page_day, "as_of": as_of} for a in details.attribute_rows(s)]
+        texts.append({**key, **details.text_row(s, home), "page_day": page_day, "as_of": as_of})
+    extras = [{"mls": mls, "property_id": str(homes[mls].get("propertyId")), **details.census_extras_row(homes[mls]),
+               "as_of": as_of} for mls in sorted(homes)]
+    key_cols = ["mls", "property_id"]
+    return {
+        FEATURES_BLOB: pd.DataFrame(feats, columns=key_cols + details.FEATURE_COLUMNS + ["page_day", "as_of", "source"]),
+        ATTRIBUTES_BLOB: pd.DataFrame(attrs, columns=["mls", "super_group", "group", "ref", "label", "value_raw", "value_num",
+                                                      "page_day", "as_of"]),
+        TEXT_BLOB: pd.DataFrame(texts, columns=key_cols + ["description", "is_preview", "highlight_tags", "key_facts",
+                                                           "listing_tags", *details.MACHINE_WRITTEN, "page_day", "as_of"]),
+        CENSUS_EXTRAS_BLOB: pd.DataFrame(extras, columns=key_cols + list(details.census_extras_row({})) + ["as_of"]),
+    }
 
 
 # ---------------- reconcile with sold ----------------------------------------------------------
@@ -152,6 +194,9 @@ def main():
     ap.add_argument("--out-blob", default=OUT_BLOB)
     ap.add_argument("--reconciled-blob", default=RECONCILED_BLOB)
     ap.add_argument("--silver-prefix", default="silver", help="where the sold listed_properties / sale_history are read (default silver)")
+    ap.add_argument("--details-prefix", default="silver",
+                    help="where the D32 detail tables go: <prefix>/active/listing_features.parquet etc. (default silver; "
+                         "silver_v2 for a trial)")
     args = ap.parse_args()
 
     day = args.day or latest_census_day(store)
@@ -164,7 +209,8 @@ def main():
     print(f"Census {day} ({'complete' if complete else 'INCOMPLETE'}): {len(by_mls)} listings; {len(pages)} MLS with a detail page "
           f"(newest page of each), {usable} of them in the census, {len(by_mls) - usable} census listings without a page.")
 
-    rows, image_urls = build_rows(by_mls, pages, store.read_bronze, as_of)
+    sections = {}
+    rows, image_urls = build_rows(by_mls, pages, store.read_bronze, as_of, sections)
     if not rows:
         sys.exit(f"No census listing has a detail page, so there is nothing to write. {args.out_blob} left unchanged.")
     sold = load_sold(args.silver_prefix)
@@ -188,6 +234,9 @@ def main():
         df[col] = pd.to_numeric(df[col], errors="coerce").astype("Int64")
     store.write_parquet(df, args.out_blob)
     store.write_parquet(flagged, args.reconciled_blob)   # written every run, so an old list never lingers
+    tables = detail_tables(df, sections, census.read_census_homes(sink, day), day)
+    for name, table in tables.items():   # written every run too, so a delisted home's details disappear with its row
+        store.write_parquet(table, f"{args.details_prefix}/{name}")
 
     changed = df[df["price_changes"].fillna(0) > 0]
     stale = (pd.to_datetime(df["as_of"]) - pd.to_datetime(df["page_day"])).dt.days
@@ -198,7 +247,14 @@ def main():
           f"{(changed['last_change_direction'] == 'up').sum()} up)")
     print(f"   days on market from events: {(df['dom_basis'] == 'events').sum()}, from Redfin's figure: {(df['dom_basis'] == 'redfin').sum()}")
     print(f"   photos: {df['photo_blob'].notna().sum()} of {len(df)}")
-    runstats.report("transform.active", census_day=day, rows_written=len(df), removed_sold=len(flagged))
+    feats = tables[FEATURES_BLOB]
+    print(f"   details -> {args.details_prefix}/active/: {len(feats)} feature rows, {len(tables[ATTRIBUTES_BLOB])} attribute "
+          f"values, {len(tables[TEXT_BLOB])} text rows, {len(tables[CENSUS_EXTRAS_BLOB])} census extras")
+    print("   fill rates (%): " + ", ".join(f"{k} {v}" for k, v in details.fill_rates(
+        feats, ["tax_annual", "sub_type", "basement_raw", "parking_total", "heating", "stories", "lot_area_sqft"]).items()))
+    runstats.report("transform.active", census_day=day, rows_written=len(df), removed_sold=len(flagged),
+                    feature_rows=len(feats), text_rows=len(tables[TEXT_BLOB]),
+                    attribute_rows=len(tables[ATTRIBUTES_BLOB]), census_extras_rows=len(tables[CENSUS_EXTRAS_BLOB]))
 
 
 if __name__ == "__main__":

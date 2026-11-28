@@ -94,11 +94,8 @@ class AzureSink:
         return self.store.put_search_blob(day, name, payload, overwrite=overwrite)
 
 
-def read_census(sink, day):
-    """The day's census as flat rows (parsing.census_row), one per MLS number, sorted by MLS.
-
-    Bands overlap at their edges, and Redfin sometimes holds the same MLS listing under two propertyIds (same
-    address). Those collapse to one row, keeping the lowest propertyId; the others go in `alt_property_ids`."""
+def _census_by_key(sink, day, convert):
+    """{MLS or P<propertyId>: {propertyId: convert(raw home)}} over every band of the day. Reads only (no redfin.ca)."""
     manifest = sink.read(day, "manifest.json")
     if manifest is None:
         raise FileNotFoundError(f"no census manifest for {day}")
@@ -106,7 +103,28 @@ def read_census(sink, day):
     for s in manifest["slices"]:
         for home in sink.read(day, band_name(s["min"], s["max"]))["homes"]:
             row = parsing.census_row(home)
-            seen.setdefault(row["mls"] or f"P{row['property_id']}", {})[row["property_id"]] = row
+            seen.setdefault(row["mls"] or f"P{row['property_id']}", {})[row["property_id"]] = convert(home)
+    return seen
+
+
+def read_census_homes(sink, day):
+    """{MLS: raw search-result home} for the day, the same home read_census keeps (lowest propertyId). Homes without an MLS
+    number are left out (active silver is keyed by MLS)."""
+    out = {}
+    for by_pid in _census_by_key(sink, day, lambda h: h).values():
+        home = by_pid[min(by_pid, key=int)]
+        mls = parsing.census_row(home)["mls"]
+        if mls:
+            out[mls] = home
+    return out
+
+
+def read_census(sink, day):
+    """The day's census as flat rows (parsing.census_row), one per MLS number, sorted by MLS.
+
+    Bands overlap at their edges, and Redfin sometimes holds the same MLS listing under two propertyIds (same
+    address). Those collapse to one row, keeping the lowest propertyId; the others go in `alt_property_ids`."""
+    seen = _census_by_key(sink, day, parsing.census_row)
     rows = []
     for key in sorted(seen):
         by_pid = seen[key]

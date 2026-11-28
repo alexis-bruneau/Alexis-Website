@@ -9,10 +9,17 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
   requests a minute per visitor over the four map data routes, then HTTP 429 and a "wait a minute" message. It stops
   floods, not a patient scraper. **After the first deploy:** check that one visitor being limited does not limit others
   (docs/AZURE_DEPLOY.md, "Cost limits").
-- **Photos in their own container** (D31, `feature/private-container`, 2026-11-28, tested offline, **not deployed**): the
-  code reads and writes photos in `redfin-images`. The container is created and the first copy ran on 2026-11-28 (12,208
-  photos, none missing, copies open without a key, listing refused). **To do by hand, in order:** merge, copy again
-  (`scripts/copy_images.py --apply`), check the site, set `redfin-data` to private.
+- **Listing details in silver** (D32, branch `Rag-listing`, 2026-11-28, tested offline and trialled into `silver_v2/`,
+  **not written to live `silver/` yet**): `transform.details` decodes the API data embedded in every detail page.
+  `transform.active` writes `silver/active/listing_features`, `listing_attributes`, `listing_text` and `census_extras`
+  (.parquet) every run from the pages it already reads. `python -m redfin.transform.details` writes the sold
+  `listing_features.parquet` and `property_location.parquet` (silver_v2 by default; not in the daily run until the silver_v2
+  comparison is accepted). `run.verify` fails when a field's fill rate falls below half the rate measured on 2026-11-28.
+  Trial (2026-11-28): 2,171 active listings (fill: tax 87%, sub-type 94%, basement 92%, parking 94%, heating 92%,
+  stories 83%, lot area 56%, condo fee 37%; full description 100%, highlight tags 98%), 4,333 census extras, 10,177 sold
+  listings (keys equal live `listed_properties` exactly), 12,358 properties located (walk score 100%, schools 99.6%).
+- **Photos in their own container** (D31, 2026-11-28, **deployed**): photos are served from the public `redfin-images`
+  container and `redfin-data` (bronze, silver) is private. 12,208 photos copied, none missing.
 - **Map limits follow the listings** (D29, `feature/map-data-limits`, 2026-11-28, tested locally, **not deployed**): both maps
   drag to about 100 px past the outermost listing, panels included.
 - **The sold map sends less** (D28, `feature/map-data-limits`, 2026-11-28, tested locally, **not deployed**): `/points.json`
@@ -86,6 +93,9 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Next
 
+- **D32 first:** write the active detail tables to live `silver/` (first `transform.active` run after merge), accept the sold
+   silver_v2 tables, then `python -m redfin.transform.details --out-prefix silver` and add it as an incremental step of
+   `run.daily` after `transform.text`.
 0. Merge `feature/daily-pipeline-ci` (D26) and do its one-time setup (the `REFRESH_TOKEN` secret in GitHub and in the Container
    App, docs/AZURE_DEPLOY.md), then watch the first scheduled run. After that, `daily_scrape.yml` runs the whole pipeline and
    reloads the live site by itself.
@@ -122,7 +132,9 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 | `/active-points` hides every non-`Active` status, including `Pending` | `app/main.py` | only `Active` and `Off Market` have been seen (the 4-home fixture); check the real census before relying on it |
 | `redfin.run.daily` reloads `http://127.0.0.1:5000/refresh-data` unless told otherwise | `daily.py` | locally an app that isn't running is not an error. The scheduled run passes `--refresh-url https://quartierinsights.ca/refresh-data --require-refresh` and the token in `REFRESH_TOKEN` (D26); unreachable, refused (403) or `success: false` fails the run |
 | The first scheduled run of the whole pipeline (D26) has not happened yet | `daily_scrape.yml` | it was written and tested offline (158 tests, endpoint cases through Flask's test client); the Azure and Redfin sides run for the first time on the first dispatch after merge. Volume rises from 300 sold pages to 200 sold + 200 active + the census |
-| `redfin-data` is publicly readable, including bronze/silver, until the last step of D31 is done | Azure | D31 |
+| Sold pages fetched in 2026-02/03 carry no tax, covered-spaces or most association fields | bronze | 7,464 of 10,177 sold listings; `tax_annual` is 25% over all sold rows but 94% on pages from 2026-10 on (D32). Not a parser gap: nothing in those pages holds it. `run.verify` judges the sold table on its newest month |
+| `silver/property_location.parquet` is written only by `transform.details`, which is not in the daily run yet | `run/daily.py` | D32: added after the silver_v2 comparison is accepted |
+| Lot dimensions with a "Square Meters" unit are left out | `transform/details.py` | some are metres, some look like feet (D32); the area is still used when Lot Size Area is given |
 | Manual backups under `silver_backup/<timestamp>/` contain `listed_properties` files | Azure | harmless (the map only reads `silver/`), but nothing documents or cleans them |
 | Map still reads the legacy columns `Days On Market` / `Sold Price Difference` | `app/main.py` | dropping them needs the app switched to the new names first |
 | Heroku files were removed (D12) | | if the Flask app is still deployed on Heroku, that deploy is broken |

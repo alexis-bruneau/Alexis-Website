@@ -12,7 +12,8 @@ yourself, once a day, not in a loop.
                  4 transform.text          --incremental --out-prefix silver: listing descriptions (nothing on the maps reads them yet)
   active block   5 extract.census          today's snapshot of every for-sale home
                  6 extract.fetch_active    up to --limit-active detail pages (new listings first, then the stalest pages)
-                 7 transform.active        silver/active/listings.parquet, minus homes that are already sold (reconciled_out.parquet)
+                 7 transform.active        silver/active/listings.parquet, minus homes that are already sold (reconciled_out.parquet),
+                                           and the D32 detail tables under silver/active/ (features, attributes, text, census extras)
   at the end     8 verify                  silver is as new as bronze and the census (read-only); stale = failed
                  9 app refresh             POST /refresh-data on the running Flask app, so the maps show the new silver
 
@@ -54,6 +55,7 @@ STEPS = (DISCOVER, FETCH_SOLD, TRANSFORM_SOLD, TRANSFORM_TEXT, CENSUS, FETCH_ACT
 SOLD_STEPS = (DISCOVER, FETCH_SOLD, TRANSFORM_SOLD, TRANSFORM_TEXT)
 CENSUS_INCOMPLETE = 2   # extract.census: blocked or coverage problems; what it saved is still usable
 DEFAULT_REFRESH_URL = "http://127.0.0.1:5000/refresh-data"   # `python app/main.py` listens on port 5000
+FRESH_KEYS = ("sold_fresh", "active_fresh", "sold_details_fresh", "active_details_fresh")
 STOPPED = "   (stopped early after repeated failures: blocked or cookies expired?)"
 
 
@@ -119,7 +121,7 @@ def summary(codes, stats, queued, refresh_note=None):
         label = _status(code)
         if step == CENSUS and code == CENSUS_INCOMPLETE:
             label = "INCOMPLETE (exit 2)"
-        if step == VERIFY and code == 1 and any(stats.get("verify", {}).get(k) is False for k in ("sold_fresh", "active_fresh")):
+        if step == VERIFY and code == 1 and any(stats.get("verify", {}).get(k) is False for k in FRESH_KEYS):
             label = "STALE (silver is behind)"   # the check ran and found a problem, as opposed to crashing
         if step == REFRESH and code is None and refresh_note:
             label = "skipped (app not running)" if refresh_note.startswith("not running") else "skipped"
@@ -150,7 +152,11 @@ def summary(codes, stats, queued, refresh_note=None):
         if codes[CENSUS] is None:
             lines += ["active:"]
         lines += [f"  active rows written      {_n(stats, 'transform.active', 'rows_written')}",
-                  f"  removed because sold     {_n(stats, 'transform.active', 'removed_sold')}"]
+                  f"  removed because sold     {_n(stats, 'transform.active', 'removed_sold')}",
+                  f"  detail rows (D32)        features {_n(stats, 'transform.active', 'feature_rows')}, "
+                  f"text {_n(stats, 'transform.active', 'text_rows')}, "
+                  f"attributes {_n(stats, 'transform.active', 'attribute_rows')}, "
+                  f"census extras {_n(stats, 'transform.active', 'census_extras_rows')}"]
 
     if codes[VERIFY] is not None:
         v = stats.get("verify", {})
@@ -163,6 +169,10 @@ def summary(codes, stats, queued, refresh_note=None):
             lines.append(f"  active                   {'yes' if v['active_fresh'] else 'NO'} "
                          f"(snapshot as of {_n(stats, 'verify', 'active_as_of')}, {_n(stats, 'verify', 'active_rows')} rows; "
                          f"latest census {_n(stats, 'verify', 'census_day')})")
+        for kind in ("sold", "active"):
+            if f"{kind}_details_fresh" in v:
+                lines.append(f"  {kind + ' details':<24} {'yes' if v[f'{kind}_details_fresh'] else 'NO (fill rate too low)'} "
+                             f"({_n(stats, 'verify', kind + '_details_rows')} rows)")
     if codes[REFRESH] is not None or refresh_note:
         lines += ["website:", f"  app reloaded             {refresh_note or _status(codes[REFRESH])}"]
     return lines
