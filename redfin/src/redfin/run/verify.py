@@ -7,11 +7,15 @@ error, so this check compares what the fetch steps saved with what silver holds:
   sold    the newest bronze day (bronze/<day>/) has N pages; how many are not in silver/<month>/listed_properties.parquet
           yet? Stale when more than max(3 pages, 5%) are missing (a few pages are legitimately unreadable or out of scope).
   active  silver/active/listings.parquet must be as of the latest census day (its `as_of`), and must not be empty.
+  details silver/active/listing_features.parquet (and silver/listing_features.parquet once it exists, D32): each checked
+          field must be filled on at least half the share measured on 2026-11-28 (FILL_MIN). A Redfin label rename shows up
+          as a field that drops to almost nothing; checked only with at least MIN_ROWS rows. The sold table is judged on its
+          newest bronze month only (older pages lack tax, D32).
 
 Exit code 1 when anything is stale. redfin.run.daily runs it as its last step.
 
     python -m redfin.run.verify                 # sold and active
-    python -m redfin.run.verify --sold          # only the sold side
+    python -m redfin.run.verify --sold          # only the sold side (and its detail table, when it exists)
 """
 import argparse
 import math
@@ -23,6 +27,12 @@ from redfin.transform import active, sold
 
 TOLERANCE_PAGES = 3
 TOLERANCE_SHARE = 0.05
+# Minimum % of rows with a value: half the fill measured on 2026-11-28 (300 active, 100 sold pages; D32).
+FILL_MIN = {
+    "active": {"tax_annual": 42, "sub_type": 46, "parking_total": 43, "heating": 45, "basement_raw": 45},
+    "sold": {"tax_annual": 47, "sub_type": 46, "parking_total": 43, "heating": 45, "basement_raw": 45},
+}
+MIN_ROWS = 50
 
 
 def sold_report(entries, pending):
@@ -41,6 +51,45 @@ def active_report(census_day, as_of, rows):
     Fresh when the snapshot is as of the latest census day and not empty."""
     return {"census_day": census_day, "as_of": None if as_of is None else str(as_of), "rows": rows,
             "fresh": census_day is not None and as_of is not None and str(as_of) == census_day and rows > 0}
+
+
+def fill_report(df, minimums):
+    """Pure. {fresh, rows, low: {column: % filled}} -- low lists the columns below their minimum (a missing column is 0%).
+    Fewer than MIN_ROWS rows are not judged (fresh)."""
+    rows = 0 if df is None else len(df)
+    if rows < MIN_ROWS:
+        return {"fresh": True, "rows": rows, "low": {}}
+    filled = {c: (round(100 * df[c].notna().mean(), 1) if c in df.columns else 0.0) for c in minimums}
+    low = {c: v for c, v in filled.items() if v < minimums[c]}
+    return {"fresh": not low, "rows": rows, "low": low}
+
+
+def newest_month(df, day_col="bronze_day"):
+    """Pure. The rows whose day is in the table's newest month. Sold pages fetched in 2026-02/03 carry no tax at all (D32),
+    so the sold table is judged on what arrived recently: that is where a label rename would show."""
+    if df is None or df.empty or day_col not in df.columns:
+        return df
+    month = df[day_col].astype(str).str[:7]
+    return df[month == month.max()]
+
+
+def check_details(kind, blob, required):
+    """kind 'active' or 'sold'. A missing file is stale only when required (the active one is written every run)."""
+    exists = store.container().get_blob_client(blob).exists()
+    if not exists:
+        if required:
+            print(f"details STALE  {blob} does not exist\n        -> python -m redfin.transform.active")
+        runstats.report("verify", **{f"{kind}_details_fresh": not required, f"{kind}_details_rows": 0})
+        return not required
+    df = store.read_parquet(blob)
+    r = fill_report(newest_month(df) if kind == "sold" else df, FILL_MIN[kind])
+    if r["fresh"]:
+        print(f"details OK     {blob}: {r['rows']} rows, fill rates above their minimum")
+    else:
+        low = ", ".join(f"{c} {v}% (min {FILL_MIN[kind][c]}%)" for c, v in r["low"].items())
+        print(f"details STALE  {blob}: {low}\n        -> did Redfin rename a label? see transform/details.py")
+    runstats.report("verify", **{f"{kind}_details_fresh": r["fresh"], f"{kind}_details_rows": r["rows"]})
+    return r["fresh"]
 
 
 def check_sold(prefix):
@@ -86,8 +135,10 @@ def main(argv=None):
     results = []
     if args.sold or both:
         results.append(check_sold(args.silver_prefix))
+        results.append(check_details("sold", f"{args.silver_prefix}/listing_features.parquet", required=False))
     if args.active or both:
         results.append(check_active())
+        results.append(check_details("active", f"silver/{active.FEATURES_BLOB}", required=True))
     return 0 if all(results) else 1
 
 
