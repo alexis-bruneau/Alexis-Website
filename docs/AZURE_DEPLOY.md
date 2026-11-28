@@ -249,6 +249,12 @@ new revision" in the workflow). A burst of visitors or bots then cannot start mo
 the workflow (a value changed only in the portal is overwritten by the next deploy), and remember that `/refresh-data`
 reaches just one copy.
 
+**Request limit.** The app allows each visitor 120 data requests a minute (`app/ratelimit.py`, D30). To change it without a
+deploy of code, set the environment variable `DATA_REQUESTS_PER_MINUTE` on the Container App (0 = no limit). **Check after the
+first deploy** that visitors are counted apart: from one network, send more than 120 requests to `/filtered-points` in a minute
+until you get HTTP 429, then open the map from another network (a phone off Wi-Fi). It must load normally. If it does not,
+the app is counting the proxy's address: see `PROXY_HOPS` in `app/main.py`.
+
 **Budget alert (portal, once).** It emails you; it does **not** stop spending, and Azure's cost figures can lag by about a day.
 The replica limit does not cover data transfer, storage or the container registry, so the alert is what catches those.
 

@@ -13,9 +13,10 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 # Page-view counting for the sold map (docs/ANALYTICS.md). Imported as a package module under gunicorn (app.main:app)
 # and as a plain module under `python app/main.py`, where only the app/ folder is on the path.
 try:
-    from . import analytics
+    from . import analytics, ratelimit
 except ImportError:
     import analytics
+    import ratelimit
 
 # The Redfin pipeline package (pip install -e redfin). These routes only read what it writes to Azure.
 from redfin import config as redfin_config
@@ -232,6 +233,12 @@ app.config["COMPRESS_MIMETYPES"] = ["text/html", "text/css", "text/plain", "text
                                     "image/svg+xml"]
 app.config["COMPRESS_STREAMING_ENDPOINT_CONDITIONAL"] = ["static", "neighbourhood_boundaries", "serve_static_html"]
 Compress(app)
+
+# How often one visitor may call the four data routes, counted together (D30). Far above what using a map sends (one
+# request per click or released slider, two in Neighbourhood mode): it stops floods, not a patient scraper. 0 = no limit.
+DATA_REQUESTS_PER_MINUTE = int(os.getenv("DATA_REQUESTS_PER_MINUTE", "120"))
+data_limiter = ratelimit.RateLimiter(DATA_REQUESTS_PER_MINUTE)
+limit_data = ratelimit.limited(data_limiter)
 
 # On the real-estate domain the front door is the sold map. The portfolio home page is still served on any other host
 # (local development, the long azurecontainerapps.io address) and at /index.html.
@@ -468,6 +475,7 @@ def neighbourhood_boundaries():
 
 
 @app.route("/neighbourhood-summary", methods=["POST"])
+@limit_data
 def neighbourhood_summary():
     """One row per neighbourhood (plus the unassigned bucket) for the sales that pass `filters`: the table and the
     choropleth. Body: {"filters": {...}} (the same filters as /filtered-points). Every row has `n`; rows below
@@ -484,6 +492,7 @@ def neighbourhood_summary():
 
 
 @app.route("/active-neighbourhood-summary", methods=["POST"])
+@limit_data
 def active_neighbourhood_summary():
     """The active map's twin of /neighbourhood-summary: one row per neighbourhood (plus the unassigned bucket) for the
     active listings that pass `filters` (the /active-points filters, plus `changes`). Rows below `min_sample` carry
@@ -501,6 +510,7 @@ def active_neighbourhood_summary():
 
 
 @app.route("/filtered-points", methods=["POST"])
+@limit_data
 def filtered_points():
     """The sales in an area that pass the filters, and their summary. The area is a circle or a neighbourhood:
     {"area": {"type": "circle", "center": [lat, lng], "radius_km": r}} or {"area": {"type": "neighbourhood", "id": n}}.
@@ -611,6 +621,7 @@ def comparable_sales(area, filters):
 
 
 @app.route("/active-points", methods=["POST"])
+@limit_data
 def active_points():
     """Active listings inside the area (+ filters) and their insights: the counterpart of /filtered-points. The area is
     a circle or a neighbourhood: {"area": {"type": "circle", "center": [lat, lng], "radius_km": r}} or

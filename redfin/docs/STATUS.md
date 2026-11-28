@@ -5,6 +5,10 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **The data routes are rate limited** (D30, `feature/rate-limit`, 2026-11-28, tested locally, **not deployed**): 120
+  requests a minute per visitor over the four map data routes, then HTTP 429 and a "wait a minute" message. It stops
+  floods, not a patient scraper. **After the first deploy:** check that one visitor being limited does not limit others
+  (docs/AZURE_DEPLOY.md, "Cost limits").
 - **Map limits follow the listings** (D29, `feature/map-data-limits`, 2026-11-28, tested locally, **not deployed**): both maps
   drag to about 100 px past the outermost listing, panels included.
 - **The sold map sends less** (D28, `feature/map-data-limits`, 2026-11-28, tested locally, **not deployed**): `/points.json`

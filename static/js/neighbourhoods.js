@@ -470,7 +470,7 @@ function renderAreaTables() {
   const total = nbState.rows.filter(r => r.id !== 0).length;
   let body, meta, foot;
   if (nbState.status === "error") {
-    body = `<tr><td colspan="5" class="areas-empty">Could not load the neighbourhood summary. Change a filter to try again.</td></tr>`;
+    body = `<tr><td colspan="5" class="areas-empty">${nbState.errorText}</td></tr>`;
     meta = "";
     foot = "";
   } else if (nbState.status === "loading" && !nbState.rows.length) {
@@ -511,12 +511,14 @@ function scrollSelectedRowIntoView() {
 async function refreshNeighbourhoodSummary(filters) {
   const requestId = ++nbState.summaryRequestId;
   if (!nbState.rows.length) { nbState.status = "loading"; renderAreaTables(); }
+  let httpStatus;
   try {
     const res = await fetch(NB.summaryUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ filters }),
     });
+    httpStatus = res.status;
     const data = await res.json();
     if (requestId !== nbState.summaryRequestId) return;   // a newer request is on its way
     if (data.error) throw new Error(data.error);
@@ -528,6 +530,7 @@ async function refreshNeighbourhoodSummary(filters) {
     if (requestId !== nbState.summaryRequestId) return;
     console.error("Failed to load the neighbourhood summary:", err);
     nbState.status = "error";
+    nbState.errorText = failureMessage(httpStatus, "Could not load the neighbourhood summary. Change a filter to try again.");
   }
   refreshNeighbourhoodViews();
 }
