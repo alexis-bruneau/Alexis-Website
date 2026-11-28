@@ -49,6 +49,7 @@ redfin/
 
 - **Blob prefixes and formats are fixed**: `bronze/`, `bronze/search/`, `bronze/active/`, `silver/`, `silver_v2/`,
   `images/`. Changing one is a decision (docs/DECISIONS.md), never a side effect of a refactor.
+- **`redfin-images` is public, `redfin-data` is private** (D31). Only listing photos go into `redfin-images`.
 - **Bronze is write-once and the source of truth.** `put_bronze` never overwrites. Silver and gold must always be
   rebuildable from bronze without contacting redfin.ca.
 - **Transform never contacts redfin.ca and never reads the clock** (`now()`, `today()`). Dates come from the bronze path

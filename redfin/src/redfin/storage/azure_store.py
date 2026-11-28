@@ -1,6 +1,6 @@
 """Azure Blob helpers shared by the pipeline stages (extract, transform, backfill).
 
-Container layout:
+Container redfin-data (private):
     bronze/<YYYY-MM-DD>/<MLS>.html.gz   raw page, zlib-compressed. IMMUTABLE: written once, never overwritten
                                         or edited. Blob metadata carries the url and fetch time.
     bronze/search/<YYYY-MM-DD>/<lo>_<hi>.json.gz  census: the raw homes array of one price-band search, zlib-compressed JSON,
@@ -10,7 +10,9 @@ Container layout:
                                         bronze/<day>/, but kept apart: the sold transform must never see them).
     silver/active/listings.parquet      one row per active listing we hold a detail page for, rebuilt from the above
     silver/<YYYY-MM>/listed_properties.parquet   parsed rows, rebuilt from bronze by redfin.transform.sold
-    images/<MLS>_1.jpg | <MLS>_sv.jpg   listing photo / Street View fallback
+
+Container redfin-images (each blob readable by anyone who knows its name; the file list is not):
+    images/<MLS>_1.jpg | <MLS>_sv.jpg   listing photo / Street View fallback. Only photos belong in this container.
 """
 import io
 import json
@@ -26,22 +28,32 @@ from azure.storage.blob import BlobServiceClient
 
 from redfin import config
 
-_container = None
-_container_lock = threading.Lock()
+_clients = {}   # container name -> its client
+_clients_lock = threading.Lock()
+
+
+def _client(name, public_access=None):
+    """The client of the container `name`, connected on first use (so importing this module never needs Azure). A missing
+    container is created with `public_access` (None = private)."""
+    with _clients_lock:
+        if name not in _clients:
+            if not config.AZURE_CONN_STR:
+                raise ValueError("Missing AZURE_STORAGE_CONNECTION_STRING (set it in .env at the repo root or in the environment)")
+            client = BlobServiceClient.from_connection_string(config.AZURE_CONN_STR).get_container_client(name)
+            if not client.exists():
+                client.create_container(public_access=public_access)
+            _clients[name] = client
+        return _clients[name]
 
 
 def container():
-    """The redfin-data container client, connected on first use (so importing this module never needs Azure)."""
-    global _container
-    with _container_lock:
-        if _container is None:
-            if not config.AZURE_CONN_STR:
-                raise ValueError("Missing AZURE_STORAGE_CONNECTION_STRING (set it in .env at the repo root or in the environment)")
-            client = BlobServiceClient.from_connection_string(config.AZURE_CONN_STR).get_container_client(config.CONTAINER_NAME)
-            if not client.exists():
-                client.create_container()
-            _container = client
-    return _container
+    """The private redfin-data container: bronze and silver."""
+    return _client(config.CONTAINER_NAME)
+
+
+def images_container():
+    """The public redfin-images container: listing photos, and nothing else."""
+    return _client(config.IMAGES_CONTAINER_NAME, public_access="blob")
 
 
 # ---------------- bronze (raw, immutable) ---------------------------------
@@ -150,7 +162,7 @@ _existing_images = set()
 
 
 def load_existing_images():
-    _existing_images.update(b.name for b in container().list_blobs(name_starts_with="images/"))
+    _existing_images.update(b.name for b in images_container().list_blobs(name_starts_with="images/"))
     return _existing_images
 
 
@@ -169,7 +181,7 @@ def upload_image(mls, image_url, kind="listing", retries=3):
             resp = requests.get(image_url, timeout=20)
             # Only accept real JPEGs (not an HTML error page that happens to be HTTP 200)
             if resp.status_code == 200 and resp.content[:3] == b"\xff\xd8\xff":
-                container().get_blob_client(blob_name).upload_blob(resp.content, overwrite=True)
+                images_container().get_blob_client(blob_name).upload_blob(resp.content, overwrite=True)
                 _existing_images.add(blob_name)
                 return blob_name
             print(f"   -> Image {mls} ({kind}): HTTP {resp.status_code} (attempt {attempt}/{retries})")
