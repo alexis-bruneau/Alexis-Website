@@ -63,6 +63,17 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Log
 
+### 2026-11-28 — Closed public access to the data lake: photos split into their own container
+**Area:** security
+**Decision / what:** Raw pages and Parquet tables shared a publicly readable blob container with the listing photos. Photos
+move to a second container that allows reads by name only; the data container becomes private. A dry-run-by-default,
+re-runnable script copies the photos server-side before and after the cutover, with unchanged blob names.
+**Why / trade-offs:** Azure sets anonymous access per container, so a split was needed. Proxying photos through the app
+(load on the single replica) and signed URLs (expiry handling) were rejected. The photos themselves stay public.
+**Tech:** Azure Blob Storage access levels and server-side copy, Python.
+**Impact:** 12,208 photos (3.2 GB) copied with none missing; closing public access is TBD (not deployed).
+**Refs:** `redfin/scripts/copy_images.py`, [DECISIONS.md D31](../redfin/docs/DECISIONS.md).
+
 ### 2026-11-28 — Sold map payload: slim first request, capped listing with server-side figures, compression
 **Area:** architecture
 **Decision / what:** `/points.json` returns only unique locations and the date range instead of every sale with its details.

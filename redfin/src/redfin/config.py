@@ -38,9 +38,10 @@ DEBUG_SCREENSHOT = OUTPUT_DIR / "debug_blocked.png"
 
 # ---------------- Azure ----------------------------------------------------------
 AZURE_CONN_STR = os.getenv("AZURE_STORAGE_CONNECTION_STRING")
-CONTAINER_NAME = "redfin-data"
 ACCOUNT_NAME = "stredfinprod"
-PUBLIC_BLOB_URL = f"https://{ACCOUNT_NAME}.blob.core.windows.net/{CONTAINER_NAME}/"
+CONTAINER_NAME = "redfin-data"            # bronze and silver. Private: only the storage key reads it (D31)
+IMAGES_CONTAINER_NAME = "redfin-images"   # listing photos only. Anyone may read one by its name: the map pages link to them
+PUBLIC_BLOB_URL = f"https://{ACCOUNT_NAME}.blob.core.windows.net/{IMAGES_CONTAINER_NAME}/"
 
 # ---------------- run caps -------------------------------------------------------
 MAX_SCRAPE_COUNT = int(os.getenv("MAX_SCRAPE_COUNT", "0"))

@@ -61,7 +61,8 @@ def latest_bronze_by_mls():
 
 
 def drop_streetview(apply):
-    sv_blobs = [b.name for b in store.container().list_blobs(name_starts_with="images/") if b.name.endswith("_sv.jpg")]
+    sv_blobs = [b.name for b in store.images_container().list_blobs(name_starts_with="images/")
+                if b.name.endswith("_sv.jpg")]
     print(f"Street View images in Azure: {len(sv_blobs)}")
     total_rows = 0
     for name in silver_files():
@@ -76,14 +77,15 @@ def drop_streetview(apply):
             write_parquet(df, name)
     if apply:
         for blob in sv_blobs:
-            store.container().delete_blob(blob)
+            store.images_container().delete_blob(blob)
         print(f"Deleted {len(sv_blobs)} images and cleared {total_rows} rows.")
     else:
         print(f"DRY RUN: would delete {len(sv_blobs)} images and clear {total_rows} rows. Re-run with --apply.")
 
 
 def backfill(apply):
-    existing_images = set(store._existing_images) or {b.name for b in store.container().list_blobs(name_starts_with="images/")}
+    existing_images = set(store._existing_images) or {
+        b.name for b in store.images_container().list_blobs(name_starts_with="images/")}
     store._existing_images.update(existing_images)
     bronze = latest_bronze_by_mls()
     print(f"Saved HTML pages in bronze/: {len(bronze)}")
