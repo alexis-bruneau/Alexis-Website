@@ -11,7 +11,7 @@ A page view is a `GET` of a path in `TRACKED_PATHS` (`app/analytics.py`) that an
 | Path | Counted |
 |---|---|
 | `/ottawa_map` | yes |
-| `/` | only where it answers 200. On quartierinsights.ca it answers 302 to `/ottawa_map`, so the visit is counted once, at `/ottawa_map`. On any other host (the `azurecontainerapps.io` address, local) `/` is the portfolio home page, which is **not** counted |
+| `/` | only where it answers 200. On quartierinsights.ca it answers 301 to `/ottawa_map`, so the visit is counted once, at `/ottawa_map`. On any other host (the `azurecontainerapps.io` address, local) `/` is the portfolio home page, which is **not** counted |
 | `/ottawa_active` | no (add it to `TRACKED_PATHS` to count it) |
 | JSON / POST routes, static files, the GitHub Pages portfolio | no |
 

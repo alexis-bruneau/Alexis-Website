@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Smoke test helper for deploy_azure.yml.
 # Usage: bash .github/scripts/wait_for_200.sh SECONDS URL [URL...]
-# Each URL must end in HTTP 200 after following redirects (at most 5): on quartierinsights.ca the root answers 302 to
-# /ottawa_map on purpose, so a test that stopped at the 302 could never pass. A redirect loop or a redirect to an error still fails.
+# Each URL must end in HTTP 200 after following redirects (at most 5): on quartierinsights.ca the root answers 301 to
+# /ottawa_map on purpose, so a test that stopped at the 301 could never pass. A redirect loop or a redirect to an error still fails.
 # Retries every 10 s; fails when SECONDS have passed in total.
 # Prints only the time, status code and URL, never headers or bodies.
 set -u

@@ -50,6 +50,17 @@
 .mode-tabs a:hover { background: #e9edf5; }
 .mode-tabs a.active { background: var(--ink); background-image: none; color: #ffffff; }
 
+/* ── About this map: the page's heading, top right; the introduction opens under it ── */
+.about-map { position: fixed; top: 14px; right: 14px; z-index: 1180; color: var(--ink); }
+.about-map summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--glass-solid); box-shadow: var(--shadow); cursor: pointer; list-style: none; }
+.about-map summary::-webkit-details-marker { display: none; }
+.about-map h1 { margin: 0; font-size: 13.5px; font-weight: 700; line-height: 1.25; }
+.about-ico { font-size: 16px; color: var(--accent); }
+.about-body { position: absolute; top: calc(100% + 6px); right: 0; width: min(320px, calc(100vw - 20px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--glass-solid); box-shadow: var(--shadow); font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.about-body p { margin: 0 0 8px; }
+.about-body p:last-child { margin-bottom: 0; }
+.about-body a { color: var(--accent-ink); font-weight: 700; }
+
 /* ── The control pill ── */
 #controls {
   gap: 8px;
@@ -183,6 +194,8 @@
   #controls { top: 14px; max-width: calc(100vw - 2 * 240px); }
   body.side-open #controls { left: 424px; max-width: calc(100vw - 424px - 24px); }
   .mode-tabs { z-index: 10001; }
+  /* with the list or the table open the control pill uses the top right, so the page heading steps aside */
+  body.side-open .about-map { display: none; }
 
   /* the neighbourhood legend ("Colour by"): Leaflet puts it bottom left, which is under the table and the drawer here.
      Move that corner to the top right, below the control pill (!important beats the inline bottom set by positionLegend) */
@@ -359,7 +372,11 @@
   .m-topbar { display: none; position: fixed; top: 0; left: 0; right: 0; z-index: 1150; height: var(--m-bar-h); padding: var(--m-top) 12px 0 164px; background: var(--glass-solid); box-shadow: 0 1px 0 var(--line); align-items: center; }
   body:not([data-mtab="map"]) .m-topbar { display: flex; }
   .m-bar-text { min-width: 0; display: flex; flex-direction: column; justify-content: center; line-height: 1.2; }
-  .m-bar-text h1 { margin: 0; font-size: 18px; font-weight: 800; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-bar-title { margin: 0; font-size: 18px; font-weight: 800; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* the heading sits beside the Sold | Active pill on the map; the other views have the top bar there */
+  .about-map { top: calc(10px + var(--m-top)); right: 10px; z-index: 1260; max-width: calc(100vw - 180px); }
+  body[data-mtab]:not([data-mtab="map"]) .about-map { display: none; }
+  .about-map summary { min-height: var(--tap); padding: 0 12px; }
   .m-bar-sub { font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .m-sum-status { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; position: fixed; left: 12px; right: 12px; top: calc(var(--m-bar-h) + 6px); z-index: 1250; padding: 8px 12px; border-radius: 12px; font-size: 13px; color: #78350f; background: #fffbeb; border: 1px solid #fcd34d; box-shadow: var(--shadow); }
   body[data-mtab="map"] .m-sum-status { top: calc(66px + var(--m-top)); }
