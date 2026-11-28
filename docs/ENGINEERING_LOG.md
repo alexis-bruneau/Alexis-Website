@@ -76,7 +76,8 @@ run when a field collapses (a silent upstream rename). Units are never guessed: 
 are left out. Separate tables keep the map's load and the existing tables unchanged.
 **Tech:** Python, `json.JSONDecoder.raw_decode`, pandas / Parquet (nested list and struct columns), Azure Blob.
 **Impact:** Trial: 2,171 active listings with full descriptions (100%) and tax on 87%; 10,177 sold listings whose keys match the
-live table exactly; 12,358 properties located; full sold rebuild in 201 s. Use by the search chat: TBD.
+live table exactly; 12,358 properties located; full sold rebuild in 201 s. Live and incremental in the daily run since
+2026-11-28 (D34), with a coverage check (99.9% of active listings have location context). Use by the search chat: TBD.
 **Refs:** `redfin/src/redfin/transform/details.py`, `redfin/tests/test_details.py`, [DECISIONS.md D32](../redfin/docs/DECISIONS.md).
 
 ### 2026-11-28 — Per-visitor rate limit on the public data routes

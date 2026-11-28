@@ -5,6 +5,12 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Listing details are live and in the daily run** (D34, branch `Rag-listing`, 2026-11-28, tested offline, **not merged**):
+  the six D32 tables are in live `silver/` (checked 2026-11-28: active features, text and attributes 2,171 rows, census extras
+  4,333, sold `listing_features` 10,177, `property_location` 12,358; the sold two are identical to the silver_v2 trial).
+  `run.daily` gains step 8, `transform.details --incremental --out-prefix silver`, after `transform.active` and before
+  `verify`, so new homes get a location row. `run.verify` now requires the sold features table and checks that at least 95%
+  of active listings have a location row (2,169 of 2,171 on 2026-11-28) with walk/transit scores filled.
 - **Search engine basics for the maps** (D33, `feature/seo`, 2026-11-28, tested locally, **not deployed**): titles,
   descriptions, canonical and social preview tags, icons, a heading with a short introduction, `/robots.txt`,
   `/sitemap.xml`, a 301 from `/`, portfolio pages kept out of the domain's search results. **To do by hand after the
@@ -13,8 +19,8 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
   requests a minute per visitor over the four map data routes, then HTTP 429 and a "wait a minute" message. It stops
   floods, not a patient scraper. **After the first deploy:** check that one visitor being limited does not limit others
   (docs/AZURE_DEPLOY.md, "Cost limits").
-- **Listing details in silver** (D32, branch `Rag-listing`, 2026-11-28, tested offline and trialled into `silver_v2/`,
-  **not written to live `silver/` yet**): `transform.details` decodes the API data embedded in every detail page.
+- **Listing details in silver** (D32, branch `Rag-listing`, 2026-11-28, tested offline and trialled into `silver_v2/`;
+  live and in the daily run since D34): `transform.details` decodes the API data embedded in every detail page.
   `transform.active` writes `silver/active/listing_features`, `listing_attributes`, `listing_text` and `census_extras`
   (.parquet) every run from the pages it already reads. `python -m redfin.transform.details` writes the sold
   `listing_features.parquet` and `property_location.parquet` (silver_v2 by default; not in the daily run until the silver_v2
@@ -97,9 +103,8 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Next
 
-- **D32 first:** write the active detail tables to live `silver/` (first `transform.active` run after merge), accept the sold
-   silver_v2 tables, then `python -m redfin.transform.details --out-prefix silver` and add it as an incremental step of
-   `run.daily` after `transform.text`.
+- **Listing agent** (LISTING_AGENT.md, P12 to be written with phase a): phase 0 done (D34); next phase a, the
+   `redfin.search` package and its CLI.
 0. Merge `feature/daily-pipeline-ci` (D26) and do its one-time setup (the `REFRESH_TOKEN` secret in GitHub and in the Container
    App, docs/AZURE_DEPLOY.md), then watch the first scheduled run. After that, `daily_scrape.yml` runs the whole pipeline and
    reloads the live site by itself.
@@ -137,7 +142,7 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 | `redfin.run.daily` reloads `http://127.0.0.1:5000/refresh-data` unless told otherwise | `daily.py` | locally an app that isn't running is not an error. The scheduled run passes `--refresh-url https://quartierinsights.ca/refresh-data --require-refresh` and the token in `REFRESH_TOKEN` (D26); unreachable, refused (403) or `success: false` fails the run |
 | The first scheduled run of the whole pipeline (D26) has not happened yet | `daily_scrape.yml` | it was written and tested offline (158 tests, endpoint cases through Flask's test client); the Azure and Redfin sides run for the first time on the first dispatch after merge. Volume rises from 300 sold pages to 200 sold + 200 active + the census |
 | Sold pages fetched in 2026-02/03 carry no tax, covered-spaces or most association fields | bronze | 7,464 of 10,177 sold listings; `tax_annual` is 25% over all sold rows but 94% on pages from 2026-10 on (D32). Not a parser gap: nothing in those pages holds it. `run.verify` judges the sold table on its newest month |
-| `silver/property_location.parquet` is written only by `transform.details`, which is not in the daily run yet | `run/daily.py` | D32: added after the silver_v2 comparison is accepted |
+| `transform.details --incremental` re-reads about 230 pages every run | `transform/details.py` | its skip rule is keyed on page name: out-of-scope sold pages (64) leave no row, and a property's location row keeps only its newest page, so the other page (30 sold, 135 active on 2026-11-28) looks new each day. A few seconds a run (the full rebuild of 12k pages takes 201 s); harmless, rows are the same |
 | Lot dimensions with a "Square Meters" unit are left out | `transform/details.py` | some are metres, some look like feet (D32); the area is still used when Lot Size Area is given |
 | Manual backups under `silver_backup/<timestamp>/` contain `listed_properties` files | Azure | harmless (the map only reads `silver/`), but nothing documents or cleans them |
 | Map still reads the legacy columns `Days On Market` / `Sold Price Difference` | `app/main.py` | dropping them needs the app switched to the new names first |

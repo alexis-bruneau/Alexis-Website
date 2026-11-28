@@ -10,7 +10,7 @@ redfin.ca sold search  --discover_sold-->  data/queue/property_urls.txt
 queue                  --fetch_sold------>  bronze/<day>/<MLS|P<pid>>.html.gz          (raw page, write-once)
 bronze/<day>/          --transform.sold-->  silver/<YYYY-MM>/listed_properties.parquet + silver/sale_history.parquet + images/
 bronze/<day>/          --transform.text-->  silver/listing_text.parquet                 (agent descriptions)
-bronze/<day>/ + active --transform.details> silver/listing_features.parquet + property_location.parquet (D32; silver_v2 until switched)
+bronze/<day>/ + active --transform.details> silver/listing_features.parquet + property_location.parquet (D32, D34; incremental)
 redfin.ca for-sale     --census---------->  bronze/search/<day>/<lo>_<hi>.json.gz + manifest.json
 census listings        --fetch_active---->  bronze/active/<day>/<MLS>.html.gz            (never fetched first, then stalest)
 census + newest page   --transform.active->  silver/active/listings.parquet              (as of the census day, sold homes removed)
