@@ -292,10 +292,16 @@ function currentFilters() {
 let fetchSeq = 0;
 async function fetchActivePoints() {
   const filters = currentFilters();
+  // The listing chat (chat.js) can own the map: then only its results show, over all of Ottawa. A filter changed by hand
+  // goes to the chat first, which answers with the new results and calls this again.
+  const chat = window.chatMap && window.chatMap.isActive() ? window.chatMap : null;
+  if (chat && !chat.panelMatches()) { chat.syncFromPanel(); return; }
   const seq = ++fetchSeq;
 
   let area;
-  if (areaMode === "neighbourhood") {
+  if (chat) {
+    area = { type: "all" };
+  } else if (areaMode === "neighbourhood") {
     // The table and the colours follow the filters too, whether or not a neighbourhood is selected. They also follow the
     // price-change buttons, so the table counts the same listings as the map.
     refreshNeighbourhoodSummary(selectedChanges.length ? { ...filters, changes: selectedChanges } : filters);
@@ -314,7 +320,7 @@ async function fetchActivePoints() {
     const res = await fetch("/active-points", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ area, filters })
+      body: JSON.stringify(chat ? { area, filters, mls_in: chat.mls() } : { area, filters })
     });
     httpStatus = res.status;
     const { points, summary, error, sold_curve, sold_sample, sold_window, extent } = await res.json();
@@ -574,6 +580,7 @@ window.clearLocationSelection = clearLocationSelection;
 function listingRow(pt, { mobile = false } = {}) {
   const row = document.createElement("div");
   row.className = "listing-row";
+  row.dataset.mls = pt.mls;   // chat.js: a row picked while the chat owns the map opens that home on the map
   if (!mobile) {
     row.id = `listing-${pt.mls}`;
     row.style.cursor = "pointer";

@@ -679,3 +679,35 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
 - **Consequences**: no production workflow changes: nothing in `run.daily`, `daily_scrape.yml`, `deploy_azure.yml` or the
   Flask app uses the package yet (phase c adds `/ask`). `anthropic` is a `search` extra of the redfin package only.
 - **Status**: accepted for phase a; rerank model (Haiku vs Sonnet) open until the phase b eval
+
+## D35. A private listing chat on the active map, for simple questions, that drives the map
+- **Date**: 2026-11-29 (branch `feature/listing-chat`, built on the phase a package, P12). Phase c of LISTING_AGENT.md,
+  scoped down: wish ranking stays off until the phase b eval.
+- **Problem**: the user wanted the chat usable now for simple questions, laid out as in the "Listing Chat Designs" mock-up
+  (the chat drives the map; Chat | List | Areas on desktop; an Ask tab on phones), while it stays private.
+- **Decision**: (1) `app/chat.py` adds `/ask`, `/ask/login`, `/ask/logout`, `/ask/status`. Password `CHAT_PASSWORD`
+  (unset or < 12 characters: 503 everywhere, fail closed), compared with `hmac.compare_digest`; a signed cookie
+  (itsdangerous, random per-process key, HttpOnly, SameSite=Strict, Path=/ask, 7 days, Secure off localhost); `/ask`
+  checks it before anything loads or is called. Limits in memory (one worker, one replica): 30 typed questions an hour and
+  100 a day per visitor, 60 button presses a minute, 2 turns at once, $1 of API spend per UTC day for the whole app.
+  (2) Routes answered: find homes (search, refine, Cheaper, undo, start over, no match with one-tap options whose counts are
+  real), one home (cheapest / newest / the second one / a clicked pin / an address: facts from its row, "not stated" for
+  unknowns), market figures (stats.py; a market question uses only the filters it names and leaves the search alone),
+  clarify, fair-housing and unanswerable replies. Wish ranking (`CHAT_RERANK=1`) is off: wishes are named as "not checked
+  yet". (3) Code still picks every route and writes every sentence (`search/text.py`, English and French; a French question
+  gets a French answer). Most buttons are free actions (no API call): suggestions, chip removal, clarify options, undo, the
+  filter panel. (4) The chat drives the map through the page's own code: an answer carries every matching MLS (max 3,000),
+  `/active-points` accepts `mls_in` and `area: {"type": "all"}`, the filter panel is set to the chat's filters, the results
+  are fitted on the map and the selected home is highlighted. A filter changed by hand is sent to the chat as a free `set`
+  action; moving the area by hand (radius, Circle | Neighbourhood, the banner's "Back to my area") ends "chat results" mode.
+  (5) Phone tab bar: Ask, Map, Listings, Insights, Filters; Areas is a Homes | Areas switch in Listings.
+- **Why**: the design's model-driven tool loop would cost about $0.007 a conversation and let a model compute numbers; the
+  code-routed engine costs $0.0001-0.0005 a typed turn and nothing for buttons, and every figure comes from the data.
+  `mls_in` narrows a public route to listings the map already shows, so it opens no new data path (D28).
+- **Measured (2026-11-29, local server, real data)**: typed turns $0.00013-0.00014 and 1.4-1.8 s ($0.0005 for the first call
+  after a prompt change, which writes the prompt cache); button turns 0.00-0.06 s; the first authorised turn loads the
+  tables in 2.8 s. 139 web tests and 278 Redfin tests, offline.
+- **Consequences**: `requirements.txt` gains `anthropic`; merging redeploys the Azure app (`deploy_azure.yml`). The chat
+  stays off in production until `CHAT_PASSWORD` and `ANTHROPIC_API_KEY` are Container App secrets (docs/AZURE_DEPLOY.md,
+  Part 8). One cookie, set only after a correct password (docs/ANALYTICS.md). No change to the daily run or the Pages build.
+- **Status**: accepted

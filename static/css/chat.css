@@ -1,0 +1,143 @@
+/* ═══════════════════════════════════════════════════════════
+   LISTING CHAT (work in progress): the Chat side panel (desktop) and the Ask tab (phones). Loaded after v2.css.
+   Same look as the rest of the map: ink, indigo, glass panels. Phone rules use the page's phone query and !important,
+   like v2.css, because map.css still has older !important phone rules.
+   ═══════════════════════════════════════════════════════════ */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.wip-tag { display: inline-block; margin-left: 4px; padding: 0 6px; border-radius: 6px; background: #fef3c7; color: #92400e; font-size: 10.5px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; vertical-align: 1px; }
+.chat-panel { display: flex; flex-direction: column; min-height: 0; font-size: 13.5px; color: var(--ink, #0f172a); }
+.chat-panel.hidden { display: none !important; }
+.chat-panel [hidden] { display: none !important; }
+.cm-only { display: none !important; }
+
+/* login gate */
+.chat-login { padding: 18px 16px; display: flex; flex-direction: column; gap: 12px; }
+.chat-wip { margin: 0; padding: 10px 12px; border-radius: 12px; background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; line-height: 1.45; }
+.chat-login-form { display: flex; flex-direction: column; gap: 6px; }
+.chat-login-form label { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #526071); }
+.chat-login-form input { min-height: 40px; padding: 0 12px; border: 1.5px solid #c4cddb; border-radius: 10px; font: inherit; font-size: 15px; }
+.chat-login-form button { min-height: 40px; border: 0; border-radius: 10px; background: var(--accent, #4f46e5); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.chat-login-form button:disabled { opacity: .6; }
+.chat-gate-note { margin: 0; color: var(--down, #b91c1c); font-weight: 600; min-height: 1em; }
+
+/* main */
+.chat-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chat-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line, #dde4ee); }
+.chat-head-title { font-weight: 800; margin-right: auto; }
+.chat-head button { border: 1px solid #cdd6e3; background: #fff; border-radius: 9px; padding: 4px 9px; font: inherit; font-size: 12px; font-weight: 700; color: var(--ink-2, #334155); cursor: pointer; }
+.chat-ctx { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 8px 10px; background: #f7f8fc; border-bottom: 1px solid var(--line, #dde4ee); max-height: 64px; overflow: auto; }
+.chat-ctx .lab { font-size: 10px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--muted, #526071); margin-right: 2px; }
+.chat-chips { display: contents; }
+.chat-chips .chip { border: 1px solid #c7d2fe; background: #eef0ff; color: #3730a3; border-radius: 999px; padding: 2px 8px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.chat-chips .chip span { opacity: .7; margin-left: 2px; }
+.chat-chips .none { color: var(--muted, #526071); font-size: 12px; }
+.chat-thread { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; overscroll-behavior: contain; }
+.chat-thread > * { flex: none; }
+.chat-thread .me { align-self: flex-end; max-width: 86%; background: var(--accent, #4f46e5); color: #fff; border-radius: 14px 14px 4px 14px; padding: 7px 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-thread .bot { background: #fff; border: 1px solid var(--line, #dde4ee); border-radius: 14px 14px 14px 4px; padding: 9px 11px; display: flex; flex-direction: column; gap: 6px; }
+.chat-thread .bot p { margin: 0; line-height: 1.45; }
+.chat-thread .bot .ans { font-weight: 600; }
+.chat-thread .sys { align-self: center; color: var(--muted, #526071); font-size: 12px; text-align: center; max-width: 92%; }
+.chat-thread .working::after { content: " ●"; animation: chat-pulse 1s infinite; }
+@keyframes chat-pulse { 50% { opacity: .2; } }
+.chat-thread .small { font-size: 11.5px; color: var(--muted, #526071); }
+.chat-thread .chg { font-size: 11.5px; font-weight: 700; color: #3730a3; }
+.c-card { display: flex; gap: 9px; align-items: center; width: 100%; text-align: left; background: #fff; border: 1px solid var(--line, #dde4ee); border-radius: 12px; padding: 6px; font: inherit; color: inherit; cursor: pointer; }
+.c-card:hover, .c-card:focus-visible { border-color: var(--accent, #4f46e5); background: #f7f7ff; }
+.c-card .ph { flex: none; width: 58px; height: 46px; border-radius: 8px; overflow: hidden; background: #e2e8f0; }
+.c-card .ph img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.c-card .ci { min-width: 0; display: flex; flex-direction: column; }
+.c-card .ci strong { font-size: 13.5px; }
+.c-card .ad, .c-card .mt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2, #334155); font-size: 12px; }
+.c-card .cut { color: var(--down, #b91c1c); font-weight: 700; font-size: 11px; }
+.c-card .upc { color: var(--up, #047857); font-weight: 700; font-size: 11px; }
+.c-card.big { flex-direction: column; align-items: stretch; padding: 0; overflow: hidden; cursor: default; }
+.c-card.big .ph { width: 100%; height: 120px; border-radius: 0; }
+.c-card.big .ci { padding: 6px 10px 8px; }
+.facts { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+.facts div { min-width: 0; }
+.facts dt { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #526071); }
+.facts dd { margin: 0; font-size: 12.5px; font-weight: 600; }
+.row-btns { display: flex; gap: 6px; }
+.c-btn { flex: 1; display: block; text-align: center; background: var(--accent, #4f46e5); color: #fff; border: 0; border-radius: 10px; padding: 7px 10px; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
+.c-btn.alt { background: #fff; color: #3730a3; border: 1px solid #c7d2fe; }
+.c-link { align-self: flex-start; border: 0; background: none; padding: 2px 0; color: #3730a3; font: inherit; font-weight: 700; cursor: pointer; }
+.chat-selected { margin: 0 10px 6px; padding: 5px 9px; border-radius: 9px; background: #eef0ff; color: #3730a3; font-size: 12px; }
+.chat-selected button { border: 0; background: none; color: inherit; font-weight: 800; cursor: pointer; }
+.chat-sug { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 10px 8px; }
+.chat-sug button { border: 1px solid #cdd6e3; background: #fff; border-radius: 999px; padding: 5px 10px; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink-2, #334155); cursor: pointer; }
+.chat-sug button:hover { border-color: var(--accent, #4f46e5); color: #3730a3; }
+.chat-input { margin: 0 10px 10px; display: flex; align-items: flex-end; gap: 8px; border: 1.5px solid #c4cddb; background: #fff; border-radius: 12px; padding: 6px 6px 6px 10px; }
+.chat-input:focus-within { border-color: var(--accent, #4f46e5); }
+.chat-input textarea { flex: 1; min-width: 0; border: 0; outline: 0; resize: none; font: inherit; font-size: 14px; line-height: 1.4; max-height: 96px; padding: 4px 0; background: transparent; }
+.chat-input button { border: 0; border-radius: 8px; background: var(--accent, #4f46e5); color: #fff; padding: 6px 12px; font: inherit; font-weight: 700; cursor: pointer; }
+.chat-input button:disabled { opacity: .5; }
+
+/* map banner while the chat owns the map */
+.chat-map-banner { position: absolute; left: 50%; transform: translateX(-50%); top: 72px; z-index: 900; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 999px; background: var(--ink, #0f172a); color: #fff; font-size: 12.5px; font-weight: 700; box-shadow: var(--shadow); white-space: nowrap; }
+.chat-map-banner[hidden] { display: none; }
+.chat-map-banner button { border: 0; border-radius: 999px; background: #fff; color: var(--ink, #0f172a); padding: 3px 10px; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.chat-back-pill, .homes-areas { display: none; }
+
+/* ── desktop: a side panel like the listings, with Chat | List | Areas tabs ── */
+@media (min-width: 901px) and (min-height: 501px) {
+  .chat-panel {
+    position: absolute; left: 14px; top: 70px; bottom: 34px; width: 396px; z-index: 1001; overflow: hidden;
+    background: var(--glass); border: 1px solid var(--glass-line); border-radius: 16px; box-shadow: var(--shadow);
+    backdrop-filter: blur(16px) saturate(1.4); transform: translateX(calc(-100% - 28px)); transition: transform .3s ease;
+  }
+  .chat-panel.open { transform: none; }
+  .side-tabs { display: flex; gap: 3px; padding: 6px 8px; border-bottom: 1px solid var(--line); flex: none; }
+  .side-tabs button { border: 0; background: transparent; border-radius: 9px; padding: 6px 11px; font: inherit; font-size: 13px; font-weight: 700; color: var(--ink-2); cursor: pointer; }
+  .side-tabs button.on { background: #eef0ff; color: #3730a3; }
+  #listingsPanel .side-tabs, #areasPanel .side-tabs { background: transparent; }
+  body.chat-open .chat-toggle { background: #eef0ff; color: #3730a3; }
+  body.chat-open .chat-map-banner, body.side-open .chat-map-banner { left: calc(50% + 205px); }
+}
+
+/* ── phones: the Ask tab is a page between the two bars; Areas folds into Listings ── */
+@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
+  .cd-only { display: none !important; }
+  .cm-only { display: block !important; }
+  .row-btns .cm-only { display: block !important; }
+  .chat-toggle { display: none !important; }
+  .side-tabs { display: none !important; }
+  #mobileAreasTab { display: none !important; }
+  .chat-panel {
+    display: none !important; position: fixed !important; left: 0; right: 0; top: var(--m-bar-h) !important; bottom: var(--m-nav-h) !important;
+    z-index: 1000; background: var(--m-bg) !important; transform: none !important; font-size: 14.5px;
+  }
+  body[data-mtab="ask"] .chat-panel { display: flex !important; }
+  body[data-mtab="ask"] .m-sum-status, body[data-mtab="ask"] .m-selbar { display: none !important; }   /* the map's notes stay on the map */
+  body[data-mtab="ask"] #chatPanel.hidden { display: flex !important; }
+  .chat-head button, .chat-sug button, .chat-chips .chip, .c-btn, .c-link { min-height: var(--tap); }
+  .chat-sug { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; }
+  .chat-sug button { flex: none; }
+  .chat-ctx { flex-wrap: nowrap; overflow-x: auto; max-height: none; }
+  .chat-chips .chip { flex: none; }
+  .chat-input textarea { font-size: 16px; }   /* 16 px: iOS does not zoom into the field */
+  .chat-input button { min-height: var(--tap); }
+  .chat-login-form input, .chat-login-form button { min-height: var(--tap); font-size: 16px; }
+  .chat-map-banner { top: auto; bottom: calc(var(--m-nav-h) + 66px); position: fixed; z-index: 1240; }
+  body:not([data-mtab="map"]) .chat-map-banner { display: none; }
+  body[data-chat-return="1"]:not([data-mtab="ask"]) .chat-back-pill {
+    display: block; position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--m-nav-h) + 12px); z-index: 1260;
+    border: 0; border-radius: 999px; background: var(--ink); color: #fff; padding: 10px 18px; min-height: var(--tap);
+    font: inherit; font-weight: 800; box-shadow: var(--shadow);
+  }
+  body.area-mode-nb .homes-areas {
+    display: flex; flex: 1 1 100%; gap: 3px; margin: 8px 12px 0; padding: 3px; border-radius: 12px; background: #e8ecf3;
+  }
+  .homes-areas button { flex: 1; min-height: var(--tap); border: 0; border-radius: 10px; background: transparent; font: inherit; font-weight: 700; color: var(--ink-2); }
+  .homes-areas button.on { background: #fff; color: #3730a3; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.15); }
+}
+
+/* The home card that opens on the map when a row of the List is picked in chat mode (chat.js openOnMap) */
+.map-card-popup .leaflet-popup-content-wrapper { border-radius: 12px; padding: 0; overflow: hidden; }
+.map-card-popup .leaflet-popup-content { margin: 0; width: 260px !important; font-size: 13px; color: var(--ink, #0f172a); }
+.map-card img { display: block; width: 100%; height: 140px; object-fit: cover; background: #e8ecf3; }
+.map-card .mc-info { padding: 9px 11px 11px; display: flex; flex-direction: column; gap: 3px; }
+.map-card .mc-info strong { font-size: 16px; }
+.map-card .mc-info p { margin: 0; color: var(--ink-2, #334155); }
+.map-card .mc-info .chg { font-size: 12px; font-weight: 700; }
+.map-card .view-btn { align-self: flex-start; margin-top: 5px; padding: 5px 11px; border-radius: 9px; background: var(--accent, #4f46e5); color: #fff !important; font-weight: 700; text-decoration: none; }

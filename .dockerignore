@@ -44,6 +44,9 @@ redfin/docs/
 redfin/scripts/
 # The scraper's URL queue (the web app never reads it)
 redfin/data/queue/
+# Listing search (P12): a developer's local copy of silver (the app reads Azure) and the CLI's spend ledger
+redfin/data/search_cache/
+redfin/data/search_ledger.jsonl
 test/
 tests/
 scripts/

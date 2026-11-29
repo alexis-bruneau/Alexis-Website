@@ -66,6 +66,20 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Log
 
+### 2026-11-29 — A private chat that drives the map, with code-written answers
+**Area:** product
+**Decision / what:** A password-protected chat on the active-listings map answers simple questions (search, refine, one
+home, sold-market figures) and applies each answer to the map through the page's own code: filters, pins, list and
+insights follow the conversation, and filters changed by hand flow back into the chat. Most follow-ups are buttons that
+cost no model call; a typed turn is one small-model call that only reads the question.
+**Why / trade-offs:** A model-driven tool loop (the design mock-up's suggestion) would cost about 20 times more per turn and
+let the model compute figures. Here code picks the route and writes every sentence (English and French), so the chat never
+states a number the map doesn't show. Security: fail-closed password check, a signed HttpOnly SameSite=Strict cookie scoped
+to the chat routes, per-visitor and app-wide spend limits, no message text or address logged.
+**Tech:** Flask blueprint, itsdangerous, Anthropic API (Claude Haiku 5.5), Leaflet, vanilla JS, Playwright for the browser check.
+**Impact:** Measured locally: $0.00013-0.00014 and 1.4-1.8 s per typed turn, buttons under 0.1 s. Usage and answer quality: TBD.
+**Refs:** redfin/docs/DECISIONS.md D35, `app/chat.py`, `static/js/chat.js`
+
 ### 2026-11-29 — Listing search: code-routed hybrid retrieval with verified LLM evidence
 **Area:** architecture
 **Decision / what:** A plain-language home search over ~2,200 active listings. A small model turns each message into a

@@ -15,7 +15,7 @@ import pytest
 
 from redfin.analytics.active_filters import apply_active_filters
 from redfin.analytics.neighbourhoods import load_neighbourhoods
-from redfin.search import cards, clean, criteria, data, engine, llm, relax, rerank, retrieve, route, stats, verify
+from redfin.search import cards, clean, criteria, data, engine, llm, relax, rerank, retrieve, route, stats, text, verify
 from redfin.search.text_index import BM25
 
 FIXTURE = Path(__file__).parent / "fixtures" / "neighbourhoods_tiny.geojson"
@@ -57,6 +57,8 @@ def tables():
         location.append({"property_id": f"P{mls}", "walk_score": 70.0, "transit_score": 60.0, "bike_score": None,
                          "nearest_rail_km": rail, "nearest_grocery_km": 0.5, "nearest_park_km": 0.3,
                          "schools": [{"name": "Alpha Public School", "level": "elementary", "km": 0.8}]})
+    listings[0].update(price_changes=1, original_price=520_000, price_vs_original=-20_000,       # A1: one price cut
+                       last_change_direction="down", last_change_date="2026-11-02")
     return {"listings": pd.DataFrame(listings), "features": pd.DataFrame(features), "text": pd.DataFrame(text),
             "location": pd.DataFrame(location), "sold": sold_table()}
 
@@ -206,20 +208,20 @@ def test_areas_match_names_and_report_unknown_ones(corpus):
 # ---------------- relaxation -----------------------------------------------------------------------------------------
 
 def test_relax_order_is_area_then_price_then_beds():
-    labels = [label for label, _, _ in relax.steps(state(areas=["Alpha"], max_price=400_000, beds_min=3))]
+    labels = [text.render(label) for label, _, _ in relax.steps(state(areas=["Alpha"], max_price=400_000, beds_min=3))]
     assert labels == ["area widened by about 2 km", "price up to $420,000 (+5%)", "price up to $440,000 (+10%)",
                       "2+ bedrooms instead of 3+"]
 
 
 def test_relax_stops_at_first_step_that_matches(corpus):
     found, effective, applied = relax.relax(corpus, state(areas=["Alpha"], max_price=480_000, beds_min=3))
-    assert applied == ["area widened by about 2 km", "price up to $504,000 (+5%)"]
+    assert [text.render(a) for a in applied] == ["area widened by about 2 km", "price up to $504,000 (+5%)"]
     assert [corpus.frame.mls[p] for p in found.positions] == ["A1"] and effective["max_price"] == 504_000
 
 
 def test_relax_never_drops_structured_requirements(corpus):
     found, _, applied = relax.relax(corpus, state(garage=False, max_price=500_000))
-    assert found.matched == 0 and all("garage" not in a for a in applied)
+    assert found.matched == 0 and all("garage" not in text.render(a) for a in applied)
 
 
 # ---------------- verifier -------------------------------------------------------------------------------------------
@@ -326,13 +328,13 @@ def test_pre_search_routes_make_one_call_and_no_search(corpus, criteria_out, exp
     out = engine.run_turn(corpus, model, "anything")
     assert out["route"] == expected and out["results"] == [] and len(messages.calls) == 1
     if expected == "fair_housing":
-        assert out["notes"] == [route.FAIR_HOUSING_REPLY]
+        assert out["notes"] == [text.FAIR_HOUSING[0]]
 
 
 def test_mixed_steering_request_searches_the_rest_and_adds_the_note(corpus):
     model, _ = fake(criteria_out=state(max_price=600_000, beds_min=3, steering=["family-friendly"]))
     out = engine.run_turn(corpus, model, "family-friendly 3 bed under 600k")
-    assert out["route"] == "filters_only" and route.FAIR_HOUSING_REPLY in out["notes"] and out["results"]
+    assert out["route"] == "filters_only" and text.FAIR_HOUSING[0] in out["notes"] and out["results"]
 
 
 def test_unknown_area_asks_which_one(corpus):
@@ -448,8 +450,9 @@ def test_stats_this_year_numbers_and_gap_months(corpus, two_sales_a_month):
     assert st["median_days_on_market"] == 35
     assert st["gap_months"] == [f"2026-{m:02d}" for m in range(3, 11)]       # nothing collected March to October
     assert "6 sales collected" in out["summary"] and "homes sold" not in out["summary"]
-    assert any("March 2026 to October 2026" in n for n in out["notes"])
-    assert out["notes"][0].startswith("Based on the sales this site collected from Redfin")
+    notes = [text.render(n) for n in out["notes"]]
+    assert any("March 2026 to October 2026" in n for n in notes)
+    assert notes[0].startswith("Based on the sales this site collected from Redfin")
 
 
 def test_stats_filters_and_areas(corpus, two_sales_a_month):
@@ -471,7 +474,15 @@ def test_market_route_one_call_no_search_and_state_does_not_carry_the_question(c
                                          "market": {"metrics": ["average_price"], "period": "this_year"}})
     out = engine.run_turn(corpus, model, "What's the average sale price for townhomes this year?")
     assert out["route"] == "market_stats" and len(messages.calls) == 1 and out["results"] == []
-    assert out["stats"]["count"] == 1 and out["state"]["market"] is None and out["state"]["ptypes"] == ["Townhome"]
+    assert out["stats"]["count"] == 1 and out["state"]["market"] is None
+    assert out["state"]["ptypes"] == []                  # the figures used the question's filters; the search is untouched
+
+
+def test_market_question_leaves_the_search_state_alone(corpus, two_sales_a_month):
+    search = state(areas=["Bravo"], max_price=700_000)
+    model, _ = fake(criteria_out={**state(), "market": {"metrics": ["average_price"], "period": "this_year"}})
+    out = engine.run_turn(corpus, model, "average sale price in Ottawa this year?", state=search)
+    assert out["stats"]["count"] == 6 and out["state"]["areas"] == ["Bravo"] and out["state"]["max_price"] == 700_000
 
 
 def test_market_normalise_and_forecast_reply():
@@ -499,3 +510,141 @@ def test_extract_reads_the_wire_format(corpus):
     out = engine.run_turn(corpus, model, "3 bed under 600k")
     assert out["route"] == "filters_only" and out["state"]["max_price"] == 600_000
     assert '"numbers": []' in messages.calls[0][1]["messages"][0]["content"]      # previous state sent as wire format
+
+
+
+# ---------------- web chat additions: one home, chips, suggestions, ranking off, language ---------------------------
+
+def mls_of(corpus, positions):
+    return [corpus.frame.mls[p] for p in positions]
+
+
+def test_price_cut_filter_is_the_maps_price_cut_button(corpus):
+    st = state(price_cut=True)
+    assert retrieve.map_filters(st) == {"changes": ["down"]}
+    assert mls_of(corpus, retrieve.retrieve(corpus, st).positions) == ["A1"]
+
+
+@pytest.mark.parametrize("focus, context, expected", [
+    ({"kind": "cheapest"}, None, "A4"),                                   # whole corpus when nothing is searched
+    ({"kind": "most_expensive"}, None, "C1"),
+    ({"kind": "newest"}, None, "A1"),
+    ({"kind": "shown_rank", "rank": 2}, {"shown_mls": ["A5", "A6", "A7"]}, "A6"),
+    ({"kind": "selected"}, {"selected_mls": "B1"}, "B1"),
+    ({"kind": "address", "address": "a3 test"}, None, "A3"),
+])
+def test_one_home_resolves_which_home(corpus, focus, context, expected):
+    out = engine.one_home(corpus, state(), focus, context)
+    assert out["route"] == "one_home" and out["select_mls"] == expected and out["results"][0]["mls"] == expected
+
+
+def test_cheapest_is_within_the_current_search(corpus):
+    out = engine.one_home(corpus, state(beds_min=3, areas=["Alpha"]), {"kind": "cheapest"})
+    assert out["select_mls"] == "A1"                                     # A4 is cheaper but has 2 beds
+
+
+def test_one_home_facts_come_from_the_row_and_say_not_stated(corpus):
+    out = engine.one_home(corpus, state(), {"mls": "A1"})
+    assert out["summary"].startswith("$500,000, down $20,000 (3.8%) from the original $520,000, last change on Nov 2, 2026.")
+    facts = {f["label"]: f["value"] for f in out["home"]["facts"]}
+    assert facts["Garage"] == "yes" and facts["Basement"] == "finished" and facts["Nearest rail station"] == "0.5 km"
+    a4 = {f["label"]: f["value"] for f in engine.one_home(corpus, state(), {"mls": "A4"})["home"]["facts"]}
+    assert a4["Garage"] == "not stated" and a4["Basement"] == "not stated"
+
+
+def test_one_home_unknown_or_ambiguous_asks(corpus):
+    out = engine.one_home(corpus, state(), {"kind": "selected"}, {})
+    assert out["route"] == "clarify" and "Tap a pin" in out["question"]
+    out = engine.one_home(corpus, state(), {"kind": "address", "address": "Test St"})
+    assert out["route"] == "clarify" and len(out["suggestions"]) == 3 and out["suggestions"][0]["action"]["type"] == "focus"
+
+
+def test_focus_turn_keeps_the_search_and_makes_one_call(corpus):
+    model, messages = fake(criteria_out={**state(beds_min=3), "focus": {"kind": "cheapest", "rank": 0, "address": ""}})
+    out = engine.run_turn(corpus, model, "tell me about the cheapest one", state=state(beds_min=3))
+    assert out["route"] == "one_home" and len(messages.calls) == 1
+    assert out["state"]["beds_min"] == 3 and out["state"]["focus"] is None
+
+
+def test_focus_action_is_free(corpus):
+    model, messages = fake()
+    out = engine.run_action(corpus, state(beds_min=3), {"type": "focus", "mls": "A5"}, model_client=model)
+    assert out["route"] == "ui_action" and out["route_after_action"] == "one_home" and messages.calls == []
+    assert out["select_mls"] == "A5"
+
+
+def test_ranking_off_answers_wishes_with_filters_and_no_call(corpus):
+    st = soft_state(soft=[{"text": "renovated kitchen", "terms": ["renovated"]}])
+    model, messages = fake(criteria_out=st)
+    out = engine.run_turn(corpus, model, "renovated kitchen", allow_rerank=False)
+    assert out["route"] == "filters_only" and [p for p, _ in messages.calls] == ["criteria"]
+    assert "soft_unchecked" in out["note_keys"] and "renovated kitchen" in " ".join(out["notes"])
+    assert len(out["matched_mls"]) == 6 and out["results"][0]["mls"] == "A1"
+
+
+def test_chips_and_changes(corpus):
+    before = state(max_price=700_000, beds_min=3)
+    after = state(max_price=700_000, beds_min=3, price_cut=True, areas=["Alpha"],
+                  soft=[{"text": "big yard", "terms": []}])
+    labels = [c["label"] for c in engine.chips(after)]
+    assert labels == ["≤ $700K", "3+ beds", "Alpha", "▼ Price cut", "“big yard”"]
+    assert engine.chips(after)[-1] == {"key": "soft", "label": "“big yard”", "index": 0}
+    assert engine.changes(before, after) == {"added": ["Alpha", "▼ Price cut", "“big yard”"], "removed": []}
+    assert engine.changes(after, before)["removed"] == sorted(["Alpha", "▼ Price cut", "“big yard”"])
+    assert [c["label"] for c in engine.chips(state(max_price=700_000, beds_min=3), "fr")] == ["≤ 700 k$", "3+ ch."]
+
+
+def test_search_answer_has_map_actions_and_buttons(corpus):
+    model, _ = fake(criteria_out=state(max_price=600_000, beds_min=3))
+    out = engine.run_turn(corpus, model, "3 bed under 600k")
+    assert out["matched_mls"] == ["A1", "A2", "A5", "A6", "A7"] and out["chips"][0]["key"] == "price"
+    kinds = [s["action"]["type"] for s in out["suggestions"]]
+    assert kinds == ["focus", "set", "cheaper"] and out["suggestions"][2]["action"]["reference_price"] == 600_000
+    assert out["changes"]["added"] == ["≤ $600K", "3+ beds"]
+
+
+def test_no_match_offers_real_counts(corpus):
+    model, _ = fake(criteria_out=state(beds_min=6, max_price=500_000))
+    out = engine.run_turn(corpus, model, "6 bed under 500k")
+    assert out["route"] == "no_match"
+    labels = [s["label"] for s in out["suggestions"]]
+    assert labels == ["Without “6+ beds”: 2 homes", "Without “≤ $500K”: 1 home"]
+    assert out["suggestions"][1]["action"] == {"type": "remove", "key": "price"}
+    after = engine.run_action(corpus, out["state"], out["suggestions"][0]["action"])
+    assert after["counts"]["matched"] == 2                                # the count on the button was real
+
+
+def test_set_and_restore_actions(corpus):
+    out = engine.run_action(corpus, state(), {"type": "set", "values": {"max_price": 600_000, "beds_min": 3}})
+    assert out["route"] == "ui_action" and out["state"]["max_price"] == 600_000 and out["counts"]["matched"] == 5
+    again = engine.run_action(corpus, out["state"], {"type": "restore"})
+    assert again["matched_mls"] == out["matched_mls"]
+    with pytest.raises(ValueError):
+        criteria.apply_action(state(), {"type": "set", "values": {"secret": 1}})
+
+
+def test_command_route_leaves_the_state_to_the_client(corpus):
+    model, _ = fake(criteria_out={**state(), "command": "undo"})
+    out = engine.run_turn(corpus, model, "undo that", state=state(max_price=500_000))
+    assert out["route"] == "command" and out["command"] == "undo" and out["state"]["max_price"] == 500_000
+
+
+def test_french_question_gets_french_text(corpus):
+    model, _ = fake(criteria_out=state(max_price=600_000, beds_min=3, language="fr"))
+    out = engine.run_turn(corpus, model, "3 chambres sous 600 000 $")
+    assert out["language"] == "fr" and out["summary"].startswith("J'ai cherché parmi 9 propriétés à vendre")
+    assert "5 propriétés correspondent" in out["summary"] and out["suggestions"][1]["label"] == "Seulement les prix réduits"
+    home = engine.one_home(corpus, state(language="fr"), {"mls": "A1"})
+    assert home["summary"].startswith("500 000 $, baissé de 20 000 $ (3,8 %) depuis le prix initial")
+    fh = engine.run_turn(corpus, fake(criteria_out=state(steering=["sécuritaire"], language="fr"))[0], "quartier sûr")
+    assert fh["notes"] == [text.FAIR_HOUSING[1]]
+
+
+def test_per_turn_fields_never_carry_over():
+    s = state(max_price=1, market={"metrics": [], "period": "last_year"}, command="undo", clarify="?",
+              focus={"kind": "cheapest", "rank": 0, "address": ""}, language="fr")
+    kept = criteria.carried(s)
+    assert kept["market"] is None and kept["focus"] is None and kept["command"] is None and kept["clarify"] is None
+    assert kept["max_price"] == 1 and kept["language"] == "fr"
+    wire = criteria.to_wire(s)
+    assert wire["language"] == "fr" and wire["focus"]["kind"] == "none" and wire["command"] == "none"

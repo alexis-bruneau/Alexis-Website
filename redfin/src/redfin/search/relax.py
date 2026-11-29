@@ -4,6 +4,8 @@ Order (LISTING_AGENT.md §1, stage 2b): soft wishes (handled in engine.py: when 
 dropped and the answer says so), then area widened by about 2 km, price +5%, price +10%, bedrooms -1. Steps accumulate
 (price +10% replaces +5%) and stop at the first that matches anything. Structured requirements (garage, basement, rail
 distance, tax...) are never relaxed: dropping one silently would answer a different question.
+
+Step labels are text.render notes ({"key": "relax_price", ...}), so they read in the answer's language.
 """
 import copy
 
@@ -11,27 +13,27 @@ from redfin.search.retrieve import AREA_BUFFER_DEG, retrieve
 
 
 def steps(state):
-    """[(label, state, area_buffer_deg)] to try after the original, in order. Only steps that change something."""
+    """[(label note, state, area_buffer_deg)] to try after the original, in order. Only steps that change something."""
     out, current, buffer = [], copy.deepcopy(state), 0.0
     if state.get("areas"):
         buffer = AREA_BUFFER_DEG
-        out.append(("area widened by about 2 km", copy.deepcopy(current), buffer))
+        out.append(({"key": "relax_area"}, copy.deepcopy(current), buffer))
     if state.get("max_price"):
         for pct in (5, 10):
             current = copy.deepcopy(current)
             current["max_price"] = int(round(state["max_price"] * (1 + pct / 100)))
-            out.append((f"price up to ${current['max_price']:,} (+{pct}%)", current, buffer))
+            out.append(({"key": "relax_price", "price": current["max_price"], "pct": pct}, current, buffer))
     if state.get("beds_min") and state["beds_min"] > 1:
         current = copy.deepcopy(current)
         current["beds_min"] = state["beds_min"] - 1
         if current.get("beds_max") is not None and current["beds_max"] < current["beds_min"]:
             current["beds_max"] = current["beds_min"]
-        out.append((f"{current['beds_min']}+ bedrooms instead of {state['beds_min']}+", current, buffer))
+        out.append(({"key": "relax_beds", "beds": current["beds_min"], "was": state["beds_min"]}, current, buffer))
     return out
 
 
 def relax(corpus, state):
-    """(Retrieved, effective state, [labels of the steps applied]). Unchanged when the original state matches."""
+    """(Retrieved, effective state, [label notes of the steps applied]). Unchanged when the original state matches."""
     found = retrieve(corpus, state)
     if found.matched:
         return found, state, []

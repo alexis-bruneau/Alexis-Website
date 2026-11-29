@@ -42,6 +42,8 @@ def map_filters(state):
         out["beds"] = list(range(min(lo, 5), top + 1)) or [5]
     if state.get("ptypes"):
         out["ptypes"] = list(state["ptypes"])
+    if state.get("price_cut") is True:          # the map's "▼ Price cut" button
+        out["changes"] = ["down"]
     return out
 
 

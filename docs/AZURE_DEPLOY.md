@@ -181,6 +181,31 @@ To change the token later: change the GitHub secret, then run **Deploy to Azure*
 until it gets a new revision). If `REFRESH_TOKEN` is missing from GitHub, the deploy still works (it prints a warning), the
 app refuses every refresh call, and the daily scrape stops at its first step with a message naming the missing secret.
 
+## Part 8: the listing chat's two secrets (only when you want the chat on the live site)
+
+The chat on /ottawa_active (D35) is off until the Container App has a password and an Anthropic API key. Without them the
+page shows the Chat tab and answers "The chat is switched off" (503); the map is unaffected.
+
+1. In the Anthropic Console, create an API key in a workspace with a spend limit (the one used for testing is fine).
+2. Make a chat password of 16 or more characters (a password manager, or the PowerShell line in Part 7).
+3. Store both as Container App secrets, then point two environment variables at them (Azure Cloud Shell or a terminal
+   logged in with `az login`; type the values only into this command, never into chat, a file or an issue):
+
+   ```bash
+   az containerapp secret set -n ca-alexis-web -g rg-alexis-web \
+     --secrets "chat-password=<the password>" "anthropic-key=<the API key>"
+   az containerapp update -n ca-alexis-web -g rg-alexis-web \
+     --set-env-vars "CHAT_PASSWORD=secretref:chat-password" "ANTHROPIC_API_KEY=secretref:anthropic-key"
+   ```
+
+   The second command creates a revision with the chat on. **Later deploys keep both**: `deploy_azure.yml` runs
+   `az containerapp update --image ...`, which carries the existing environment variables into the new revision, and the
+   secrets belong to the app, not to a revision.
+4. Optional limits (environment variables, same command, plain values): `CHAT_PER_HOUR` (30), `CHAT_PER_DAY` (100),
+   `CHAT_DAILY_USD` (1.00), `CHAT_CONCURRENCY` (2). `CHAT_RERANK=1` switches on wish ranking; leave it off until the eval.
+5. To switch the chat off: `az containerapp update -n ca-alexis-web -g rg-alexis-web --remove-env-vars CHAT_PASSWORD`.
+   To change the password: `secret set` again, then restart the active revision (everyone is logged out).
+
 ## Reading the Actions log
 
 1. **Actions** → click the run → click **deploy** (left) → click a step to expand its output.

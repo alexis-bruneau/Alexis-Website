@@ -113,6 +113,12 @@ python scripts/analytics_purge.py --older-than-days 400 --yes     # deletes them
 
 ## Privacy notice
 
+**The one cookie on the site** belongs to the private listing chat (`app/chat.py`, D35), not to analytics: `qi_chat`, set
+only after someone types the correct chat password, scoped to `/ask` (never sent with page or map requests), HttpOnly,
+SameSite=Strict, 7 days, and it holds only a signature (no identifier, nothing about the person). Analytics stays
+cookieless. The chat logs route, token counts, cost, latency and the MLS numbers it returned; never the message text or the
+visitor's address.
+
 This is designed to need no consent banner (no cookies or other identifiers on the device, no IP kept, no profile across
 sites or days), in the spirit of PIPEDA and Quebec's Law 25. It is a design, not legal advice: a short line in a privacy notice
 ("we count visits without cookies; we keep a daily anonymous hash, never your IP address") is good practice, and
