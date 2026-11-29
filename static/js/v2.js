@@ -57,7 +57,7 @@
     if (typeof window._syncMobileTabs === "function") window._syncMobileTabs(tab);
     else body.dataset.mtab = tab;
   }
-  const TITLES = { listings: "Listings", areas: "Neighbourhoods", insights: "Insights", filters: "Filters" };
+  const TITLES = { ask: "Ask · beta", listings: "Listings", areas: "Neighbourhoods", insights: "Insights", filters: "Filters" };
   function titleFor(tab) {
     if (tab === "listings") { const n = txt("stat-count"); return n && n !== "–" ? `Listings · ${n}` : "Listings"; }
     return TITLES[tab] || "";

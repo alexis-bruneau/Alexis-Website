@@ -1,0 +1,273 @@
+"""The private listing chat routes (app/chat.py): password, cookie, limits, budget, and that nothing loads or is called
+without a session. A fake model client and a tiny in-memory corpus: no network, no Azure, no API spend."""
+import json
+import os
+import time
+from pathlib import Path
+
+# Before anything imports redfin.config (which loads .env): no test may reach Azure or pick up a real key or password.
+os.environ["AZURE_STORAGE_CONNECTION_STRING"] = ""
+os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["CHAT_PASSWORD"] = ""
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+from flask import Flask
+from itsdangerous import URLSafeTimedSerializer
+
+from app import chat
+from redfin.analytics.neighbourhoods import load_neighbourhoods
+from redfin.search import criteria, data
+
+PASSWORD = "correct horse battery staple"          # a test value, not the real one
+FIXTURE = Path(__file__).resolve().parents[1] / "redfin" / "tests" / "fixtures" / "neighbourhoods_tiny.geojson"
+
+
+def tiny_tables():
+    rows = [("A1", 0.5, 0.5, 500_000, 3), ("A2", 0.4, 0.4, 600_000, 3), ("A3", 0.6, 0.6, 700_000, 4),
+            ("B1", 0.5, 1.5, 650_000, 2)]
+    listings = pd.DataFrame([{
+        "mls": m, "property_id": f"P{m}", "status": "Active", "address": f"{m} Test St", "latitude": lat,
+        "longitude": lon, "list_price": price, "beds": beds, "baths": 2, "property_type_name": "Townhouse",
+        "days_on_market": i, "cumulative_dom": i, "original_price": price, "price_changes": 0,
+        "last_change_amount": None, "last_change_pct": None, "price_vs_original": None, "last_change_direction": None,
+        "url": f"https://example.test/{m}", "photo_blob": f"images/{m}_1.jpg", "neighbourhood": "Alpha Area",
+        "city": "Ottawa", "as_of": "2026-11-28", "page_day": "2026-11-27"} for i, (m, lat, lon, price, beds) in enumerate(rows)])
+    features = pd.DataFrame([{"mls": m, "sub_type": None, "tax_annual": 4000.0, "assoc_fee": None, "parking_total": 1.0,
+                              "stories": 2.0, "basement_finished": None, "has_basement": None, "has_garage": True,
+                              "has_fireplace": None, "pool": None, "lot_area_sqft": None, "heating": None,
+                              "cooling": None, "direction_faces": None} for m, *_ in rows])
+    text = pd.DataFrame([{"mls": m, "description": "A home.", "highlight_tags": [], "key_facts": []} for m, *_ in rows])
+    location = pd.DataFrame([{"property_id": f"P{m}", "walk_score": 50.0, "transit_score": 50.0, "bike_score": None,
+                              "nearest_rail_km": 1.0, "nearest_grocery_km": 1.0, "nearest_park_km": 1.0, "schools": []}
+                             for m, *_ in rows])
+    return {"listings": listings, "features": features, "text": text, "location": location}
+
+
+class FakeMessages:
+    def __init__(self, out):
+        self.out, self.calls = out, 0
+
+    def create(self, **kwargs):
+        self.calls += 1
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps(self.out))], stop_reason="end_turn",
+                               usage=SimpleNamespace(input_tokens=1000, output_tokens=200, cache_read_input_tokens=0,
+                                                     cache_creation_input_tokens=0))
+
+
+class Counting:
+    """Counts what a request triggers: table loads and model clients made."""
+    def __init__(self, criteria_out):
+        self.loads = 0
+        self.clients = 0
+        self.messages = FakeMessages(criteria_out)
+
+    def tables(self):
+        self.loads += 1
+        return tiny_tables()
+
+    def client(self):
+        self.clients += 1
+        return SimpleNamespace(messages=self.messages)
+
+
+def make(password=PASSWORD, criteria_out=None, with_key=True, **kw):
+    counting = Counting(criteria_out or criteria.to_wire(criteria.normalise({"max_price": 650_000})))
+    logs = []
+    service = chat.ChatService(password=password, loader=data.CorpusLoader(counting.tables, load_neighbourhoods(FIXTURE),
+                                                                          log=lambda *_: None),
+                               client_factory=counting.client if with_key else None, log=logs.append, **kw)
+    app = Flask(__name__)
+    app.register_blueprint(chat.make_blueprint(service))
+    return app.test_client(), service, counting, logs
+
+
+def login(client, password=PASSWORD, host="example.test"):
+    return client.post("/ask/login", json={"password": password}, base_url=f"https://{host}")
+
+
+def ask(client, body, host="example.test"):
+    return client.post("/ask", json=body, base_url=f"https://{host}")
+
+
+# ---------------- switched off unless a long enough password is set -----------------------------------------------
+
+@pytest.mark.parametrize("password", [None, "", "short-pass"])
+def test_disabled_without_a_long_password(password):
+    client, service, counting, _ = make(password=password)
+    assert client.get("/ask/status").get_json()["enabled"] is False
+    assert login(client, "short-pass").status_code == 503
+    assert ask(client, {"message": "hi"}).status_code == 503
+    assert counting.loads == 0 and counting.clients == 0
+
+
+# ---------------- login and the cookie ------------------------------------------------------------------------------
+
+def test_wrong_then_right_password_and_cookie_flags():
+    client, *_ = make()
+    assert login(client, "wrong password!!").status_code == 401
+    response = login(client)
+    assert response.status_code == 200
+    cookie = response.headers["Set-Cookie"]
+    assert "qi_chat=" in cookie and "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Path=/ask" in cookie
+    assert "Secure" in cookie and "Max-Age=604800" in cookie
+    assert PASSWORD not in cookie and PASSWORD not in response.get_data(as_text=True)
+    assert client.get("/ask/status", base_url="https://example.test").get_json()["authed"] is True
+
+
+def test_cookie_is_not_secure_on_localhost():
+    client, *_ = make()
+    assert "Secure" not in login(client, host="localhost").headers["Set-Cookie"]
+
+
+def test_five_tries_per_fifteen_minutes():
+    client, *_ = make()
+    for _ in range(5):
+        assert login(client, "nope nope nope").status_code == 401
+    blocked = login(client)
+    assert blocked.status_code == 429 and int(blocked.headers["Retry-After"]) > 0
+
+
+def test_logout_clears_the_cookie():
+    client, *_ = make()
+    login(client)
+    client.post("/ask/logout", base_url="https://example.test")
+    assert ask(client, {"action": {"type": "restore"}}).status_code == 401
+
+
+# ---------------- /ask checks the cookie first ---------------------------------------------------------------------
+
+def test_no_cookie_means_no_load_no_call_no_budget():
+    client, service, counting, logs = make()
+    assert ask(client, {"message": "3 bed under 650k"}).status_code == 401
+    assert counting.loads == 0 and counting.clients == 0 and counting.messages.calls == 0
+    assert service.ledger.total() == 0 and logs == []
+
+
+def test_tampered_and_expired_cookies_are_refused(monkeypatch):
+    client, service, counting, _ = make()
+    forged = URLSafeTimedSerializer(b"not the server key", salt="qi-chat-session").dumps({"v": 1})
+    client.set_cookie("qi_chat", forged, domain="example.test", path="/ask")
+    assert ask(client, {"message": "hi"}).status_code == 401
+    old = service.serializer.dumps({"v": 1})
+    client.set_cookie("qi_chat", old, domain="example.test", path="/ask")
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 8 * 86400)     # 8 days later: past the 7-day limit
+    assert ask(client, {"message": "hi"}).status_code == 401
+    assert counting.loads == 0 and counting.messages.calls == 0
+
+
+def test_json_only_and_one_of_message_or_action():
+    client, *_ = make()
+    login(client)
+    assert client.post("/ask", data="message=hi", base_url="https://example.test").status_code == 415
+    assert ask(client, {}).status_code == 400
+    assert ask(client, {"message": "x" * 501}).status_code == 400
+    assert ask(client, {"action": {"type": "nonsense"}}).status_code == 400
+
+
+# ---------------- a turn ---------------------------------------------------------------------------------------------
+
+def test_a_message_turn_loads_once_and_answers_with_page_actions():
+    client, service, counting, logs = make()
+    login(client)
+    first = ask(client, {"message": "homes under 650k", "state": {}})
+    assert first.status_code == 200
+    body = first.get_json()
+    assert body["route"] == "filters_only" and set(body["matched_mls"]) == {"A1", "A2", "B1"}
+    assert {r["mls"] for r in body["results"]} <= {"A1", "A2", "A3", "B1"}           # MLS within the snapshot
+    assert body["results"][0]["photo"].endswith("images/A1_1.jpg") and body["chips"][0]["key"] == "price"
+    assert "usage" not in body and "cost_usd" not in body                             # no costs or tokens sent out
+    ask(client, {"message": "again"})
+    assert counting.loads == 1 and counting.clients == 1 and counting.messages.calls == 2
+    log = json.loads(logs[0])
+    assert log["chat"] == "filters_only" and log["calls"] == 1 and "homes under" not in logs[0]
+
+
+def test_buttons_are_free_and_work_without_an_api_key():
+    client, service, counting, _ = make(with_key=False)
+    login(client)
+    assert ask(client, {"message": "hi"}).status_code == 503                       # no key: no typed questions
+    out = ask(client, {"action": {"type": "set", "values": {"max_price": 600_000}}, "state": {}})
+    assert out.status_code == 200 and out.get_json()["counts"]["matched"] == 2
+    assert counting.clients == 0
+
+
+def test_hourly_limit_answers_429_with_retry_after():
+    client, *_ = make(per_hour=2)
+    login(client)
+    assert ask(client, {"message": "a"}).status_code == 200
+    assert ask(client, {"message": "b"}).status_code == 200
+    blocked = ask(client, {"message": "c"})
+    assert blocked.status_code == 429 and int(blocked.headers["Retry-After"]) > 0
+    assert ask(client, {"action": {"type": "restore"}}).status_code == 200          # buttons still work
+
+
+def test_daily_budget_stops_paid_turns():
+    client, service, counting, _ = make(daily_usd=0.0002)
+    login(client)
+    assert ask(client, {"message": "a"}).status_code == 200                        # spends ~$0.0002
+    blocked = ask(client, {"message": "b"})
+    assert blocked.status_code == 429 and "budget" in blocked.get_json()["error"]
+    assert counting.messages.calls == 1
+
+
+def test_busy_when_all_slots_are_taken():
+    client, service, *_ = make(concurrency=1)
+    login(client)
+    service.slots.acquire()
+    try:
+        response = ask(client, {"action": {"type": "restore"}})
+        assert response.status_code == 503 and "busy" in response.get_json()["error"]
+    finally:
+        service.slots.release()
+
+
+def test_password_never_in_responses_or_logs():
+    client, service, counting, logs = make()
+    texts = [login(client, "wrong password!!").get_data(as_text=True), login(client).get_data(as_text=True),
+             ask(client, {"message": f"my password is {PASSWORD}"}).get_data(as_text=True),
+             client.get("/ask/status", base_url="https://example.test").get_data(as_text=True)]
+    assert all(PASSWORD not in t for t in texts) and all(PASSWORD not in line for line in logs)
+
+
+def test_daily_ledger_counts_today_only():
+    from datetime import datetime, timezone
+    today = {"d": "2026-11-28"}
+    ledger = chat.DailyLedger(clock=lambda: datetime.fromisoformat(today["d"] + "T12:00:00").replace(tzinfo=timezone.utc))
+    ledger.add({"usd": 0.5})
+    assert ledger.total() == 0.5
+    today["d"] = "2026-11-29"
+    assert ledger.total() == 0.0             # a new UTC day: yesterday's spend no longer counts
+
+
+# ---------------- the map app: /active-points takes the chat's results; pages unchanged ---------------------------
+
+@pytest.fixture(scope="module")
+def main_app():
+    mp = pytest.MonkeyPatch()
+    mp.setenv("AZURE_STORAGE_CONNECTION_STRING", "")
+    try:
+        from app import main
+    finally:
+        mp.undo()
+    return main
+
+
+def test_active_points_accepts_the_chats_results(main_app):
+    client = main_app.app.test_client()
+    ok = client.post("/active-points", json={"area": {"type": "all"}, "filters": {}, "mls_in": ["X1", "X2"]})
+    assert ok.status_code == 200 and ok.get_json()["summary"]["count"] == 0
+    too_many = client.post("/active-points", json={"area": {"type": "all"}, "mls_in": [str(i) for i in range(3001)]})
+    assert too_many.status_code == 400
+    assert client.post("/active-points", json={"area": {"type": "all"}, "mls_in": "A1"}).status_code == 400
+
+
+def test_the_active_page_has_the_chat_and_the_map_still_works(main_app):
+    client = main_app.app.test_client()
+    page = client.get("/ottawa_active").get_data(as_text=True)
+    assert 'id="chatPanel"' in page and "Work in progress" in page and 'data-tab="ask"' in page
+    assert PASSWORD not in page
+    assert client.post("/active-points", json={}).status_code == 200
+    assert client.get("/ask/status").status_code == 200

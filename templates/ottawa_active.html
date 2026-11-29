@@ -33,6 +33,7 @@
   <link rel="stylesheet" href="/static/css/map.css" />
   <link rel="stylesheet" href="/static/css/period.css" />
   <link rel="stylesheet" href="/static/css/v2.css" />
+  <link rel="stylesheet" href="/static/css/chat.css" />
 </head>
 
 <body class="active-map is-loading">
@@ -96,6 +97,7 @@
 
     <button id="filterToggle">Filters ⚙️</button>
     <button id="toggleListings" class="map-floating-btn">🏠 Listings</button>
+    <button id="toggleChat" type="button" class="map-floating-btn chat-toggle">💬 Chat <span class="wip-tag">beta</span></button>
     <button id="toggleAreas" type="button" hidden>📋 Neighbourhoods</button>
 
     <div id="filterPanel">
@@ -186,6 +188,36 @@
       <div id="paginationControls" class="pagination-controls"></div>
     </div>
 
+    <!-- ═══ LISTING CHAT (work in progress, private: app/chat.py, static/js/chat.js). Nothing loads until the password is accepted ═══ -->
+    <div id="chatPanel" class="chat-panel hidden" aria-label="Listing chat">
+      <div id="chatLogin" class="chat-login">
+        <p class="chat-wip"><strong>Work in progress:</strong> this chat is being tested and is private for now.</p>
+        <form id="chatLoginForm" class="chat-login-form" autocomplete="off">
+          <label for="chatPassword">Password</label>
+          <input id="chatPassword" type="password" autocomplete="current-password" required />
+          <button type="submit">Open the chat</button>
+        </form>
+        <p id="chatGateNote" class="chat-gate-note" role="status"></p>
+      </div>
+      <div id="chatMain" class="chat-main" hidden>
+        <div class="chat-head">
+          <span class="chat-head-title">Listing chat <span class="wip-tag">beta</span></span>
+          <button type="button" id="chatUndo" hidden>Undo</button>
+          <button type="button" id="chatReset">Start over</button>
+          <button type="button" id="chatLogout" title="Log out of the chat">Log out</button>
+        </div>
+        <div class="chat-ctx"><span class="lab">Searching</span><span id="chatChips" class="chat-chips"></span></div>
+        <div id="chatThread" class="chat-thread" aria-live="polite"></div>
+        <div id="chatSelected" class="chat-selected" hidden></div>
+        <div id="chatSug" class="chat-sug"></div>
+        <form id="chatForm" class="chat-input">
+          <label for="chatBox" class="sr-only">Ask about homes</label>
+          <textarea id="chatBox" rows="1" maxlength="500" placeholder="Ask about homes for sale in Ottawa…"></textarea>
+          <button type="submit" id="chatSend">Send</button>
+        </form>
+      </div>
+    </div>
+
     <!-- Neighbourhood summary table (desktop; phones use the Areas tab below the map) -->
     <div id="areasPanel" class="hidden" aria-label="All neighbourhoods">
       <button class="toolbar-btn" type="button" onclick="setView('insights')">📊 View Insights</button>
@@ -194,9 +226,12 @@
 
     <div id="mainPanel">
       <div id="map"></div>
+      <div id="chatMapBanner" class="chat-map-banner" hidden>💬 Showing the chat's results <button type="button" id="chatMapExit">✕ Back to my area</button></div>
+      <button type="button" id="chatBackPill" class="chat-back-pill">← Back to chat</button>
 
       <!-- ═══ PHONE: tab bar and panels under the map (hidden on larger screens) ═══ -->
       <nav class="mobile-tab-bar" id="mobileTabBar" style="display:none;" aria-label="Views">
+        <button type="button" class="mobile-tab" data-tab="ask"><span class="m-ico" aria-hidden="true">💬</span><span class="m-lbl">Ask</span></button>
         <button type="button" class="mobile-tab" data-tab="map"><span class="m-ico" aria-hidden="true">🗺️</span><span class="m-lbl">Map</span></button>
         <button type="button" class="mobile-tab" data-tab="areas" id="mobileAreasTab" hidden><span class="m-ico" aria-hidden="true">📍</span><span class="m-lbl">Areas</span></button>
         <button type="button" class="mobile-tab" data-tab="listings"><span class="m-ico" aria-hidden="true">🏠</span><span class="m-lbl">Listings</span><span class="m-badge" id="mListBadge" hidden></span></button>
@@ -347,6 +382,7 @@
   <script src="/static/js/neighbourhoods.js"></script>
   <script src="/static/js/period.js"></script>
   <script src="/static/js/v2.js"></script>
+  <script src="/static/js/chat.js"></script>
 </body>
 
 </html>

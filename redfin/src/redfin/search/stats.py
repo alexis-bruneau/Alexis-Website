@@ -16,6 +16,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from redfin.analytics.property_types import property_group
+from redfin.search import text
 from redfin.search.retrieve import fold
 
 METRICS = ["average_price", "median_price", "count", "median_days_on_market", "sold_vs_asking"]
@@ -23,20 +24,6 @@ PERIODS = ["this_year", "last_year", "last_12_months", "last_6_months", "last_3_
            "all_time"]
 MIN_SAMPLE = 10
 MIN_MONTH_SALES = 200    # a month with fewer collected sales (over all types and areas) counts as a collection gap
-
-
-def _ranges(months):
-    """['2026-03', '2026-04', '2026-06'] -> 'March 2026 to April 2026, June 2026' (consecutive months joined)."""
-    out, run = [], []
-    for m in months:
-        if run and (m - run[-1]).n != 1:
-            out.append(run)
-            run = []
-        run.append(m)
-    if run:
-        out.append(run)
-    fmt = (lambda p: p.strftime("%B %Y"))
-    return ", ".join(fmt(r[0]) if len(r) == 1 else f"{fmt(r[0])} to {fmt(r[-1])}" for r in out)
 
 
 def coverage_gaps(sold, start, end):
@@ -117,15 +104,52 @@ def area_ids(corpus, areas):
     return ids, unresolved
 
 
+def period_label(period, start, end, lang="en"):
+    """The period in words, in `lang`."""
+    fr = lang == "fr"
+    if period == "this_year":
+        return f"{end.year} jusqu'ici" if fr else f"{end.year} so far"
+    if period == "last_year":
+        return str(start.year)
+    if period == "this_month":
+        return f"{text.month(end, lang)} jusqu'ici" if fr else f"{text.month(end, lang)} so far"
+    if period == "last_month":
+        return text.month(start, lang)
+    for months in (12, 6, 3):
+        if period == f"last_{months}_months":
+            return f"les {months} derniers mois" if fr else f"the last {months} months"
+    since = text.month(start, lang) if start else ""
+    return f"toutes les ventes recueillies depuis {since}" if fr else f"all the sales collected since {since}"
+
+
+def month_ranges(months, lang="en"):
+    """Consecutive months joined: 'March 2026 to August 2026, October 2026' (or in French)."""
+    out, run = [], []
+    for m in months:
+        if run and (m - run[-1]).n != 1:
+            out.append(run)
+            run = []
+        run.append(m)
+    if run:
+        out.append(run)
+    joiner = " à " if lang == "fr" else " to "
+    return ", ".join(text.month(r[0], lang) if len(r) == 1 else
+                     f"{text.month(r[0], lang)}{joiner}{text.month(r[-1], lang)}" for r in out)
+
+
 def compute(corpus, state):
-    """{"stats": {...}, "summary": str, "notes": [...], "question": str|None}."""
+    """{"stats": {...}, "summary": str, "notes": [note dicts for text.render], "question": str|None}.
+    The summary and question are in state["language"]."""
+    lang = state.get("language") or "en"
+    fr = lang == "fr"
     sold = corpus.sold
     market = state.get("market") or {}
-    notes = ["Based on the sales this site collected from Redfin, not the real estate board's official statistics."]
+    period = market.get("period") or "this_year"
+    notes = [{"key": "market_based_on"}]
     if sold is None or sold.empty:
-        return {"stats": None, "summary": "Sold data isn't loaded, so I can't answer that right now.", "notes": [],
+        return {"stats": None, "summary": text.render({"key": "market_unavailable"}, lang), "notes": [],
                 "question": None}
-    start, end, label = resolve_period(market.get("period") or "this_year", corpus.as_of)
+    start, end, _ = resolve_period(period, corpus.as_of)
     mask = sold["sold_date"].notna() & (sold["sold_date"] <= pd.Timestamp(end))
     if start:
         mask &= sold["sold_date"] >= pd.Timestamp(start)
@@ -136,11 +160,9 @@ def compute(corpus, state):
         if full:
             start = full[0].to_timestamp().date()
             mask &= sold["sold_date"] >= pd.Timestamp(start)
-            label = f"all the sales collected since {start:%B %Y}"
+    label = period_label(period, start, end, lang)
     if gaps:
-        those = "that month is" if len(gaps) == 1 else "those months are"
-        notes.append(f"Few or no sales were collected for {_ranges(gaps)}, so {those} missing or "
-                     f"under-represented and the figures lean on the other months.")
+        notes.append({"key": "market_gaps", "ranges": month_ranges(gaps, lang), "single": len(gaps) == 1})
     if state.get("ptypes"):
         mask &= sold["group"].isin(state["ptypes"])
     if state.get("beds_min") is not None:
@@ -156,20 +178,19 @@ def compute(corpus, state):
         ids, unresolved = area_ids(corpus, state["areas"])
         if not ids:
             return {"stats": None, "summary": "", "notes": [],
-                    "question": f"I couldn't find {', '.join(unresolved)} in Ottawa. Which neighbourhood do you mean?"}
+                    "question": text.render({"key": "area_unknown", "names": ", ".join(unresolved)}, lang)}
         if unresolved:
-            notes.append(f"I couldn't find {', '.join(unresolved)}; used the other areas.")
+            notes.append({"key": "area_partial", "names": ", ".join(unresolved)})
         mask &= sold["neighbourhood_id"].isin(ids)
         where = ", ".join(a for a in state["areas"] if a not in unresolved)
-        notes.append("Areas follow the City of Ottawa's neighbourhood boundaries, so they can differ a little from "
-                     "the name you used.")
+        notes.append({"key": "market_areas"})
 
     rows = sold[mask]
     n = int(len(rows))
     asking = rows["price"] - rows["diff_last"]
     pct = (rows["diff_last"] / asking * 100).where(asking > 0)
     stats = {
-        "period": market.get("period") or "this_year", "label": label,
+        "period": period, "label": label,
         "start": start.isoformat() if start else None, "end": end.isoformat(), "count": n,
         "gap_months": [str(m) for m in gaps],
         "average_price": round(float(rows["price"].mean()), -2) if n else None,
@@ -178,16 +199,29 @@ def compute(corpus, state):
         "sold_vs_asking_pct": round(float(pct.median()), 1) if pct.notna().any() else None,
     }
     if n == 0:
-        return {"stats": stats, "summary": f"No sales match that in {label}.", "notes": notes, "question": None}
+        return {"stats": stats, "summary": text.render({"key": "market_none", "label": label}, lang), "notes": notes,
+                "question": None}
     if n < MIN_SAMPLE:
-        notes.append(f"Only {n} sales match, so treat these numbers as rough.")
-    kind = " / ".join(state["ptypes"]).lower() + " " if state.get("ptypes") else ""
-    parts = [f"{(kind + 'sales').capitalize()} in {where}, {label} ({n:,} sales collected): average "
-             f"${stats['average_price']:,.0f}, median ${stats['median_price']:,.0f}"]
+        notes.append({"key": "market_rough", "n": n})
+    avg, med = text.money(stats["average_price"], lang), text.money(stats["median_price"], lang)
+    count = f"{n:,}".replace(",", "\u202f") if fr else f"{n:,}"
+    if fr:
+        kind = " (" + ", ".join(state["ptypes"]) + ")" if state.get("ptypes") else ""
+        parts = [f"Ventes{kind} à {where}, {label} ({count} ventes recueillies) : moyenne {avg}, médiane {med}"]
+    else:
+        kind = " / ".join(state["ptypes"]).lower() + " " if state.get("ptypes") else ""
+        parts = [f"{(kind + 'sales').capitalize()} in {where}, {label} ({count} sales collected): average {avg}, "
+                 f"median {med}"]
     if stats["median_days_on_market"] is not None:
-        parts.append(f"median {stats['median_days_on_market']:.0f} days on market")
+        d = stats["median_days_on_market"]
+        parts.append(f"médiane de {d:.0f} jours sur le marché" if fr else f"median {d:.0f} days on market")
     if stats["sold_vs_asking_pct"] is not None:
         v = stats["sold_vs_asking_pct"]
-        parts.append("typically at the asking price" if v == 0 else
-                     f"typically {abs(v):.1f}% {'over' if v > 0 else 'under'} the last asking price")
+        if fr:
+            parts.append("généralement au prix demandé" if v == 0 else
+                         f"généralement {abs(v):.1f} % {'au-dessus' if v > 0 else 'sous'} le dernier prix demandé"
+                         .replace(".", ","))
+        else:
+            parts.append("typically at the asking price" if v == 0 else
+                         f"typically {abs(v):.1f}% {'over' if v > 0 else 'under'} the last asking price")
     return {"stats": stats, "summary": "; ".join(parts) + ".", "notes": notes, "question": None}

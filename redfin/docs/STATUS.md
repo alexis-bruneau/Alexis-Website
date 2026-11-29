@@ -5,6 +5,11 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Private listing chat on /ottawa_active** (D35, branch `feature/listing-chat`, 2026-11-29, tested offline and in a
+  local browser, **not merged**, off in production until its two secrets are set): a Chat tab (desktop) and an Ask tab
+  (phones), password-protected, "Work in progress". Answers simple questions (find homes, refine, one home, market
+  figures, fair-housing and unanswerable replies) and drives the map: filters, pins, list and insights follow each answer.
+  Wish ranking is off until the phase b eval. Limits: 30 questions/hour, 100/day per visitor, $1/day API spend.
 - **Listing search, phase a** (P12, branch `Rag-listing`, 2026-11-29, tested offline + 11 real Haiku searches, **not merged**,
   not in the web app yet): `redfin.search` turns a plain-language request into up to 5 active listings with verified quotes,
   or answers a sold-market question ("average sale price this year") from the sold data in code. Routes are picked by code
@@ -111,8 +116,9 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Next
 
-- **Listing agent** (LISTING_AGENT.md, P12): phase 0 done (D34), phase a built (P12, PR open). Next phase b: the 30-request
-   eval (Opus judge on soft wishes only, Haiku runs, Sonnet only if approved), then phase c, the password-protected Chat tab.
+- **Listing agent** (LISTING_AGENT.md, P12): phase 0 done (D34), phase a built (P12, PR open), a private chat for simple
+   questions built (D35, PR open). Next phase b: the 30-request eval (Opus judge on soft wishes only, Haiku runs, Sonnet only
+   if approved), then switch wish ranking on in the chat (`CHAT_RERANK=1`) if the eval passes.
 0. Merge `feature/daily-pipeline-ci` (D26) and do its one-time setup (the `REFRESH_TOKEN` secret in GitHub and in the Container
    App, docs/AZURE_DEPLOY.md), then watch the first scheduled run. After that, `daily_scrape.yml` runs the whole pipeline and
    reloads the live site by itself.
@@ -154,6 +160,9 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 | Lot dimensions with a "Square Meters" unit are left out | `transform/details.py` | some are metres, some look like feet (D32); the area is still used when Lot Size Area is given |
 | No sold sales collected for 2026-03 to 2026-07, and 2026-08 is thin (187) | sold silver | the scraper did not run then; sales before 2025-06 are stray records. Market answers name the gap months (`search/stats.py`), and any "this year" figure leans on the other months |
 | Search cards are ~850 tokens, not the ~500 planned | `search/cards.py` | the full cleaned description plus the facts lines; a rerank call reads ~35k tokens ($0.0038 on Haiku). Trimming would cut cost but could hide evidence: decide with the phase b eval |
+| Chat limits and spend are counted in memory | `app/chat.py` | right for one worker and one replica (D24/D28); a restart resets the hourly, daily and $ counters and logs everyone out. The Anthropic Console spend limit is the hard cap |
+| "Chat results" mode ends when the area is moved by hand | `static/js/chat.js` | the chat's filters stay in its strip; the next question searches all of Ottawa again. Neighbourhood mode switches to Circle while the chat owns the map |
+| An area name can match a listing in a neighbouring City neighbourhood | `search/retrieve.py` | names match the City neighbourhood, Redfin's neighbourhood or the city; Redfin files some homes under a wider name (a "Barrhaven" home the City places in Rideaucrest - Davidson Heights, seen 2026-11-29) |
 | Manual backups under `silver_backup/<timestamp>/` contain `listed_properties` files | Azure | harmless (the map only reads `silver/`), but nothing documents or cleans them |
 | Map still reads the legacy columns `Days On Market` / `Sold Price Difference` | `app/main.py` | dropping them needs the app switched to the new names first |
 | Heroku files were removed (D12) | | if the Flask app is still deployed on Heroku, that deploy is broken |

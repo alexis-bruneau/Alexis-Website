@@ -9,3 +9,4 @@ python-dotenv
 pyarrow
 shapely>=2.0
 azure-data-tables>=12.5
+anthropic==2.14.0   # the listing chat (app/chat.py -> redfin.search.llm); called only after a logged-in /ask turn

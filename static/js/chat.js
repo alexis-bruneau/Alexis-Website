@@ -1,0 +1,520 @@
+/* ═══════════════════════════════════════════════════════════
+   LISTING CHAT (work in progress, password-protected): /ask routes in app/chat.py, D35.
+   The chat drives the map: an answer carries the matching MLS numbers, the filters and the home to highlight, and this
+   file applies them through the page's own code (fetchActivePoints, the filter panel, highlightListing).
+   One set of filters: the chat and the filter panel are two ways to edit it. Moving the area by hand (radius, Circle |
+   Neighbourhood) ends "chat results" mode; the chat's filters stay in its strip.
+   Loaded last (after active.js, neighbourhoods.js, period.js, v2.js), whose globals it uses.
+   ═══════════════════════════════════════════════════════════ */
+(function listingChat() {
+  const $ = (id) => document.getElementById(id);
+  const panel = $("chatPanel");
+  if (!panel) return;
+  const PHONE = window.matchMedia("(max-width: 900px), (max-height: 500px) and (orientation: landscape)");
+  const esc = (s) => escapeHtml(s);
+  const STORE = "qi-chat-v1";
+  const thread = $("chatThread"), chipsEl = $("chatChips"), sugEl = $("chatSug"), box = $("chatBox");
+
+  const S = { state: null, history: [], msgs: [], stack: [], shown: [], busy: false, lang: "en", controller: null };
+  const chatMap = { active: false, mls: [], panel: null, suppressEnd: false };
+
+  // ───────── storage (per tab; the page works without it) ─────────
+  function save() {
+    try {
+      sessionStorage.setItem(STORE, JSON.stringify({ state: S.state, history: S.history, msgs: S.msgs.slice(-40),
+        stack: S.stack.slice(-10), shown: S.shown, lang: S.lang, chips: S.chips || [] }));
+    } catch (e) { /* private window or storage off */ }
+  }
+  function load() {
+    try {
+      const raw = sessionStorage.getItem(STORE);
+      if (!raw) return;
+      const d = JSON.parse(raw);
+      Object.assign(S, { state: d.state || null, history: d.history || [], msgs: d.msgs || [], stack: d.stack || [],
+        shown: d.shown || [], lang: d.lang || "en", chips: d.chips || [] });
+    } catch (e) { /* ignore */ }
+  }
+
+  // ───────── server ─────────
+  async function api(path, body, method = "POST") {
+    const res = await fetch(path, {
+      method, credentials: "same-origin", signal: S.controller ? S.controller.signal : undefined,
+      headers: method === "POST" ? { "Content-Type": "application/json" } : {},
+      body: method === "POST" ? JSON.stringify(body || {}) : undefined,
+    });
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* not JSON */ }
+    return { status: res.status, data };
+  }
+
+  // ───────── panels: desktop side panel, phone Ask tab ─────────
+  const isOpen = () => (PHONE.matches ? document.body.dataset.mtab === "ask" : !panel.classList.contains("hidden"));
+  function openDesktop() {
+    prevSetView("insights");   // closes the list and the table, keeps the drawer
+    panel.classList.remove("hidden");
+    requestAnimationFrame(() => panel.classList.add("open"));
+    document.body.classList.add("side-open", "chat-open");
+    setTimeout(() => map.invalidateSize(), 310);
+    refreshTabs();
+  }
+  function closeDesktop() {
+    if (panel.classList.contains("hidden")) return;
+    panel.classList.remove("open");
+    document.body.classList.remove("chat-open");
+    setTimeout(() => { if (!document.body.classList.contains("chat-open")) panel.classList.add("hidden"); }, 300);
+  }
+  function goTab(tab) {
+    if (typeof window._syncMobileTabs === "function") window._syncMobileTabs(tab);
+    else document.body.dataset.mtab = tab;
+  }
+  function openChat() {
+    if (PHONE.matches) goTab("ask"); else openDesktop();
+    start();
+  }
+  const prevSetView = window.setView;
+  window.setView = function (view) {
+    if (view === "chat") { openChat(); return; }
+    if (!PHONE.matches) closeDesktop();
+    prevSetView(view);
+    refreshTabs();
+  };
+  // A pin click opens the list; with the chat open on a desktop it stays in the chat and marks the home instead.
+  const prevShowListings = window.showListings;
+  window.showListings = function () {
+    if (!PHONE.matches && isOpen()) return;
+    prevShowListings();
+  };
+  $("toggleChat").addEventListener("click", () => (isOpen() && !PHONE.matches ? window.setView("insights") : openChat()));
+
+  // Chat | List | Areas tabs at the top of the three side panels (desktop)
+  function tabsHtml(on) {
+    const n = (($("stat-count") || {}).textContent || "").trim();
+    const areas = areaMode === "neighbourhood" ? `<button type="button" data-v="areas" class="${on === "areas" ? "on" : ""}">Areas</button>` : "";
+    return `<button type="button" data-v="chat" class="${on === "chat" ? "on" : ""}">Chat <span class="wip-tag">beta</span></button>`
+      + `<button type="button" data-v="listings" class="${on === "listings" ? "on" : ""}">List${n && n !== "–" ? ` (${esc(n)})` : ""}</button>${areas}`;
+  }
+  function refreshTabs() {
+    [["chatPanel", "chat"], ["listingsPanel", "listings"], ["areasPanel", "areas"]].forEach(([id, on]) => {
+      const host = $(id);
+      if (!host) return;
+      let bar = host.querySelector(":scope > .side-tabs");
+      if (!bar) {
+        bar = document.createElement("div");
+        bar.className = "side-tabs";
+        bar.setAttribute("role", "tablist");
+        host.prepend(bar);
+        bar.addEventListener("click", (e) => { const b = e.target.closest("button[data-v]"); if (b) window.setView(b.dataset.v); });
+      }
+      bar.innerHTML = tabsHtml(on);
+    });
+  }
+  new MutationObserver(refreshTabs).observe($("stat-count"), { childList: true, characterData: true, subtree: true });
+
+  // Phone: the Areas tab folds into Listings as a Homes / Areas switch
+  function phoneSwitch() {
+    ["mobileListingsPanel", "mobileAreasPanel"].forEach((id) => {
+      const host = $(id);
+      if (!host || host.querySelector(".homes-areas")) return;
+      const sw = document.createElement("div");
+      sw.className = "homes-areas";
+      sw.innerHTML = `<button type="button" data-t="listings">Homes</button><button type="button" data-t="areas">Areas</button>`;
+      sw.addEventListener("click", (e) => { const b = e.target.closest("button[data-t]"); if (b) goTab(b.dataset.t); });
+      host.prepend(sw);
+    });
+  }
+  phoneSwitch();
+  new MutationObserver(() => {
+    const tab = document.body.dataset.mtab;
+    document.querySelectorAll(".homes-areas button").forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
+    const listTab = document.querySelector('.mobile-tab[data-tab="listings"]');
+    if (listTab && tab === "areas") listTab.classList.add("active");
+    if (tab === "ask") { delete document.body.dataset.chatReturn; start(); setTimeout(scrollEnd, 30); }
+  }).observe(document.body, { attributes: true, attributeFilter: ["data-mtab"] });
+  $("chatBackPill").addEventListener("click", () => { delete document.body.dataset.chatReturn; goTab("ask"); });
+
+  // ───────── login ─────────
+  let started = false;
+  async function start() {
+    if (started) return;
+    started = true;
+    try {
+      const { data } = await api("/ask/status", null, "GET");
+      if (!data.enabled) return showGate("off");
+      if (!data.authed) return showGate("login");
+      showMain();
+    } catch (e) {
+      started = false;
+      showGate("error");
+    }
+  }
+  function showGate(kind, note) {
+    $("chatMain").hidden = true;
+    $("chatLogin").hidden = false;
+    $("chatLoginForm").hidden = kind !== "login";
+    $("chatGateNote").textContent = note || (kind === "off" ? "The chat is switched off on this server."
+      : kind === "error" ? "Couldn't reach the chat. Try again later." : "");
+  }
+  $("chatLoginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const field = $("chatPassword");
+    const btn = $("chatLoginForm").querySelector("button");
+    btn.disabled = true;
+    try {
+      const { status, data } = await api("/ask/login", { password: field.value });
+      field.value = "";   // never kept in the page
+      if (status === 200) { showMain(); return; }
+      $("chatGateNote").textContent = data.error || "Couldn't log in.";
+    } catch (err) {
+      $("chatGateNote").textContent = "Couldn't reach the chat. Try again.";
+    } finally { btn.disabled = false; }
+  });
+  $("chatLogout").addEventListener("click", async () => {
+    try { await api("/ask/logout", {}); } catch (e) { /* the cookie expires anyway */ }
+    started = false;
+    showGate("login");
+  });
+
+  function showMain() {
+    $("chatLogin").hidden = true;
+    $("chatMain").hidden = false;
+    renderAll();
+    if (!S.msgs.length) welcome();
+    box.focus({ preventScroll: true });
+  }
+
+  // ───────── rendering ─────────
+  const fr = () => S.lang === "fr";
+  const money = (n) => (n == null ? "–" : fr() ? `${Math.round(n).toLocaleString("fr-CA")} $` : `$${Math.round(n).toLocaleString("en-CA")}`);
+  const shortK = (n) => (fr() ? `${Math.round(n / 1000)} k$` : `$${Math.round(n / 1000)}K`);
+
+  function card(r, { big = false } = {}) {
+    const cut = r.price_vs_original && r.price_vs_original < 0 ? `<span class="cut">▼ ${shortK(-r.price_vs_original)}</span>` : "";
+    const up = r.price_vs_original && r.price_vs_original > 0 ? `<span class="upc">▲ ${shortK(r.price_vs_original)}</span>` : "";
+    const photo = r.photo ? `<img src="${esc(r.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
+    const dom = r.days_on_market == null ? "" : ` · ${r.days_on_market} ${fr() ? "j" : r.days_on_market === 1 ? "day" : "days"}`;
+    return `<button type="button" class="c-card${big ? " big" : ""}" data-mls="${esc(r.mls)}"><span class="ph">${photo}</span>
+      <span class="ci"><strong>${money(r.list_price)}</strong> ${cut}${up}<span class="ad">${esc(r.address || "")}</span>
+      <span class="mt">${r.beds ?? "–"} ${fr() ? "ch." : "bd"} · ${r.baths ?? "–"} ${fr() ? "sdb" : "ba"}${dom}</span></span></button>`;
+  }
+
+  function botHtml(p) {
+    const parts = [];
+    if (p.question) parts.push(`<p class="ans">${esc(p.question)}</p>`);
+    else if (p.headline) parts.push(`<p class="ans">${esc(p.headline)}</p>`);
+    const ch = p.changes || {};
+    const chg = [...(ch.added || []).map((x) => `+ ${esc(x)}`), ...(ch.removed || []).map((x) => `− ${esc(x)}`)];
+    if (chg.length && p.route !== "one_home") parts.push(`<div class="chg">${chg.join(" · ")}</div>`);
+    if (p.home && p.results && p.results[0]) {
+      const r = p.results[0];
+      parts.push(card(r, { big: true }));
+      parts.push(`<dl class="facts">${p.home.facts.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd></div>`).join("")}</dl>`);
+      parts.push(`<div class="row-btns"><a class="c-btn" href="${esc(r.url)}" target="_blank" rel="noopener">${fr() ? "Voir sur Redfin" : "View on Redfin"} ↗</a>`
+        + `<button type="button" class="c-btn alt cm-only" data-go="map">${fr() ? "Voir sur la carte" : "Show on the map"}</button></div>`);
+      parts.push(`<p class="small">${fr() ? "Données de l'annonce au" : "Listing data as of"} ${esc(p.home.as_of || "")}.</p>`);
+    } else if (p.results && p.results.length) {
+      parts.push(p.results.slice(0, 3).map((r) => card(r)).join(""));
+      const n = p.counts && p.counts.matched;
+      if (n > 3) parts.push(`<button type="button" class="c-link cd-only" data-go="listings">${fr() ? `Les ${n} dans la liste` : `All ${n} in the list`} →</button>`);
+      if (n) parts.push(`<button type="button" class="c-btn cm-only" data-go="map">${fr() ? `Voir ${n} sur la carte` : `Show ${n} on the map`}</button>`);
+    }
+    (p.notes || []).forEach((n) => parts.push(`<p class="small">${esc(n)}</p>`));
+    if (p.data_note) parts.push(`<p class="small">${esc(p.data_note)}</p>`);
+    return `<div class="bot">${parts.join("")}</div>`;
+  }
+
+  function msgHtml(m) {
+    if (m.who === "me") return `<div class="me">${esc(m.text)}</div>`;
+    if (m.who === "sys") return `<div class="sys">${esc(m.text)}</div>`;
+    if (m.who === "welcome") return welcomeHtml();
+    return botHtml(m.payload);
+  }
+  function renderAll() {
+    thread.innerHTML = S.msgs.map(msgHtml).join("");
+    renderChips();
+    const last = [...S.msgs].reverse().find((m) => m.who === "bot");
+    renderSuggestions(last ? last.payload.suggestions : null);
+    $("chatUndo").hidden = !S.stack.length;
+    scrollEnd();
+  }
+  function scrollEnd() { thread.scrollTop = thread.scrollHeight; }
+  function push(m) {
+    S.msgs.push(m);
+    thread.insertAdjacentHTML("beforeend", msgHtml(m));
+    save();
+    scrollEnd();
+  }
+
+  function renderChips() {
+    const chips = (S.chips || []);
+    chipsEl.innerHTML = chips.length
+      ? chips.map((c) => `<button type="button" class="chip" data-key="${esc(c.key)}"${c.index != null ? ` data-index="${c.index}"` : ""} title="${fr() ? "Retirer" : "Remove"}">${esc(c.label)} <span aria-hidden="true">×</span></button>`).join("")
+      : `<span class="none">${fr() ? "Tout Ottawa, à vendre" : "All of Ottawa, for sale"}</span>`;
+  }
+  function renderSuggestions(list) {
+    S.sugs = list || [];
+    sugEl.innerHTML = S.sugs.map((s, i) => `<button type="button" data-i="${i}">${esc(s.label)}</button>`).join("");
+  }
+
+  const WELCOME = {
+    en: { title: "Ask me about Ottawa homes for sale.", body: "I search the homes for sale on this map, and the sales collected since June 2025. I answer with the map: your filters, the pins and the list follow the chat.",
+      note: "Work in progress. I can't help with mortgages, schools or legal questions, and I don't judge neighbourhoods by who lives there." },
+    fr: { title: "Posez-moi vos questions sur les propriétés à vendre à Ottawa.", body: "Je cherche parmi les propriétés à vendre de cette carte et les ventes recueillies depuis juin 2025.", note: "En développement." },
+  };
+  const STARTERS = [
+    { label: "3+ bedrooms under $700k", action: { type: "set", values: { beds_min: 3, max_price: 700000 } } },
+    { label: "Homes with a price cut", action: { type: "set", values: { price_cut: true } } },
+    { label: "Condos near an O-Train station", action: { type: "set", values: { ptypes: ["Condo"], max_rail_km: 1.0 } } },
+    { label: "Average sale price this year", message: "What's the average sale price in Ottawa this year?" },
+  ];
+  function welcomeHtml() {
+    const w = WELCOME[S.lang] || WELCOME.en;
+    return `<div class="bot welcome"><p class="ans">${esc(w.title)}</p><p>${esc(w.body)}</p><p class="small">${esc(w.note)}</p></div>`;
+  }
+  function welcome() {
+    push({ who: "welcome" });
+    renderSuggestions(STARTERS);
+  }
+
+  // ───────── one turn ─────────
+  function context() {
+    return { selected_mls: typeof focusedMls !== "undefined" ? focusedMls : null, shown_mls: S.shown };
+  }
+  async function send(body, { echo } = {}) {
+    if (S.busy) return;
+    S.busy = true;
+    sugEl.innerHTML = "";
+    if (echo) push({ who: "me", text: echo });
+    const work = document.createElement("div");
+    work.className = "sys working";
+    work.textContent = body.message ? (fr() ? "Je cherche…" : "Searching homes for sale…") : (fr() ? "Mise à jour…" : "Updating…");
+    thread.appendChild(work);
+    scrollEnd();
+    $("chatSend").disabled = true;
+    S.controller = new AbortController();
+    try {
+      const { status, data } = await api("/ask", { ...body, state: S.state || {}, history: S.history.slice(-4), context: context() });
+      work.remove();
+      if (status === 401) { started = false; showGate("login", "Your session ended. Enter the password again."); return; }
+      if (status !== 200) { push({ who: "sys", text: data.error || "I couldn't answer that. Your filters didn't change." }); renderSuggestions(S.sugs); return; }
+      await applyAnswer(data, body);
+    } catch (e) {
+      work.remove();
+      if (e.name !== "AbortError") push({ who: "sys", text: "I couldn't answer that. Your filters didn't change." });
+    } finally {
+      S.busy = false;
+      S.controller = null;
+      $("chatSend").disabled = false;
+    }
+  }
+  function sendMessage(text) {
+    text = (text || "").trim();
+    if (!text) return;
+    S.history.push({ role: "user", content: text });
+    send({ message: text }, { echo: text });
+  }
+  function sendAction(action, label) {
+    if (label) push({ who: "me", text: label });
+    send({ action });
+  }
+
+  async function applyAnswer(p, body) {
+    if (p.route === "command") {
+      if (p.command === "undo") return undo();
+      if (p.command === "start_over") return startOver();
+    }
+    S.lang = p.language || S.lang;
+    const isSearch = Array.isArray(p.matched_mls);
+    if (isSearch && S.state && JSON.stringify(S.state) !== JSON.stringify(p.state) && !(body.action && body.action.type === "restore" && body.undo)) {
+      S.stack.push(S.state);
+    }
+    S.state = p.state;
+    S.chips = p.chips;
+    if (p.results && p.results.length && p.route !== "one_home") S.shown = p.results.slice(0, 3).map((r) => r.mls);
+    S.history.push({ role: "assistant", content: p.question || p.headline || "" });
+    S.history = S.history.slice(-8);
+    push({ who: "bot", payload: p });
+    renderChips();
+    renderSuggestions(p.suggestions);
+    $("chatUndo").hidden = !S.stack.length;
+    if (isSearch) await showOnMap(p.state, p.matched_mls);
+    if (p.select_mls) focusHome(p.select_mls, p.results && p.results[0]);
+    save();
+  }
+
+  // ───────── the map follows the chat ─────────
+  function bedsList(state) {
+    const lo = state.beds_min, hi = state.beds_max;
+    if (lo == null && hi == null) return [];
+    const top = hi == null ? 5 : Math.min(hi, 5);
+    const out = [];
+    for (let n = Math.min(lo || 1, 5); n <= top; n++) out.push(n);
+    return out.length ? out : [5];
+  }
+  function snapshot() { return JSON.stringify({ f: currentFilters(), c: [...selectedChanges].sort() }); }
+  function applyPanel(state) {
+    priceSlider.noUiSlider.set([state.min_price ?? MIN_PRICE, state.max_price ?? MAX_PRICE]);
+    domSlider.noUiSlider.set([MIN_DOM, state.max_dom ?? MAX_DOM]);
+    selectedBeds = bedsList(state);
+    rangeMode = false;
+    document.querySelectorAll(".bed-btn").forEach((b) => b.classList.toggle("selected", selectedBeds.includes(Number(b.dataset.bed))));
+    selectedPTypes = [...(state.ptypes || [])];
+    document.querySelectorAll("#ptypeFilter .ptype-btn").forEach((b) => b.classList.toggle("selected", selectedPTypes.includes(b.dataset.ptype)));
+    selectedChanges = state.price_cut ? ["down"] : [];
+    document.querySelectorAll("#changeFilter .ptype-btn").forEach((b) => b.classList.toggle("selected", selectedChanges.includes(b.dataset.change)));
+    chatMap.panel = snapshot();
+  }
+  async function showOnMap(state, mls) {
+    chatMap.active = true;
+    chatMap.mls = mls;
+    if (areaMode === "neighbourhood" && typeof setAreaMode === "function") {
+      chatMap.suppressEnd = true;
+      await setAreaMode("circle");
+      chatMap.suppressEnd = false;
+    }
+    map.removeLayer(circle);
+    map.removeLayer(handle);
+    applyPanel(state);
+    $("chatMapBanner").hidden = false;
+    await fetchActivePoints();
+    fitToResults();
+  }
+  function fitToResults() {
+    const pts = (basePoints || []).filter((p) => p.latitude != null && p.longitude != null);
+    if (!pts.length) return;
+    const bounds = L.latLngBounds(pts.map((p) => [p.latitude, p.longitude]));
+    const pad = typeof visibleMapPadding === "function" ? visibleMapPadding(30) : { padding: [30, 30] };
+    map.fitBounds(bounds, { ...pad, maxZoom: 15 });
+  }
+  function endChatMap(note) {
+    if (!chatMap.active || chatMap.suppressEnd) return;
+    chatMap.active = false;
+    chatMap.mls = [];
+    $("chatMapBanner").hidden = true;
+    if (areaMode !== "neighbourhood") { circle.addTo(map); handle.addTo(map); }
+    if (note) push({ who: "sys", text: note });
+    fetchActivePoints();
+  }
+  function focusHome(mls, result) {
+    const pt = (basePoints || []).find((p) => p.mls === mls);
+    const lat = pt ? pt.latitude : result && result.latitude, lng = pt ? pt.longitude : result && result.longitude;
+    if (lat != null && lng != null) map.setView([lat, lng], Math.max(map.getZoom(), 15));
+    if (pt) { setTimeout(() => { highlightListing(mls); setEmphasis("is-linked", [pt]); }, 350); }
+  }
+
+  // The filter panel changed by hand while the chat owns the map: tell the chat (free), then show the new result.
+  function panelValues(prevSnap) {
+    const now = JSON.parse(snapshot()), before = JSON.parse(prevSnap || snapshot());
+    const f = now.f, b = before.f, values = {};
+    if (f.min_dom != null || now.c.includes("up")) return null;   // the chat can't express these: leave chat mode
+    if (f.min_price !== b.min_price || f.max_price !== b.max_price) { values.min_price = f.min_price ?? null; values.max_price = f.max_price ?? null; }
+    if (f.max_dom !== b.max_dom) values.max_dom = f.max_dom ?? null;
+    if (JSON.stringify(f.beds || []) !== JSON.stringify(b.beds || [])) {
+      const list = f.beds || [];
+      values.beds_min = list.length ? Math.min(...list) : null;
+      values.beds_max = list.length && !list.includes(5) ? Math.max(...list) : null;
+    }
+    if (JSON.stringify(f.ptypes || []) !== JSON.stringify(b.ptypes || [])) values.ptypes = f.ptypes || [];
+    if (JSON.stringify(now.c) !== JSON.stringify(before.c)) values.price_cut = now.c.includes("down") ? true : null;
+    return values;
+  }
+  window.chatMap = {
+    isActive: () => chatMap.active,
+    mls: () => chatMap.mls,
+    panelMatches: () => !chatMap.panel || snapshot() === chatMap.panel,
+    syncFromPanel: () => {
+      const values = panelValues(chatMap.panel);
+      if (!values) { endChatMap(fr() ? "Carte revenue à vos filtres." : "The map is back to your own filters."); return; }
+      chatMap.panel = snapshot();
+      push({ who: "sys", text: fr() ? "Vous avez changé les filtres." : "You changed the filters." });
+      send({ action: { type: "set", values } });
+    },
+  };
+  // Moving the area by hand ends chat results (capture phase: before the page's own handlers run)
+  $("radiusInput").addEventListener("change", () => endChatMap(fr() ? "Carte revenue à votre secteur." : "The map is back to your own area. The chat's filters stay in its strip."), true);
+  document.querySelectorAll("#areaToggle .area-btn").forEach((b) => b.addEventListener("click", () => endChatMap(fr() ? "Carte revenue à votre secteur." : "The map is back to your own area. The chat's filters stay in its strip."), true));
+  $("chatMapExit").addEventListener("click", () => endChatMap(fr() ? "Carte revenue à votre secteur." : "The map is back to your own area. The chat's filters stay in its strip."));
+
+  // "Selected: …" above the box: a pin, a list row or a chart dot picked while the chat is open; "this one" means it
+  const prevSel = window._onSelectionChange;
+  window._onSelectionChange = function () {
+    if (typeof prevSel === "function") prevSel();
+    const pt = typeof focusedPoint === "function" ? focusedPoint() : null;
+    const el = $("chatSelected");
+    if (!pt) { el.hidden = true; return; }
+    el.hidden = false;
+    el.innerHTML = `${fr() ? "Sélection" : "Selected"}: <b>${esc(pt.address || pt.mls)}</b> <button type="button" aria-label="Clear">×</button>`;
+  };
+  $("chatSelected").addEventListener("click", (e) => { if (e.target.closest("button")) window.clearFocusedListing(); });
+
+  // ───────── undo, start over ─────────
+  function undo() {
+    const previous = S.stack.pop();
+    if (!previous) return;
+    S.state = previous;
+    push({ who: "me", text: fr() ? "Annuler" : "Undo" });
+    send({ action: { type: "restore" }, undo: true });
+  }
+  function startOver() {
+    S.state = null; S.history = []; S.msgs = []; S.stack = []; S.shown = []; S.chips = [];
+    endChatMap();
+    chatMap.panel = null;
+    $("clearFilters").click();   // back to the page's default filters, as the reset of the filter panel does
+    thread.innerHTML = "";
+    renderChips();
+    welcome();
+    $("chatUndo").hidden = true;
+    save();
+  }
+  $("chatUndo").addEventListener("click", undo);
+  $("chatReset").addEventListener("click", startOver);
+
+  // ───────── events ─────────
+  $("chatForm").addEventListener("submit", (e) => { e.preventDefault(); const t = box.value; box.value = ""; sendMessage(t); });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("chatForm").requestSubmit(); }
+    if (e.key === "Escape" && S.controller) S.controller.abort();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "/" && isOpen() && document.activeElement !== box && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); box.focus(); }
+  });
+  sugEl.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-i]");
+    if (!b) return;
+    const s = S.sugs[Number(b.dataset.i)];
+    if (!s) return;
+    if (s.message) sendMessage(s.message);
+    else if (s.action) sendAction(s.action, s.label);
+  });
+  chipsEl.addEventListener("click", (e) => {
+    const b = e.target.closest("button.chip");
+    if (!b || S.busy) return;
+    const action = { type: "remove", key: b.dataset.key };
+    if (b.dataset.index != null) action.index = Number(b.dataset.index);
+    push({ who: "sys", text: `${fr() ? "Retiré" : "Removed"}: ${b.textContent.replace("×", "").trim()}` });
+    send({ action });
+  });
+  thread.addEventListener("click", (e) => {
+    const go = e.target.closest("[data-go]");
+    if (go) {
+      if (go.dataset.go === "listings") window.setView("listings");
+      else { document.body.dataset.chatReturn = "1"; goTab("map"); }
+      return;
+    }
+    const c = e.target.closest(".c-card");
+    if (c && !c.classList.contains("big") && !S.busy) sendAction({ type: "focus", mls: c.dataset.mls });
+    else if (c) focusHome(c.dataset.mls, null);
+  });
+  thread.addEventListener("mouseover", (e) => {
+    const c = e.target.closest(".c-card");
+    if (!c || PHONE.matches) return;
+    const pt = (currentPoints || []).find((p) => p.mls === c.dataset.mls);
+    setEmphasis("is-linked", pt ? [pt] : []);
+  });
+  thread.addEventListener("mouseleave", () => setEmphasis("is-linked", []));
+
+  // ───────── restore the conversation of this tab ─────────
+  load();
+  renderChips();
+  refreshTabs();
+  if (document.body.dataset.mtab === "ask") start();
+})();

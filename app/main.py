@@ -13,9 +13,10 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 # Page-view counting for the sold map (docs/ANALYTICS.md). Imported as a package module under gunicorn (app.main:app)
 # and as a plain module under `python app/main.py`, where only the app/ folder is on the path.
 try:
-    from . import analytics, ratelimit
+    from . import analytics, chat, ratelimit
 except ImportError:
     import analytics
+    import chat
     import ratelimit
 
 # The Redfin pipeline package (pip install -e redfin). These routes only read what it writes to Azure.
@@ -234,6 +235,10 @@ app.config["COMPRESS_MIMETYPES"] = ["text/html", "text/css", "text/plain", "text
 app.config["COMPRESS_STREAMING_ENDPOINT_CONDITIONAL"] = ["static", "neighbourhood_boundaries", "serve_static_html"]
 Compress(app)
 
+# The private listing chat (app/chat.py, D35): /ask routes, password-protected, nothing loads until a logged-in turn.
+chat_service = chat.ChatService.from_env()
+app.register_blueprint(chat.make_blueprint(chat_service))
+
 # How often one visitor may call the four data routes, counted together (D30). Far above what using a map sends (one
 # request per click or released slider, two in Neighbourhood mode): it stops floods, not a patient scraper. 0 = no limit.
 DATA_REQUESTS_PER_MINUTE = int(os.getenv("DATA_REQUESTS_PER_MINUTE", "120"))
@@ -288,6 +293,7 @@ def refresh_data():
     success, msg = load_data()
     _sold_frame = None  # the sold frame (map, curve, neighbourhoods) is rebuilt from the reloaded data
     active_ok, active_msg = load_active_data()
+    chat_service.clear()  # the listing chat reloads its tables on its next authorised turn (it never loads at start)
     return jsonify({"success": success, "message": msg, "active": {"success": active_ok, "message": active_msg}})
 
 @app.route("/points.json")
@@ -473,11 +479,15 @@ def parse_area(data):
         if nid not in get_neighbourhoods():
             raise ValueError(f"unknown neighbourhood id {nid}")
         return {"type": "neighbourhood", "id": nid}
-    raise ValueError(f"unknown area type {kind!r} (use 'circle' or 'neighbourhood')")
+    if kind == "all":   # the whole snapshot: the listing chat restricts the listings itself (mls_in)
+        return {"type": "all"}
+    raise ValueError(f"unknown area type {kind!r} (use 'circle', 'neighbourhood' or 'all')")
 
 
 def select_area(df, area):
     """The sales of `df` inside the parsed area."""
+    if area["type"] == "all":
+        return df
     if area["type"] == "neighbourhood":
         return df[df["neighbourhood_id"] == area["id"]]
     if df.empty:
@@ -647,6 +657,9 @@ def comparable_sales(area, filters):
     return df["dom"].dropna().tolist(), window_start.date().isoformat(), window_end.date().isoformat()
 
 
+MAX_MLS_IN = 3000   # the most listings the chat can hand to the map (redfin.search.engine.MAX_MAP)
+
+
 @app.route("/active-points", methods=["POST"])
 @limit_data
 def active_points():
@@ -662,6 +675,13 @@ def active_points():
         filters = data.get("filters", {})
 
         df = apply_active_filters(select_area(active_frame(), area), filters)
+        # The listing chat's results (D35): only these listings. The MLS numbers come from the chat's own search, so this
+        # shows nothing a visitor could not already see on the map; it only narrows. Capped like the chat's own list.
+        mls_in = data.get("mls_in")
+        if mls_in is not None:
+            if not isinstance(mls_in, list) or len(mls_in) > MAX_MLS_IN:
+                return jsonify({"error": f"mls_in must be a list of at most {MAX_MLS_IN} MLS numbers"}), 400
+            df = df[df["mls"].astype(str).isin({str(m) for m in mls_in})]
 
         df["price"] = df["list_price"]
         df["photo"] = df["photo_blob"].apply(photo_url)
