@@ -580,6 +580,7 @@ window.clearLocationSelection = clearLocationSelection;
 function listingRow(pt, { mobile = false } = {}) {
   const row = document.createElement("div");
   row.className = "listing-row";
+  row.dataset.mls = pt.mls;   // chat.js: a row picked while the chat owns the map opens that home on the map
   if (!mobile) {
     row.id = `listing-${pt.mls}`;
     row.style.cursor = "pointer";

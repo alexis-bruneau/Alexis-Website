@@ -371,6 +371,7 @@
       await setAreaMode("circle");
       chatMap.suppressEnd = false;
     }
+    map.closePopup();
     map.removeLayer(circle);
     map.removeLayer(handle);
     applyPanel(state);
@@ -390,6 +391,7 @@
     chatMap.active = false;
     chatMap.mls = [];
     $("chatMapBanner").hidden = true;
+    map.closePopup();
     if (areaMode !== "neighbourhood") { circle.addTo(map); handle.addTo(map); }
     if (note) push({ who: "sys", text: note });
     fetchActivePoints();
@@ -400,6 +402,48 @@
     if (lat != null && lng != null) map.setView([lat, lng], Math.max(map.getZoom(), 15));
     if (pt) { setTimeout(() => { highlightListing(mls); setEmphasis("is-linked", [pt]); }, 350); }
   }
+
+  // A row of the List picked while the chat owns the map: zoom to that home and open its card on the map.
+  // Desktop: the map beside the list. Phone: the Map tab, with "Back to chat" (the list is one tap away in Listings).
+  function popupHtml(pt) {
+    const photo = pt.photo ? `<img src="${esc(pt.photo)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
+    const dom = pt.dom == null ? "" : ` · ${pt.dom} day${pt.dom === 1 ? "" : "s"} on market`;
+    return `<div class="map-card">${photo}<div class="mc-info"><strong>$${Math.round(pt.price || 0).toLocaleString("en-CA")}</strong> ${changeBadge(pt)}
+      <p>${esc(pt.address || "Address not shown")}</p>
+      <p>${pt.beds ?? "–"} bd · ${pt.baths ?? "–"} ba · ${esc(pt.ptype || "Unknown type")}${dom}</p>
+      <a href="${esc(pt.url)}" target="_blank" rel="noopener" class="view-btn">View Details ↗</a></div></div>`;
+  }
+  function openOnMap(mls) {
+    const pt = (basePoints || []).find((p) => p.mls === mls);
+    if (!pt || pt.latitude == null || pt.longitude == null) return;
+    const ll = L.latLng(pt.latitude, pt.longitude);
+    // phone: the pin goes low on the screen so the card above it clears the floating Sold | Active header
+    const pad = PHONE.matches ? { paddingTopLeft: [20, 320], paddingBottomRight: [20, 20] }
+      : typeof visibleMapPadding === "function" ? visibleMapPadding(40) : { padding: [40, 40] };
+    map.closePopup();
+    let opened = false;
+    const open = () => {
+      if (opened) return;
+      opened = true;
+      L.popup({ className: "map-card-popup", offset: [0, -10], maxWidth: 280, minWidth: 240,
+        autoPanPaddingTopLeft: PHONE.matches ? [12, 70] : pad.paddingTopLeft || [40, 40] }).setLatLng(ll).setContent(popupHtml(pt)).openOn(map);
+      setEmphasis("is-linked", [pt]);
+    };
+    map.once("moveend", open);
+    setTimeout(open, 700);   // already there: moveend may not fire
+    map.fitBounds(L.latLngBounds([ll, ll]), { ...pad, maxZoom: 17 });   // 17: clustering is off, the pin shows on its own
+  }
+  function onRowPick(e) {
+    if (!chatMap.active || e.target.closest("a, button")) return;
+    const row = e.target.closest(".listing-row[data-mls]");
+    if (!row) return;
+    if (PHONE.matches) {
+      document.body.dataset.chatReturn = "1";
+      goTab("map");
+      setTimeout(() => { map.invalidateSize(); openOnMap(row.dataset.mls); }, 250);
+    } else openOnMap(row.dataset.mls);
+  }
+  ["listingRows", "mobileListingRows"].forEach((id) => { const el = $(id); if (el) el.addEventListener("click", onRowPick); });
 
   // The filter panel changed by hand while the chat owns the map: tell the chat (free), then show the new result.
   function panelValues(prevSnap) {
