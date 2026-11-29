@@ -586,6 +586,24 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   together. On desktop the heading is hidden while the list or table panel is open, where the control pill takes its place.
 - **Status**: accepted (not deployed)
 
+## D34. The sold detail tables go live and transform.details joins the daily run
+- **Date**: 2026-11-28 (branch `Rag-listing`). Completes D32's switch; phase 0 of the listing agent (LISTING_AGENT.md).
+- **Problem**: D32 left the sold `listing_features` and `property_location` in `silver_v2/`. The listing agent needs a
+  location row (scores, nearest rail, schools) for every active home, and new homes arrive every day.
+- **Decision**: after the comparison (silver_v2 vs the live rebuild: same rows, same bytes), the user ran
+  `python -m redfin.transform.details --out-prefix silver`. `run.daily` gains step 8,
+  `transform.details --incremental --out-prefix silver`, after `transform.active` and before `verify`. It runs whichever
+  block ran (it reads sold and active pages) and whatever the earlier steps returned (pages already in bronze should reach
+  silver); its failure fails the run but does not stop verify or the refresh. `run.verify` now requires
+  `silver/listing_features.parquet` (missing = stale) and adds a location check: at least 95% of the active listings in
+  `silver/active/listings.parquet` have a row in `silver/property_location.parquet` (99.9% measured, 2,169 of 2,171), and
+  walk/transit scores among them are filled on at least half the measured 100%.
+- **Measured (2026-11-28)**: the incremental selection re-reads about 230 pages a run (64 out-of-scope sold pages, 30 sold
+  and 135 active pages whose property's row came from its other page). Not fixed: a few seconds a run, and changing
+  the skip rule would change the transform D32 accepted. Live verify after the change: all five checks OK.
+- **Consequences**: the scheduled `daily_scrape.yml` (master) runs one more step once merged. Two more checks can fail the run.
+- **Status**: accepted
+
 ## P1. RAG / Q&A design over listings and insights
 - **Date**: 2026-11-21
 - **Question**: how should "ask a question about the market" work?

@@ -1,6 +1,7 @@
 # Listing agent: "find me the 5 best homes" (design proposal)
 
-**Status: proposal (2026-11-23, branch `Rag-listing`); phase 0, the data it needs, is built as D32 (2026-11-28). The agent itself (phases 1-5) is not built.** Builds on P1
+**Status: proposal (2026-11-23, branch `Rag-listing`); phase 0, the data it needs, is built as D32 and live in silver and
+the daily run since D34 (2026-11-28). The agent itself (phases 1-5) is not built.** Builds on P1
 (DECISIONS.md:439-446). Facts about the data come from the read-only silver cache at `redfin/valuation/.cache/`
 (pulled 2026-11-23 by the valuation EDA on `feature/ml-price-estimator`) and from that branch's
 `redfin/valuation/eda/outputs/02_inventory.txt` ("inventory" below). Model prices are from the Claude API reference
@@ -14,7 +15,7 @@ cached 2026-11-03; embedding prices were **not verified**.
 > evidence), plus `listing_features` (typed: tax, sub-type, basement, parking, garage, stories, heating, cooling, lot, pool,
 > fee...), `listing_attributes` (every amenity value) and `census_extras`. Sold features and
 > `silver/property_location.parquet` (walk/transit/bike scores, nearest rail / grocery / park, schools) come from
-> `transform.details` (silver_v2 until the comparison is accepted). Several "text-only" criteria below are now structured
+> `transform.details` (live in `silver/` and incremental in `run.daily` since D34). Several "text-only" criteria below are now structured
 > fields: garage (`has_garage`, 81% of sampled active pages: the "0%" below came from the rendered list, not the embedded
 > JSON), finished basement, pool, parking, direction faced. Storage: `redfin-data` is private since D31 (supersedes P2).
 > The rest of this section is the 2026-11-23 analysis, kept as written.

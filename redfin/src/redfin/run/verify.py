@@ -7,10 +7,13 @@ error, so this check compares what the fetch steps saved with what silver holds:
   sold    the newest bronze day (bronze/<day>/) has N pages; how many are not in silver/<month>/listed_properties.parquet
           yet? Stale when more than max(3 pages, 5%) are missing (a few pages are legitimately unreadable or out of scope).
   active  silver/active/listings.parquet must be as of the latest census day (its `as_of`), and must not be empty.
-  details silver/active/listing_features.parquet (and silver/listing_features.parquet once it exists, D32): each checked
-          field must be filled on at least half the share measured on 2026-11-28 (FILL_MIN). A Redfin label rename shows up
-          as a field that drops to almost nothing; checked only with at least MIN_ROWS rows. The sold table is judged on its
-          newest bronze month only (older pages lack tax, D32).
+  details silver/active/listing_features.parquet and silver/listing_features.parquet (D32; both written by the daily run,
+          so a missing one is stale): each checked field must be filled on at least half the share measured on 2026-11-28
+          (FILL_MIN). A Redfin label rename shows up as a field that drops to almost nothing; checked only with at least
+          MIN_ROWS rows. The sold table is judged on its newest bronze month only (older pages lack tax, D32).
+  location silver/property_location.parquet: at least LOCATION_MIN_SHARE % of today's active listings have a row (99.9%
+          measured on 2026-11-28; transform.details --incremental adds new homes every run), and their walk/transit scores
+          are filled on at least half the share measured (FILL_MIN["location"]).
 
 Exit code 1 when anything is stale. redfin.run.daily runs it as its last step.
 
@@ -20,6 +23,8 @@ Exit code 1 when anything is stale. redfin.run.daily runs it as its last step.
 import argparse
 import math
 import sys
+
+import pandas as pd
 
 from redfin import runstats
 from redfin.storage import azure_store as store
@@ -31,7 +36,10 @@ TOLERANCE_SHARE = 0.05
 FILL_MIN = {
     "active": {"tax_annual": 42, "sub_type": 46, "parking_total": 43, "heating": 45, "basement_raw": 45},
     "sold": {"tax_annual": 47, "sub_type": 46, "parking_total": 43, "heating": 45, "basement_raw": 45},
+    "location": {"walk_score": 50, "transit_score": 50},   # 100% / 100% of active listings on 2026-11-28
 }
+LOCATION_MIN_SHARE = 95.0   # % of active listings with a location row
+LOCATION_BLOB = "silver/property_location.parquet"
 MIN_ROWS = 50
 
 
@@ -64,6 +72,25 @@ def fill_report(df, minimums):
     return {"fresh": not low, "rows": rows, "low": low}
 
 
+def location_report(active_ids, location):
+    """Pure. active_ids: property ids of silver/active/listings.parquet; location: silver/property_location.parquet (None
+    when missing). -> {active, covered, share, fresh, low}. Fresh when at least LOCATION_MIN_SHARE % of the active listings
+    have a row and the scores of those rows are not below FILL_MIN["location"]. No active listings: fresh (the active
+    check reports that)."""
+    ids = pd.Series(list(active_ids), dtype="object").dropna().astype(str)
+    if ids.empty:
+        return {"active": 0, "covered": 0, "share": None, "fresh": True, "low": {}}
+    if location is None or location.empty or "property_id" not in location.columns:
+        return {"active": len(ids), "covered": 0, "share": 0.0, "fresh": False, "low": {}}
+    wanted = set(ids)
+    loc = location[location["property_id"].astype(str).isin(wanted)]
+    covered = int(ids.isin(set(loc["property_id"].astype(str))).sum())
+    share = round(100 * covered / len(ids), 1)
+    low = fill_report(loc, FILL_MIN["location"])["low"]
+    return {"active": len(ids), "covered": covered, "share": share, "fresh": share >= LOCATION_MIN_SHARE and not low,
+            "low": low}
+
+
 def newest_month(df, day_col="bronze_day"):
     """Pure. The rows whose day is in the table's newest month. Sold pages fetched in 2026-02/03 carry no tax at all (D32),
     so the sold table is judged on what arrived recently: that is where a label rename would show."""
@@ -75,10 +102,10 @@ def newest_month(df, day_col="bronze_day"):
 
 def check_details(kind, blob, required):
     """kind 'active' or 'sold'. A missing file is stale only when required (the active one is written every run)."""
-    exists = store.container().get_blob_client(blob).exists()
-    if not exists:
+    if not _exists(blob):
         if required:
-            print(f"details STALE  {blob} does not exist\n        -> python -m redfin.transform.active")
+            fix = "redfin.transform.active" if kind == "active" else "redfin.transform.details --out-prefix silver"
+            print(f"details STALE  {blob} does not exist\n        -> python -m {fix}")
         runstats.report("verify", **{f"{kind}_details_fresh": not required, f"{kind}_details_rows": 0})
         return not required
     df = store.read_parquet(blob)
@@ -90,6 +117,26 @@ def check_details(kind, blob, required):
         print(f"details STALE  {blob}: {low}\n        -> did Redfin rename a label? see transform/details.py")
     runstats.report("verify", **{f"{kind}_details_fresh": r["fresh"], f"{kind}_details_rows": r["rows"]})
     return r["fresh"]
+
+
+def check_location():
+    """Every active listing should have a location row: transform.details --incremental adds new homes each run."""
+    act = store.read_parquet(active.OUT_BLOB) if _exists(active.OUT_BLOB) else None
+    loc = store.read_parquet(LOCATION_BLOB) if _exists(LOCATION_BLOB) else None
+    r = location_report([] if act is None else act["property_id"], loc)
+    detail = f"{r['covered']} of {r['active']} active listings have a row in {LOCATION_BLOB}"
+    if r["fresh"]:
+        print(f"location OK    {detail}")
+    else:
+        low = "".join(f", {c} {v}% (min {FILL_MIN['location'][c]}%)" for c, v in r["low"].items())
+        print(f"location STALE {detail} (min {LOCATION_MIN_SHARE}%){low}\n"
+              f"        -> python -m redfin.transform.details --incremental --out-prefix silver")
+    runstats.report("verify", location_fresh=r["fresh"], location_covered=r["covered"], location_active=r["active"])
+    return r["fresh"]
+
+
+def _exists(blob):
+    return store.container().get_blob_client(blob).exists()
 
 
 def check_sold(prefix):
@@ -135,10 +182,11 @@ def main(argv=None):
     results = []
     if args.sold or both:
         results.append(check_sold(args.silver_prefix))
-        results.append(check_details("sold", f"{args.silver_prefix}/listing_features.parquet", required=False))
+        results.append(check_details("sold", f"{args.silver_prefix}/listing_features.parquet", required=True))
     if args.active or both:
         results.append(check_active())
         results.append(check_details("active", f"silver/{active.FEATURES_BLOB}", required=True))
+        results.append(check_location())
     return 0 if all(results) else 1
 
 

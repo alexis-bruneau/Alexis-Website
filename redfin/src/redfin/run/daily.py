@@ -14,16 +14,20 @@ yourself, once a day, not in a loop.
                  6 extract.fetch_active    up to --limit-active detail pages (new listings first, then the stalest pages)
                  7 transform.active        silver/active/listings.parquet, minus homes that are already sold (reconciled_out.parquet),
                                            and the D32 detail tables under silver/active/ (features, attributes, text, census extras)
-  at the end     8 verify                  silver is as new as bronze and the census (read-only); stale = failed
-                 9 app refresh             POST /refresh-data on the running Flask app, so the maps show the new silver
+  at the end     8 transform.details       --incremental --out-prefix silver: sold features (silver/listing_features.parquet) and
+                                           a location row per property (silver/property_location.parquet) for the pages not in
+                                           them yet, sold and active (D32). Runs whichever block ran.
+                 9 verify                  silver is as new as bronze and the census (read-only); stale = failed
+                10 app refresh             POST /refresh-data on the running Flask app, so the maps show the new silver
 
 The maps read silver, not bronze: a fetch without its transform changes nothing on screen, and a running app keeps its
-in-memory copy until it is refreshed. Steps 8 and 9 exist so that this cannot go unnoticed.
+in-memory copy until it is refreshed. Steps 9 and 10 exist so that this cannot go unnoticed.
 
 Failures: if discovery fails, fetch_sold is skipped; the other steps still run. The two blocks are independent: a failed
 sold block does not stop the active block, and the reverse. An incomplete census (exit code 2) still goes on to
 fetch_active and transform.active with what was saved, and the summary says so. If the census fails outright, fetch_active
-is skipped (it would work from an old census) and transform.active still runs. An app that is not running is not a
+is skipped (it would work from an old census) and transform.active still runs. transform.details runs whatever happened
+in the blocks (pages already in bronze should reach silver). An app that is not running is not a
 failure (it loads the new data when it starts). The exit code is 1 when any step exited non-zero.
 
     python -m redfin.run.daily
@@ -49,13 +53,15 @@ TRANSFORM_TEXT = "redfin.transform.text"
 CENSUS = "redfin.extract.census"
 FETCH_ACTIVE = "redfin.extract.fetch_active"
 TRANSFORM_ACTIVE = "redfin.transform.active"
+TRANSFORM_DETAILS = "redfin.transform.details"
 VERIFY = "redfin.run.verify"
 REFRESH = "app.refresh"       # not a subprocess: a request to the running Flask app
-STEPS = (DISCOVER, FETCH_SOLD, TRANSFORM_SOLD, TRANSFORM_TEXT, CENSUS, FETCH_ACTIVE, TRANSFORM_ACTIVE, VERIFY, REFRESH)
+STEPS = (DISCOVER, FETCH_SOLD, TRANSFORM_SOLD, TRANSFORM_TEXT, CENSUS, FETCH_ACTIVE, TRANSFORM_ACTIVE, TRANSFORM_DETAILS, VERIFY,
+         REFRESH)
 SOLD_STEPS = (DISCOVER, FETCH_SOLD, TRANSFORM_SOLD, TRANSFORM_TEXT)
 CENSUS_INCOMPLETE = 2   # extract.census: blocked or coverage problems; what it saved is still usable
 DEFAULT_REFRESH_URL = "http://127.0.0.1:5000/refresh-data"   # `python app/main.py` listens on port 5000
-FRESH_KEYS = ("sold_fresh", "active_fresh", "sold_details_fresh", "active_details_fresh")
+FRESH_KEYS = ("sold_fresh", "active_fresh", "sold_details_fresh", "active_details_fresh", "location_fresh")
 STOPPED = "   (stopped early after repeated failures: blocked or cookies expired?)"
 
 
@@ -158,6 +164,11 @@ def summary(codes, stats, queued, refresh_note=None):
                   f"attributes {_n(stats, 'transform.active', 'attribute_rows')}, "
                   f"census extras {_n(stats, 'transform.active', 'census_extras_rows')}"]
 
+    if codes[TRANSFORM_DETAILS] is not None:
+        lines += ["details:",
+                  f"  sold pages parsed        {_n(stats, 'transform.details', 'rows_added')}",
+                  f"  location pages parsed    {_n(stats, 'transform.details', 'location_rows')}"]
+
     if codes[VERIFY] is not None:
         v = stats.get("verify", {})
         lines.append("silver up to date:")
@@ -173,6 +184,10 @@ def summary(codes, stats, queued, refresh_note=None):
             if f"{kind}_details_fresh" in v:
                 lines.append(f"  {kind + ' details':<24} {'yes' if v[f'{kind}_details_fresh'] else 'NO (fill rate too low)'} "
                              f"({_n(stats, 'verify', kind + '_details_rows')} rows)")
+        if "location_fresh" in v:
+            lines.append(f"  {'location':<24} {'yes' if v['location_fresh'] else 'NO'} "
+                         f"({_n(stats, 'verify', 'location_covered')} of {_n(stats, 'verify', 'location_active')} "
+                         f"active listings have a location row)")
     if codes[REFRESH] is not None or refresh_note:
         lines += ["website:", f"  app reloaded             {refresh_note or _status(codes[REFRESH])}"]
     return lines
@@ -226,6 +241,9 @@ def main(argv=None):
                 else:
                     skip(FETCH_ACTIVE, "the census failed")
             codes[TRANSFORM_ACTIVE] = run(TRANSFORM_ACTIVE, dict(env))
+
+        # Sold features and the location rows read sold AND active pages: run after either block (D32).
+        codes[TRANSFORM_DETAILS] = run(TRANSFORM_DETAILS, dict(env), "--incremental", "--out-prefix", "silver")
 
         # Runs whatever happened above: the check is what notices a step that did not do its job.
         flags = (["--sold"] if not args.skip_sold else []) + (["--active"] if not args.skip_active else [])

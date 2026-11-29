@@ -15,10 +15,10 @@ from redfin import config, runstats
 from redfin.run import daily
 
 ALL = [daily.DISCOVER, daily.FETCH_SOLD, daily.TRANSFORM_SOLD, daily.TRANSFORM_TEXT,
-       daily.CENSUS, daily.FETCH_ACTIVE, daily.TRANSFORM_ACTIVE, daily.VERIFY]
+       daily.CENSUS, daily.FETCH_ACTIVE, daily.TRANSFORM_ACTIVE, daily.TRANSFORM_DETAILS, daily.VERIFY]
 STEP_NAMES = {daily.FETCH_SOLD: "fetch_sold", daily.TRANSFORM_SOLD: "transform.sold", daily.TRANSFORM_TEXT: "transform.text",
               daily.CENSUS: "census", daily.FETCH_ACTIVE: "fetch_active", daily.TRANSFORM_ACTIVE: "transform.active",
-              daily.VERIFY: "verify"}
+              daily.TRANSFORM_DETAILS: "transform.details", daily.VERIFY: "verify"}
 URL = daily.DEFAULT_REFRESH_URL
 
 
@@ -66,8 +66,10 @@ STATS = {"fetch_sold": {"saved": 187, "stopped_early": False}, "transform.sold":
          "census": {"listings": 4951, "header_total": 4951, "complete": True},
          "fetch_active": {"saved": 200, "stopped_early": False},
          "transform.active": {"rows_written": 1204, "removed_sold": 3},
+         "transform.details": {"rows_added": 190, "location_rows": 391},
          "verify": {"sold_fresh": True, "sold_pages": 187, "sold_pending": 0, "sold_day": "2026-11-21",
-                    "active_fresh": True, "active_rows": 1204, "active_as_of": "2026-11-21", "census_day": "2026-11-21"}}
+                    "active_fresh": True, "active_rows": 1204, "active_as_of": "2026-11-21", "census_day": "2026-11-21",
+                    "location_fresh": True, "location_covered": 1203, "location_active": 1204}}
 STALE = {**STATS["verify"], "sold_fresh": False, "sold_pending": 150, "active_fresh": False, "active_as_of": "2026-10-18"}
 
 
@@ -116,6 +118,7 @@ class DailyTest(unittest.TestCase):
         self.assertEqual(fake.call(daily.TRANSFORM_TEXT)[1], ["--incremental", "--out-prefix", "silver"])
         self.assertEqual(fake.call(daily.FETCH_ACTIVE)[1], ["--n", "200"])
         self.assertEqual(fake.call(daily.TRANSFORM_ACTIVE)[1], [])
+        self.assertEqual(fake.call(daily.TRANSFORM_DETAILS)[1], ["--incremental", "--out-prefix", "silver"])
         self.assertEqual(fake.call(daily.CENSUS)[1], [])
         self.assertEqual(fake.call(daily.VERIFY)[1], ["--sold", "--active"])
 
@@ -140,13 +143,15 @@ class DailyTest(unittest.TestCase):
 
     def test_skip_sold_runs_only_the_active_block(self):
         code, fake, _, _ = self.run_daily("--skip-sold")
-        self.assertEqual(fake.modules, [daily.CENSUS, daily.FETCH_ACTIVE, daily.TRANSFORM_ACTIVE, daily.VERIFY])
+        self.assertEqual(fake.modules, [daily.CENSUS, daily.FETCH_ACTIVE, daily.TRANSFORM_ACTIVE, daily.TRANSFORM_DETAILS,
+                                        daily.VERIFY])
         self.assertEqual(fake.call(daily.VERIFY)[1], ["--active"])
         self.assertEqual(code, 0)
 
     def test_skip_active_runs_only_the_sold_block(self):
         code, fake, out, _ = self.run_daily("--skip-active")
-        self.assertEqual(fake.modules, [daily.DISCOVER, daily.FETCH_SOLD, daily.TRANSFORM_SOLD, daily.TRANSFORM_TEXT, daily.VERIFY])
+        self.assertEqual(fake.modules, [daily.DISCOVER, daily.FETCH_SOLD, daily.TRANSFORM_SOLD, daily.TRANSFORM_TEXT,
+                                        daily.TRANSFORM_DETAILS, daily.VERIFY])
         self.assertEqual(fake.call(daily.VERIFY)[1], ["--sold"])
         self.assertEqual(code, 0)
         self.assertNotIn("census complete", out)
@@ -158,7 +163,8 @@ class DailyTest(unittest.TestCase):
 
     def test_transform_only_never_runs_an_extract_step(self):
         code, fake, out, post = self.run_daily("--transform-only", new_urls=5)
-        self.assertEqual(fake.modules, [daily.TRANSFORM_SOLD, daily.TRANSFORM_TEXT, daily.TRANSFORM_ACTIVE, daily.VERIFY])
+        self.assertEqual(fake.modules, [daily.TRANSFORM_SOLD, daily.TRANSFORM_TEXT, daily.TRANSFORM_ACTIVE,
+                                        daily.TRANSFORM_DETAILS, daily.VERIFY])
         self.assertFalse([m for m in fake.modules if ".extract." in m])
         self.assertEqual(code, 0)
         post.assert_called_once()
@@ -168,9 +174,9 @@ class DailyTest(unittest.TestCase):
 
     def test_transform_only_can_be_limited_to_one_block(self):
         _, fake, _, _ = self.run_daily("--transform-only", "--skip-active")
-        self.assertEqual(fake.modules, [daily.TRANSFORM_SOLD, daily.TRANSFORM_TEXT, daily.VERIFY])
+        self.assertEqual(fake.modules, [daily.TRANSFORM_SOLD, daily.TRANSFORM_TEXT, daily.TRANSFORM_DETAILS, daily.VERIFY])
         _, fake, _, _ = self.run_daily("--transform-only", "--skip-sold")
-        self.assertEqual(fake.modules, [daily.TRANSFORM_ACTIVE, daily.VERIFY])
+        self.assertEqual(fake.modules, [daily.TRANSFORM_ACTIVE, daily.TRANSFORM_DETAILS, daily.VERIFY])
 
     # ---- failure rules -------------------------------------------------------------------
 
@@ -218,6 +224,20 @@ class DailyTest(unittest.TestCase):
         self.assertEqual(fake.modules, ALL)
         self.assertEqual(code, 1)
 
+    def test_details_runs_after_the_active_transform_and_before_verify_even_when_a_block_failed(self):
+        code, fake, _, _ = self.run_daily(codes={daily.TRANSFORM_ACTIVE: 1, daily.TRANSFORM_SOLD: 1})
+        i = fake.modules.index
+        self.assertLess(i(daily.TRANSFORM_ACTIVE), i(daily.TRANSFORM_DETAILS))
+        self.assertLess(i(daily.TRANSFORM_DETAILS), i(daily.VERIFY))
+        self.assertEqual(code, 1)
+
+    def test_a_failed_details_step_still_verifies_and_refreshes_and_fails_the_run(self):
+        code, fake, out, post = self.run_daily(codes={daily.TRANSFORM_DETAILS: 1})
+        self.assertEqual(fake.modules, ALL)
+        post.assert_called_once()
+        self.assertEqual(code, 1)
+        self.assertIn("transform.details      FAILED (exit 1)", out)
+
     def test_exit_code_is_zero_only_when_every_step_succeeded(self):
         for module in ALL:
             with self.subTest(failing=module):
@@ -232,6 +252,13 @@ class DailyTest(unittest.TestCase):
         self.assertIn("run.verify             STALE (silver is behind)", summary)
         self.assertIn("sold                     NO (150 of the 187 pages of bronze day 2026-11-21 are not in silver)", summary)
         self.assertIn("active                   NO (snapshot as of 2026-10-18, 1,204 rows; latest census 2026-11-21)", summary)
+
+    def test_missing_location_rows_alone_make_the_run_stale(self):
+        stale = {**STATS["verify"], "location_fresh": False, "location_covered": 900}
+        code, _, out, _ = self.run_daily(codes={daily.VERIFY: 1}, stats={**STATS, "verify": stale})
+        self.assertEqual(code, 1)
+        self.assertIn("run.verify             STALE (silver is behind)", out)
+        self.assertIn("location                 NO (900 of 1,204 active listings have a location row)", out)
 
     def test_a_verify_that_crashed_is_reported_as_failed_not_stale(self):
         stats = {k: v for k, v in STATS.items() if k != "verify"}
@@ -308,6 +335,8 @@ class DailyTest(unittest.TestCase):
                          "active pages fetched     200", "active rows written      1,204", "removed because sold     3",
                          "sold                     yes (0 of the 187 pages of bronze day 2026-11-21 are not in silver)",
                          "active                   yes (snapshot as of 2026-11-21, 1,204 rows; latest census 2026-11-21)",
+                         "sold pages parsed        190", "location pages parsed    391",
+                         "location                 yes (1,203 of 1,204 active listings have a location row)",
                          "app reloaded             sold: Loaded 7,727 rows from 4 files; active: Loaded 200 active listings"):
             self.assertIn(expected, summary)
 
