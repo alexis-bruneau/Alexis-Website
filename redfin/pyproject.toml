@@ -20,6 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+search = ["anthropic>=2.14"]   # redfin.search (listing chat, P12); the API is called only by redfin.search.llm
 
 [tool.setuptools.packages.find]
 where = ["src"]

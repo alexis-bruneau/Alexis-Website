@@ -171,3 +171,7 @@ redfin_profile/
 
 # Redfin discovery debug screenshots and other local output
 redfin/output/
+
+# Listing search (P12): local copy of silver tables and the API spend ledger - never commit
+redfin/data/search_cache/
+redfin/data/search_ledger.jsonl

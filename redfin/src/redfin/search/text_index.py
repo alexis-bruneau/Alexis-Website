@@ -1,0 +1,54 @@
+"""BM25 over the cleaned listing texts, pure Python (under 15k documents: no vector store, LISTING_AGENT.md §0).
+
+Built once per data load (data.Corpus). `scores(query_terms, subset)` scores only the rows that passed the hard filters,
+so the shortlist never contains a listing the filters excluded.
+"""
+import math
+import re
+from collections import Counter
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+STOPWORDS = frozenset(
+    "a an and are as at be by for from has have in is it its of on or our the this to with w your you will all".split())
+
+
+def stem(token):
+    """A light plural/suffix strip so 'garages' meets 'garage' and 'renovated' meets 'renovation' half-way."""
+    for suffix in ("ations", "ation", "ing", "ed", "es", "s"):
+        if len(token) > len(suffix) + 3 and token.endswith(suffix):
+            return token[: -len(suffix)]
+    return token
+
+
+def tokenize(text):
+    return [stem(t) for t in _TOKEN_RE.findall((text or "").lower()) if t not in STOPWORDS]
+
+
+class BM25:
+    """Okapi BM25 (k1=1.2, b=0.75) over a list of documents; positions in that list are the document ids."""
+
+    def __init__(self, documents, k1=1.2, b=0.75):
+        self.k1, self.b = k1, b
+        self.tf = [Counter(tokenize(d)) for d in documents]
+        self.length = [sum(c.values()) for c in self.tf]
+        self.avg_length = (sum(self.length) / len(self.length)) if self.length else 0.0
+        df = Counter()
+        for counts in self.tf:
+            df.update(counts.keys())
+        n = len(documents)
+        self.idf = {term: math.log(1 + (n - f + 0.5) / (f + 0.5)) for term, f in df.items()}
+
+    def score(self, doc, query_tokens):
+        counts, length, total = self.tf[doc], self.length[doc], 0.0
+        for term in query_tokens:
+            f = counts.get(term)
+            if not f:
+                continue
+            norm = f + self.k1 * (1 - self.b + self.b * length / (self.avg_length or 1))
+            total += self.idf[term] * f * (self.k1 + 1) / norm
+        return total
+
+    def scores(self, query_terms, subset):
+        """{doc id: score} for the docs in `subset`. Multi-word terms count each word; duplicates count once."""
+        tokens = list(dict.fromkeys(t for term in query_terms for t in tokenize(term)))
+        return {doc: self.score(doc, tokens) for doc in subset}

@@ -1,7 +1,24 @@
 # Listing agent: "find me the 5 best homes" (design proposal)
 
-**Status: proposal (2026-11-23, branch `Rag-listing`); phase 0, the data it needs, is built as D32 and live in silver and
-the daily run since D34 (2026-11-28). The agent itself (phases 1-5) is not built.** Builds on P1
+**Status: phase 0 (the data) is built as D32/D34; phase a (the `redfin.search` package and CLI, P12) is built
+(2026-11-29); the eval (phase b) and the web chat (phase c) are not. Section "Phase a as built" below lists where the build
+differs from this 2026-11-23 proposal; the proposal text is kept as written.**
+
+## Phase a as built (2026-11-29, P12)
+
+| Proposal said | Built |
+|---|---|
+| rerank `mls` is an enum of candidates | candidates numbered 1..N, the model returns positions, code maps them (a per-search enum breaks caching) |
+| Sonnet rerank | Haiku 5.5 for criteria and rerank; Sonnet only if the eval shows Haiku clearly failing (>= 0.10 precision@5) |
+| every turn reranks | code-picked routes: buttons (no call), filters only, few matches, no match, rerank, market stats, clarify, fair-housing and unanswerable fixed replies; result cache per state and snapshot |
+| "market statistics" unanswerable | answered in code from the sold frame (`search/stats.py`), with collection gaps named |
+| ~300-token cards | ~850 tokens (full cleaned description + facts); measured, see P12 |
+| 18k input per rerank, $0.003 Haiku | ~35k input, $0.0038 mean on Haiku (11 real searches) |
+| criteria schema with nullable fields | lists of `{field, value}` pairs: the API allows at most 16 nullable parameters |
+
+Modules (`redfin/src/redfin/search/`): `criteria` (state, schema, Haiku call, buttons), `route`, `retrieve` (map filters +
+D32 fields, unknown counts), `relax`, `clean`, `text_index` (BM25), `cards`, `rerank`, `verify`, `stats` (sold market),
+`data` (lazy corpus under a lock), `llm` (the only API caller: budget, ledger), `engine` (one turn), `cli`. Builds on P1
 (DECISIONS.md:439-446). Facts about the data come from the read-only silver cache at `redfin/valuation/.cache/`
 (pulled 2026-11-23 by the valuation EDA on `feature/ml-price-estimator`) and from that branch's
 `redfin/valuation/eda/outputs/02_inventory.txt` ("inventory" below). Model prices are from the Claude API reference

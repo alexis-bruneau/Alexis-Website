@@ -643,3 +643,39 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   neighbourhood_id, boundary_version)` built from silver and the committed GeoJSON, leaving silver as it is.
 - **Leaning**: the gold dimension, when gold exists. Until then, read time.
 - **Status**: proposed
+
+## P12. Listing agent: code-routed hybrid search (filters -> BM25 -> LLM rerank with verified quotes), active listings first
+- **Date**: 2026-11-29 (branch `Rag-listing`; design in docs/LISTING_AGENT.md). Refines P1 for listing search. Phase a
+  (the `redfin.search` package and CLI) is built; the model choice for rerank waits for the phase b eval.
+- **Question**: how should a visitor's plain-language request return the 5 best-matching listings with evidence, cheaply?
+- **Decision (phase a)**: a pure `redfin.search` package. (1) Haiku 5.5 (effort low, structured output via
+  `output_config.format`) turns each message + the previous state + the last 4 turns into a search state; the state is a JSON
+  dict the client echoes (no server-side chat store). (2) **Plain code picks the route**, never a model: `ui_action` (buttons,
+  no API call), `market_stats`, `clarify`, `fair_housing`, `unanswerable` (fixed replies, no search), `no_match`,
+  `filters_only` (no soft wish: newest first, reasons from columns), `few_matches` (<= 5: no rerank, says so), `rerank`
+  (soft wishes and > 5 matches). Identical states on the same snapshot hit a result cache. (3) Hard filters reuse
+  `analytics.active_filters` for the map's keys (tests assert identical rows) plus the D32 fields; per D32 an unknown value is
+  never "no": a filter keeps only known values and the answer says how many listings it dropped for being unknown.
+  (4) Relaxation in code, fixed order (soft wishes, area +~2 km, price +5%, +10%, beds -1), each step stated; structured
+  requirements are never relaxed. (5) BM25 (pure Python) over descriptions cleaned at read time (entities decoded,
+  boilerplate cut; D10) shortlists 40; the rerank model reads numbered cards (~850 tokens each, rendered from columns, "not
+  stated" for unknowns, never Redfin's `ai_summary`) and returns positions; code maps positions to MLS numbers (no MLS enum,
+  which would change the schema per search). (6) A verifier drops out-of-range or duplicate positions, quotes that are not an
+  exact whitespace-normalised substring of that listing's description or exceed 25 words (and then rebuilds the reason from
+  columns), and reasons with steering words. (7) Sold-market questions ("average sale price this year") are answered by code
+  from the sold silver frame (`stats.py`), periods resolved against the snapshot day, and every answer names the months with
+  too few collected sales (2026-03 to 2026-08 on 2026-11-28) and says these are collected sales, not board statistics.
+  (8) Spend: every call goes through `llm.LLM` (budget refusal at SEARCH_BUDGET_USD = $5, gitignored JSONL ledger of tokens
+  and cost per call plus one line per turn with route and returned MLS numbers, never the message text).
+- **Measured (2026-11-29, 11 real searches, Haiku for both calls)**: total $0.0199. Rerank route mean $0.0038 (max $0.0045,
+  ~35k input tokens: cards are ~850 tokens, not the ~530 estimated from characters), 6.4 s mean (max 8.9 s); every other
+  route $0.0001-0.0004 and 1.3-2.7 s (the 2.7k-token criteria prefix is cached). Verifier: 0 dropped quotes, 0 foreign
+  positions on this run.
+- **Found while building**: the structured-output API allows at most 16 union-typed (nullable) parameters, so the criteria
+  schema uses lists of `{field, value}` pairs instead of 21 nullable fields (`criteria.to_wire` / `from_wire`).
+- **Alternatives considered**: text-to-SQL with ILIKE (misses paraphrase, hard to verify); embeddings first (new prefix and
+  provider before a measured need); offline LLM enrichment (fixed feature list; D32 covers the structured part for free); a
+  model choosing the route (costs a call and can't be tested exhaustively).
+- **Consequences**: no production workflow changes: nothing in `run.daily`, `daily_scrape.yml`, `deploy_azure.yml` or the
+  Flask app uses the package yet (phase c adds `/ask`). `anthropic` is a `search` extra of the redfin package only.
+- **Status**: accepted for phase a; rerank model (Haiku vs Sonnet) open until the phase b eval

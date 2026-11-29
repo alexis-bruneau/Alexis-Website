@@ -5,6 +5,14 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Listing search, phase a** (P12, branch `Rag-listing`, 2026-11-29, tested offline + 11 real Haiku searches, **not merged**,
+  not in the web app yet): `redfin.search` turns a plain-language request into up to 5 active listings with verified quotes,
+  or answers a sold-market question ("average sale price this year") from the sold data in code. Routes are picked by code
+  (filters only, rerank, few matches, no match, market stats, clarify, fair-housing and unanswerable replies, buttons).
+  CLI: `python -m redfin.search.cli pull` (local copy of the tables, gitignored), `filters '<state json>'` (no API),
+  `ask "..." --allow-api`, `batch FILE --allow-api`, `ledger`. Measured: rerank route $0.0038 and 6.4 s mean, other routes
+  $0.0001-0.0004 and ~1.5 s; spend so far $0.0199 of the $5 build-and-test budget (gitignored ledger
+  `redfin/data/search_ledger.jsonl`). The "bungalow" rule was tightened after the trial (houses only) and is not re-tested yet.
 - **Listing details are live and in the daily run** (D34, branch `Rag-listing`, 2026-11-28, tested offline, **not merged**):
   the six D32 tables are in live `silver/` (checked 2026-11-28: active features, text and attributes 2,171 rows, census extras
   4,333, sold `listing_features` 10,177, `property_location` 12,358; the sold two are identical to the silver_v2 trial).
@@ -103,8 +111,8 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Next
 
-- **Listing agent** (LISTING_AGENT.md, P12 to be written with phase a): phase 0 done (D34); next phase a, the
-   `redfin.search` package and its CLI.
+- **Listing agent** (LISTING_AGENT.md, P12): phase 0 done (D34), phase a built (P12, PR open). Next phase b: the 30-request
+   eval (Opus judge on soft wishes only, Haiku runs, Sonnet only if approved), then phase c, the password-protected Chat tab.
 0. Merge `feature/daily-pipeline-ci` (D26) and do its one-time setup (the `REFRESH_TOKEN` secret in GitHub and in the Container
    App, docs/AZURE_DEPLOY.md), then watch the first scheduled run. After that, `daily_scrape.yml` runs the whole pipeline and
    reloads the live site by itself.
@@ -144,6 +152,8 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 | Sold pages fetched in 2026-02/03 carry no tax, covered-spaces or most association fields | bronze | 7,464 of 10,177 sold listings; `tax_annual` is 25% over all sold rows but 94% on pages from 2026-10 on (D32). Not a parser gap: nothing in those pages holds it. `run.verify` judges the sold table on its newest month |
 | `transform.details --incremental` re-reads about 230 pages every run | `transform/details.py` | its skip rule is keyed on page name: out-of-scope sold pages (64) leave no row, and a property's location row keeps only its newest page, so the other page (30 sold, 135 active on 2026-11-28) looks new each day. A few seconds a run (the full rebuild of 12k pages takes 201 s); harmless, rows are the same |
 | Lot dimensions with a "Square Meters" unit are left out | `transform/details.py` | some are metres, some look like feet (D32); the area is still used when Lot Size Area is given |
+| No sold sales collected for 2026-03 to 2026-07, and 2026-08 is thin (187) | sold silver | the scraper did not run then; sales before 2025-06 are stray records. Market answers name the gap months (`search/stats.py`), and any "this year" figure leans on the other months |
+| Search cards are ~850 tokens, not the ~500 planned | `search/cards.py` | the full cleaned description plus the facts lines; a rerank call reads ~35k tokens ($0.0038 on Haiku). Trimming would cut cost but could hide evidence: decide with the phase b eval |
 | Manual backups under `silver_backup/<timestamp>/` contain `listed_properties` files | Azure | harmless (the map only reads `silver/`), but nothing documents or cleans them |
 | Map still reads the legacy columns `Days On Market` / `Sold Price Difference` | `app/main.py` | dropping them needs the app switched to the new names first |
 | Heroku files were removed (D12) | | if the Flask app is still deployed on Heroku, that deploy is broken |

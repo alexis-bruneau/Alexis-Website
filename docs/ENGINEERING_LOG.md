@@ -56,12 +56,35 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
   image tags built in ACR, a new revision tested at 0% traffic, public smoke tests, automatic traffic rollback, and a single billed revision.
 - Automated a daily GitHub Actions scrape (06:00 UTC) with capped runs, a circuit breaker on consecutive blocks, checkpointing to Azure,
   and cookies injected from a repository secret; the transform step still runs when extraction stops early.
+- Built an LLM-assisted listing search where code, not the model, routes each request (most turns: one $0.0001-0.0004 call, no
+  ranking), hard filters match the map's exactly, and every quote the model cites is verified against the listing text; measured
+  $0.0038 per ranked search on Claude Haiku 5.5.
 - Built a read-time sell-time curve (share of comparable sales closed by day N, 180-day window anchored on the latest sale, suppressed
   below 20 sales) and documented its survivorship bias rather than presenting it as a listing-time estimate.
 
 ---
 
 ## Log
+
+### 2026-11-29 — Listing search: code-routed hybrid retrieval with verified LLM evidence
+**Area:** architecture
+**Decision / what:** A plain-language home search over ~2,200 active listings. A small model turns each message into a
+structured search state; plain code then picks one of nine routes (button actions, exact filters, few matches, no match, rerank,
+market statistics, clarification, fair-housing and unanswerable replies), so most turns cost one cheap call and no ranking.
+Hard filters reuse the map's own filter function (tests assert identical rows), a pure-Python BM25 shortlists 40 candidates, and
+the model reranks numbered listing cards and must quote the description; a verifier rejects out-of-range picks and any quote
+that is not an exact substring, and replaces steering-language reasons. Sold-market questions are computed in code, with
+data-collection gaps named in the answer.
+**Why / trade-offs:** Under 15k documents fit in memory, so no vector store; embeddings wait for a measured recall gap. Positions
+instead of an MLS enum keep the output schema fixed (prompt caching, one grammar compile). Unknown attributes are never treated
+as "no", and relaxation is fixed-order and stated, so the answer never silently changes the question. Fair-housing rules are
+enforced in code as well as in the prompt. Alternatives: text-to-SQL (hard to verify), embeddings first, offline LLM
+enrichment (fixed feature list), a model choosing the route (costs a call, can't be tested exhaustively).
+**Tech:** Python, pandas, Anthropic API (Claude Haiku 5.5, structured outputs, prompt caching), BM25, shapely, pytest with a fake
+model client.
+**Impact:** Measured on 11 real searches: $0.0038 and 6.4 s mean per ranked search, $0.0001-0.0004 and ~1.5 s for every other
+route; 0 invalid quotes or invented listings on that run. Quality (precision@5, nDCG@5): TBD (phase b eval).
+**Refs:** redfin/docs/DECISIONS.md P12, redfin/docs/LISTING_AGENT.md, `redfin/src/redfin/search/`
 
 ### 2026-11-28 — One extractor for listing details, serving both search and the price model
 **Area:** data
