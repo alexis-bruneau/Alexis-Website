@@ -109,6 +109,10 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## In progress
 
+- `feature/phase-b-eval` (P12 phase b, 2026-11-29): the eval harness `python -m redfin.search.eval` (30 requests in
+  `search/eval/requests.json`, 10 held out; frozen snapshot of 2,171 listings as of 2026-11-28 in the gitignored
+  `redfin/data/eval_snapshot/`; code checks, BM25 baseline, Opus judge batch, hand check, aggregate scores in
+  `search/eval/scores/`). Built and dry-run with fake clients; **no paid run yet**.
 - `feature/docker` (D24, D25): Docker image and Azure deploy workflow; PR to master not opened yet. Azure/GitHub setup per `docs/AZURE_DEPLOY.md` first.
 - `feature/daily-run` (D14, D15): the daily command, merged with master (which has the restructure). PR to master not merged yet.
 - `feature/active-insights-charts` (insight charts, D13).
@@ -116,9 +120,10 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Next
 
-- **Listing agent** (LISTING_AGENT.md, P12): phase 0 done (D34), phase a built (P12, PR open), a private chat for simple
-   questions built (D35, PR open). Next phase b: the 30-request eval (Opus judge on soft wishes only, Haiku runs, Sonnet only
-   if approved), then switch wish ranking on in the chat (`CHAT_RERANK=1`) if the eval passes.
+- **Listing agent** (LISTING_AGENT.md, P12): phase 0 done (D34), phase a merged (P12), a private chat for simple
+   questions merged (D35). Phase b: harness built (see In progress); next the paid steps, each approved first: Haiku run,
+   Opus judge batch, 50 hand-checked grades, Sonnet only if approved. Then switch wish ranking on in the chat
+   (`CHAT_RERANK=1`) if the eval passes.
 0. Merge `feature/daily-pipeline-ci` (D26) and do its one-time setup (the `REFRESH_TOKEN` secret in GitHub and in the Container
    App, docs/AZURE_DEPLOY.md), then watch the first scheduled run. After that, `daily_scrape.yml` runs the whole pipeline and
    reloads the live site by itself.

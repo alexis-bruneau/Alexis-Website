@@ -1,8 +1,9 @@
 # Listing agent: "find me the 5 best homes" (design proposal)
 
 **Status: phase 0 (the data) is built as D32/D34; phase a (the `redfin.search` package and CLI, P12) is built
-(2026-11-29); a private web chat for simple questions, without wish ranking, is built (D35, 2026-11-29); the eval
-(phase b) and wish ranking in the chat are not. Section "Phase a as built" below lists where the build
+(2026-11-29); a private web chat for simple questions, without wish ranking, is built (D35, 2026-11-29); the phase b
+eval harness is built (`python -m redfin.search.eval`, 30 requests, 2026-11-29) but not yet run; wish ranking in the
+chat is not on. Section "Phase a as built" below lists where the build
 differs from this 2026-11-23 proposal; the proposal text is kept as written.**
 
 ## Phase a as built (2026-11-29, P12)
