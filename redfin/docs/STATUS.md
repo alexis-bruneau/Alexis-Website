@@ -5,6 +5,9 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **The chat drops old filters on a new search** (D39, branch `fix/chat-new-search`, 2026-11-29, tested offline and with
+  18 real Haiku cases, **not merged**): "find me ..." starts from empty filters; "cheaper", "what about Kanata?" or "only
+  with a garage" still build on the current search.
 - **Private listing chat on /ottawa_active** (D35, branch `feature/listing-chat`, 2026-11-29, tested offline and in a
   local browser, **not merged**, off in production until its two secrets are set): a Chat tab (desktop) and an Ask tab
   (phones), password-protected, "Work in progress". Answers simple questions (find homes, refine, one home, market

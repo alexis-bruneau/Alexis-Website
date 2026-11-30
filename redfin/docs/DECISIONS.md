@@ -711,3 +711,22 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   stays off in production until `CHAT_PASSWORD` and `ANTHROPIC_API_KEY` are Container App secrets (docs/AZURE_DEPLOY.md,
   Part 8). One cookie, set only after a correct password (docs/ANALYTICS.md). No change to the daily run or the Pages build.
 - **Status**: accepted
+
+## D39. A new search starts from empty filters; only a follow-up keeps them
+- **Date**: 2026-11-29 (branch `fix/chat-new-search`, off `master`; D36 to D38 are taken on unmerged branches).
+- **Problem**: the criteria prompt said "keep earlier criteria unless the message changes or removes them", so a new
+  request in the same chat could inherit the earlier price, area, garage or wishes.
+- **Decision**: the prompt (`criteria.SYSTEM`) first has the model tell a new search (a complete request that makes sense
+  on its own: "find me ...", "I'm looking for ...", "je cherche ...") from a follow-up ("cheaper", "what about Kanata?",
+  "only with a garage"). A new search is filled from that message alone; a follow-up keeps the other criteria; when it
+  could be either, it is a follow-up. Questions about one home or about sold homes keep the search. No schema or code
+  change: the chips show what was removed and Undo brings the earlier search back.
+- **Why**: only the model can judge whether a message stands on its own, in English and French, and it already returns the
+  whole state, so no second call is needed.
+- **Measured (2026-11-29, real Haiku 5.5 calls)**: on the old prompt 4 of 6 new searches kept old filters (for example,
+  "I'm looking for a condo near an O-Train station" kept the earlier price, garage and area). With the new prompt 18 of 18
+  cases pass: 6 new searches, 10 follow-ups that keep their filters, 2 questions that leave the search alone. One run of
+  each case, so this is not a rate. 26 calls, under $0.005.
+- **Consequences**: no workflow change; merging redeploys the app (`redfin/` changes). A follow-up phrased as a complete
+  request ("show me condos in Kanata" after a price limit) now drops the earlier filters.
+- **Status**: accepted

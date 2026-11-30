@@ -512,6 +512,17 @@ def test_extract_reads_the_wire_format(corpus):
     assert '"numbers": []' in messages.calls[0][1]["messages"][0]["content"]      # previous state sent as wire format
 
 
+def test_a_new_search_drops_the_old_filters_when_the_model_leaves_them_out(corpus):
+    """Which message is a new search is the model's call (the prompt's rule); code must not bring old filters back."""
+    previous = state(max_price=500_000, beds_min=3, areas=["Alpha"])
+    model, messages = fake(criteria_out=criteria.to_wire(state(ptypes=["Condo"])))
+    out = engine.run_turn(corpus, model, "find me a condo", state=previous)
+    assert out["state"]["max_price"] is None and out["state"]["beds_min"] is None and out["state"]["areas"] == []
+    assert [c["key"] for c in out["chips"]] == ["ptypes"] and len(out["changes"]["removed"]) == 3
+    assert '"max_price"' in messages.calls[0][1]["messages"][0]["content"]        # the model still sees the old search
+    assert "A NEW SEARCH" in criteria.SYSTEM and "A FOLLOW-UP" in criteria.SYSTEM
+
+
 
 # ---------------- web chat additions: one home, chips, suggestions, ranking off, language ---------------------------
 
