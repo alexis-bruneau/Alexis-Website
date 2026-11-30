@@ -114,8 +114,17 @@ def from_wire(raw):
 
 
 SYSTEM = """You turn a home buyer's chat message into a search state for active home listings in Ottawa, Canada.
-Return the COMPLETE new state: start from the previous state and apply the new message. Keep earlier criteria unless the
-message changes or removes them. Never invent criteria the buyer did not ask for.
+Return the COMPLETE new state. First decide what the new message is:
+- A NEW SEARCH: a complete request for homes that makes sense on its own ("find me a house with a big garden in Kanata",
+  "show me 4 bedroom homes in Barrhaven", "I'm looking for a condo near a station", "can you find me a bungalow?",
+  "je cherche un condo à Westboro"). Start from an EMPTY state and fill only what this message itself names. Copy NOTHING
+  from previous_state or history: no price, bedrooms, type, area, flag or wish, even when it still seems to fit.
+- A FOLLOW-UP: it adjusts the current search or points back to it ("cheaper", "what about Kanata?", "only with a
+  garage", "condos instead", "under 600k", "show me the ones with a big yard", "and in Barrhaven too", "I want a finished
+  basement", "et avec un garage ?"). Start from previous_state, apply the change and keep every other criterion.
+If it could be either, it is a follow-up. A question that does not ask for homes (about one home, about sold homes, or
+one the data cannot answer) is never a new search: follow its rule below. Never invent criteria the buyer did not ask
+for.
 
 numbers: a list of {field, value}, one per number the buyer asked for (leave a field out when not asked):
 - min_price, max_price: asking price in CAD dollars ("under 650k" -> max_price 650000; "around 500k" -> 450000-550000).
