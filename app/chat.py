@@ -4,6 +4,7 @@ Routes (all under /ask, so the session cookie is never sent anywhere else):
     GET  /ask/status   {enabled, authed, ready}: whether the chat is switched on, this browser is logged in, the data loaded
     POST /ask/login    {"password": "..."} -> sets the session cookie. 401 wrong, 429 after 5 tries in 15 min, 503 disabled
     POST /ask/logout   clears the cookie
+    POST /ask/sold     only with SOLD_NEARBY_ENABLED: the "Sold nearby" offer (app/sold_nearby.py, D38)
     POST /ask          one turn: {"message": "..."} (one Haiku call) or {"action": {...}} (a button, no API call), with
                        {"state", "history", "context"}. Checks the cookie FIRST: without it nothing loads, nothing is
                        called and no budget is used (401).
@@ -33,12 +34,13 @@ from flask import Blueprint, jsonify, request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 try:
-    from . import ratelimit
+    from . import ratelimit, sold_nearby as sold_routes
 except ImportError:
     import ratelimit
+    import sold_nearby as sold_routes
 
 from redfin import config as redfin_config
-from redfin.search import data, engine, llm
+from redfin.search import data, engine, llm, nearby
 
 COOKIE = "qi_chat"
 COOKIE_DAYS = 7
@@ -80,7 +82,7 @@ class DailyLedger(llm.Ledger):
 
 class ChatService:
     def __init__(self, password=None, loader=None, client_factory=None, per_hour=30, per_day=100,
-                 actions_per_minute=60, concurrency=2, daily_usd=1.0, allow_rerank=False, log=None):
+                 actions_per_minute=60, concurrency=2, daily_usd=1.0, allow_rerank=False, log=None, sold_nearby=False):
         self.password = password.encode("utf-8") if password and len(password) >= MIN_PASSWORD else None
         self.loader = loader or data.CorpusLoader(data.azure_tables)
         self.client_factory = client_factory
@@ -92,6 +94,7 @@ class ChatService:
         self.ledger = DailyLedger()
         self.daily_usd = daily_usd
         self.allow_rerank = allow_rerank
+        self.sold_nearby = sold_nearby
         self.cache = engine.ResultCache()
         self.serializer = URLSafeTimedSerializer(secrets.token_bytes(32), salt="qi-chat-session")
         self.log = log or (lambda line: print(line, flush=True))
@@ -106,7 +109,8 @@ class ChatService:
                    actions_per_minute=_env_int("CHAT_ACTIONS_PER_MINUTE", 60),
                    concurrency=_env_int("CHAT_CONCURRENCY", 2),
                    daily_usd=float(os.getenv("CHAT_DAILY_USD", "1.00")),
-                   allow_rerank=os.getenv("CHAT_RERANK", "0") == "1")
+                   allow_rerank=os.getenv("CHAT_RERANK", "0") == "1",
+                   sold_nearby=sold_routes.enabled_from_env())
 
     @property
     def enabled(self):
@@ -193,11 +197,15 @@ def _clean_history(history):
     return out
 
 
-def _clean_context(context):
+def _clean_context(context, sold_nearby=False):
     context = context if isinstance(context, dict) else {}
     selected = context.get("selected_mls")
     shown = context.get("shown_mls") if isinstance(context.get("shown_mls"), list) else []
-    return {"selected_mls": str(selected)[:20] if selected else None, "shown_mls": [str(m)[:20] for m in shown[:5]]}
+    out = {"selected_mls": str(selected)[:20] if selected else None, "shown_mls": [str(m)[:20] for m in shown[:5]]}
+    if sold_nearby:
+        out["sold_focus"] = nearby.clean_focus(context.get("sold_focus"))
+        out["asked_which"] = context.get("asked_which") is True
+    return out
 
 
 def make_blueprint(service):
@@ -270,13 +278,15 @@ def make_blueprint(service):
         try:
             corpus = service.loader.get()
             state = body.get("state") if isinstance(body.get("state"), dict) else {}
-            context = _clean_context(body.get("context"))
+            context = _clean_context(body.get("context"), service.sold_nearby)
             if message:
                 out = engine.run_turn(corpus, model, message.strip(), state=state, history=_clean_history(body.get("history")),
-                                      context=context, cache=service.cache, allow_rerank=service.allow_rerank)
+                                      context=context, cache=service.cache, allow_rerank=service.allow_rerank,
+                                      sold_nearby=service.sold_nearby)
             else:
                 out = engine.run_action(corpus, state, action, model_client=model, cache=service.cache,
-                                        allow_rerank=service.allow_rerank, context=context)
+                                        allow_rerank=service.allow_rerank, context=context,
+                                        sold_nearby=service.sold_nearby)
         except llm.BudgetExceeded:
             return _too_many(3600, "Today's chat budget is used up. The map and filters still work.")
         except ValueError:
@@ -296,7 +306,13 @@ def make_blueprint(service):
                                 "today_usd": service.ledger.total(),
                                 "seconds": round(time.perf_counter() - started, 2),
                                 "mls": [r.get("mls") for r in out.get("results") or []][:5]}))
-        return jsonify(public_payload(out))
+        payload = public_payload(out)
+        if service.sold_nearby:
+            payload["sold_nearby"] = {"focus": nearby.answer_focus(out), "block": out.get("sold_block"),
+                                      "asked_which": bool(out.get("asked_which"))}
+        return jsonify(payload)
 
+    if service.sold_nearby:
+        sold_routes.register(bp, service)
     return bp
 

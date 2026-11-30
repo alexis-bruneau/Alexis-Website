@@ -16,7 +16,7 @@ from datetime import date, timedelta
 import pandas as pd
 
 from redfin.analytics.property_types import property_group
-from redfin.search import text
+from redfin.search import similar, text
 from redfin.search.retrieve import fold
 
 METRICS = ["average_price", "median_price", "count", "median_days_on_market", "sold_vs_asking"]
@@ -82,7 +82,12 @@ def build_sold_frame(raw, neighbourhoods):
         "diff_last": pd.to_numeric(df.get("sold_vs_last_list"), errors="coerce"),
         "latitude": pd.to_numeric(df["latitude"], errors="coerce"),
         "longitude": pd.to_numeric(df["longitude"], errors="coerce"),
+        # for "Sold nearby" (similar.py): which sale it is, shown in a row
+        "address": df.get("Address"),
+        "baths": pd.to_numeric(df.get("Number Baths"), errors="coerce"),
+        "mls": df["MLS"],
     }).reset_index(drop=True)
+    out["building_key"] = out["address"].map(similar.building_key)
     out["group"] = out["ptype"].map(property_group)
     return nbh.with_neighbourhood(out, neighbourhoods)
 

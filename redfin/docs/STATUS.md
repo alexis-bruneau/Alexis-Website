@@ -5,6 +5,12 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Experiment: "Sold nearby" in the listing chat** (D38, branch `experiment/sold-nearby`, 2026-11-29, tested offline and
+  in a local browser with a stand-in model, **not merged, may be dropped**): behind `SOLD_NEARBY_ENABLED`, off by default.
+  When the chat is about one home, a one-line offer above the box opens its 3 most similar recent sales (numbered sold pins,
+  a link to the same set on the sold map); a result list offers the same filters on sold homes; "what did similar homes
+  sell for?" answers in words. **Not built:** the comparison row (the chat has no comparison yet) and the offer in a phone
+  map sheet. **Not tried:** the real model on the typed question.
 - **Private listing chat on /ottawa_active** (D35, branch `feature/listing-chat`, 2026-11-29, tested offline and in a
   local browser, **not merged**, off in production until its two secrets are set): a Chat tab (desktop) and an Ask tab
   (phones), password-protected, "Work in progress". Answers simple questions (find homes, refine, one home, market

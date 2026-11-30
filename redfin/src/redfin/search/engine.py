@@ -18,7 +18,7 @@ import json
 import time
 from collections import OrderedDict
 
-from redfin.search import cards, criteria, llm as llm_mod, route as routes, stats, text
+from redfin.search import cards, criteria, llm as llm_mod, nearby, route as routes, stats, text
 from redfin.search.criteria import carried, has_anchor
 from redfin.search.relax import relax
 from redfin.search.rerank import SHORTLIST_SIZE, rerank
@@ -451,18 +451,26 @@ def _decorate(out, previous, lang):
 
 
 def run_turn(corpus, model_client, message, state=None, history=None, context=None, cache=None,
-             rerank_model=llm_mod.HAIKU, allow_rerank=True):
-    """A typed message: one criteria call, then the route the new state calls for."""
+             rerank_model=llm_mod.HAIKU, allow_rerank=True, sold_nearby=False):
+    """A typed message: one criteria call, then the route the new state calls for. With `sold_nearby` (nearby.py, D38)
+    the call also says whether the message asks what similar homes sold for."""
     started = time.perf_counter()
     previous = carried(criteria.normalise(state or {}))
-    new_state, record = criteria.extract(model_client, message, previous, history)
+    similar_sales = False
+    if sold_nearby:
+        new_state, record, asked = nearby.extract(model_client, message, previous, history)
+        similar_sales = nearby.handles(new_state, asked, context)
+    else:
+        new_state, record = criteria.extract(model_client, message, previous, history)
     lang = new_state.get("language") or "en"
     pre = routes.pre_search_route(new_state)
     kept = carried(new_state)
     base = {"cached": False, "state": kept, "effective_state": new_state, "results": [], "question": None,
             "summary": "", "notes": [], "relaxed": [], "issues": {}, "as_of": corpus.as_of,
             "counts": {"searched": corpus.size, "matched": 0}, "usage": [], "cost_usd": 0.0}
-    if pre == "command":
+    if similar_sales:
+        out = _finish(nearby.turn(corpus, new_state, previous, context), lang)
+    elif pre == "command":
         out = _finish({**base, "route": "command", "command": new_state["command"], "state": previous}, lang)
     elif pre == "one_home":
         out = _finish(one_home(corpus, new_state, new_state["focus"], context), lang)
@@ -493,12 +501,15 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
 
 
 def run_action(corpus, state, action, reference_price=None, model_client=None, cache=None,
-               rerank_model=llm_mod.HAIKU, allow_rerank=True, context=None):
+               rerank_model=llm_mod.HAIKU, allow_rerank=True, context=None, sold_nearby=False):
     """A button: the state changes in code (no criteria call). Searches again; reranks only if the route needs it and
-    ranking is allowed. {"type": "focus", "mls"|"rank"} answers about one home."""
+    ranking is allowed. {"type": "focus", "mls"|"rank"} answers about one home; with `sold_nearby`, "similar" and
+    "sold_filters" answer about sold homes (nearby.py)."""
     previous = carried(criteria.normalise(state or {}))
     lang = previous.get("language") or "en"
-    if (action or {}).get("type") == "focus":
+    if sold_nearby and (action or {}).get("type") in ("similar", "sold_filters"):
+        out = _finish(nearby.action(corpus, previous, action), lang)
+    elif (action or {}).get("type") == "focus":
         focus = {"mls": action["mls"]} if action.get("mls") else {"kind": "shown_rank", "rank": action.get("rank", 1)}
         out = _finish(one_home(corpus, previous, focus, context), lang)
     else:

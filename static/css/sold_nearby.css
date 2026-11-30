@@ -1,0 +1,67 @@
+/* "Sold nearby" in the listing chat (experiment, D38). Loaded after chat.css, only with SOLD_NEARBY_ENABLED.
+   Sold = amber; the rest is the chat's look. */
+
+/* the offer: one box above the suggestions */
+.sold-offer { flex: none; margin: 0 10px 8px; display: flex; align-items: center; gap: 8px; border: 1.5px solid #f0c48a; background: #fff3e0; border-radius: 12px; padding: 5px 6px 5px 10px; }
+.sold-offer[hidden] { display: none; }
+.sold-offer .so-dot { flex: none; width: 22px; height: 22px; border-radius: 50%; background: #b45309; color: #fff; font-weight: 800; font-size: 11px; display: grid; place-items: center; }
+.sold-offer .so-text { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; border: 0; background: none; padding: 0; text-align: left; font: inherit; line-height: 1.3; cursor: pointer; }
+.sold-offer .so-text b { display: flex; max-width: 100%; font-size: 12px; color: #7c2d12; white-space: nowrap; }
+.sold-offer .so-head, .sold-offer .so-line { min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sold-offer .so-tail { flex: none; white-space: pre; }
+.sold-offer .so-line { display: block; font-size: 11.5px; color: #9a3412; }
+.sold-offer .so-show { flex: none; border: 0; border-radius: 8px; background: #b45309; color: #fff; padding: 5px 11px; font: inherit; font-weight: 800; font-size: 12px; cursor: pointer; }
+.sold-offer .so-x { flex: none; border: 0; background: none; color: #9a3412; font: inherit; font-size: 16px; font-weight: 700; line-height: 1; padding: 4px 5px; cursor: pointer; }
+
+/* the open block */
+.sold-block { border: 1px solid #f3d9b5; background: #fff3e0; border-radius: 12px; padding: 8px 9px; display: flex; flex-direction: column; gap: 6px; }
+.sold-block .sb-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 8px; }
+.sold-block .sb-head b { font-size: 12.5px; color: #7c2d12; }
+.sold-block .sb-head span { font-size: 11px; color: #9a3412; white-space: nowrap; }
+.sold-block .sb-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 2px 7px; align-items: center; background: #fff; border-radius: 9px; padding: 6px 8px; cursor: default; }
+.sold-block .sb-row:hover, .sold-block .sb-row:focus-visible { outline: 2px solid #b45309; }
+.sold-block .sb-n { grid-row: span 2; width: 20px; height: 20px; border-radius: 50%; background: #b45309; color: #fff; font-weight: 800; font-size: 11px; display: grid; place-items: center; }
+.sold-block .sb-p { font-weight: 800; font-size: 13px; }
+.sold-block .sb-over { color: var(--up, #047857); font-size: 11px; }
+.sold-block .sb-under { color: var(--down, #b91c1c); font-size: 11px; }
+.sold-block .sb-d { font-size: 11px; color: var(--muted, #526071); text-align: right; white-space: nowrap; }
+.sold-block .sb-a { min-width: 0; font-size: 11.5px; color: var(--ink-2, #334155); overflow-wrap: anywhere; }   /* wraps: the unit stays */
+.sold-block .sb-a em { font-style: normal; white-space: nowrap; }
+.sold-block .sb-w { font-size: 11px; font-weight: 700; color: #9a3412; text-align: right; white-space: nowrap; }
+.sold-block .sb-w.far { color: #b91c1c; }
+.chat-thread .bot p.sb-sum, .sold-block p { margin: 0; line-height: 1.4; }
+.sold-block .sb-sum { font-weight: 700; color: #7c2d12; }
+.sold-block .sb-note { font-size: 11.5px; color: #9a3412; }
+.sold-block .sb-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; font-weight: 700; }
+.sold-block .sb-foot button { border: 0; background: none; padding: 2px 0; font: inherit; font-weight: 700; color: #3730a3; cursor: pointer; }
+.sold-block .sb-foot a { color: #3730a3; text-decoration: none; text-align: right; padding: 2px 0; }
+
+/* folded: one line */
+.sold-folded { display: flex; justify-content: space-between; gap: 8px; width: 100%; border: 1px solid #f3d9b5; background: #fffaf2; border-radius: 10px; padding: 6px 10px; font: inherit; font-size: 11.5px; font-weight: 600; color: #9a3412; text-align: left; cursor: pointer; }
+.sold-folded span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sold-folded .sf-open { flex: none; }
+
+/* on the map: numbered pins, the home's stack, the tag */
+.leaflet-marker-icon.sold-marker { background: none; border: 0; width: 0 !important; height: 0 !important; }
+.sold-pin, .sold-stack { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; border-radius: 999px; background: #b45309; color: #fff; border: 2px solid #fff; padding: 2px 8px 2px 3px; font-size: 12px; font-weight: 700; box-shadow: 0 2px 8px rgba(15, 23, 42, .35); transform: translate(-50%, -50%); }
+.sold-pin i { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: #fff; color: #b45309; font-style: normal; font-size: 10px; font-weight: 800; }
+.sold-stack { padding: 2px 9px; font-size: 11.5px; transform: translate(-50%, 14px); }   /* under the home's price label */
+.sold-marker.hot { z-index: 30000 !important; }
+.sold-marker.hot .sold-pin { outline: 3px solid #b45309; outline-offset: 2px; transform: translate(-50%, -50%) scale(1.15); }
+.sold-marker.hot .sold-stack { outline: 3px solid #b45309; outline-offset: 2px; transform: translate(-50%, 14px) scale(1.1); }
+.sold-tag { position: absolute; right: 14px; top: 120px; z-index: 1000; display: flex; align-items: center; gap: 6px; border-radius: 999px; padding: 4px 5px 4px 12px; background: #b45309; color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 4px 12px rgba(15, 23, 42, .3); white-space: nowrap; }
+.sold-tag[hidden] { display: none; }
+.sold-tag button { border: 0; border-radius: 50%; width: 22px; height: 22px; background: rgba(255, 255, 255, .2); color: #fff; font: inherit; font-size: 15px; line-height: 1; cursor: pointer; }
+
+/* phones */
+@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
+  .sold-offer { padding-left: 8px; gap: 4px; }
+  .sold-offer .so-dot { display: none; }                      /* the width goes to the words */
+  .sold-offer .so-text, .sold-offer .so-show { min-height: var(--tap); justify-content: center; }
+  .sold-offer .so-x { min-width: 32px; min-height: var(--tap); }
+  .sold-block .sb-foot button, .sold-block .sb-foot a, .sold-folded { min-height: var(--tap); display: flex; align-items: center; }
+  /* low on the left, above the chat's map banner: the top holds the page's "Selected listing" bar */
+  .sold-tag { position: fixed; top: auto; right: auto; left: 10px; bottom: calc(var(--m-nav-h) + 116px); z-index: 1240; }
+  .sold-tag button { width: 32px; height: 32px; }
+  body:not([data-mtab="map"]) .sold-tag { display: none; }
+}

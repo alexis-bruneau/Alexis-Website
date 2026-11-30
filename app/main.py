@@ -13,11 +13,12 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 # Page-view counting for the sold map (docs/ANALYTICS.md). Imported as a package module under gunicorn (app.main:app)
 # and as a plain module under `python app/main.py`, where only the app/ folder is on the path.
 try:
-    from . import analytics, chat, ratelimit
+    from . import analytics, chat, ratelimit, sold_nearby
 except ImportError:
     import analytics
     import chat
     import ratelimit
+    import sold_nearby
 
 # The Redfin pipeline package (pip install -e redfin). These routes only read what it writes to Azure.
 from redfin import config as redfin_config
@@ -329,11 +330,11 @@ def points():
 
 @app.route("/ottawa_map")
 def ottawa_map():
-    return render_template("ottawa_map.html")
+    return sold_nearby.add_to_page(render_template("ottawa_map.html"), chat_service, "sold")
 
 @app.route("/ottawa_active")
 def ottawa_active():
-    return render_template("ottawa_active.html")
+    return sold_nearby.add_to_page(render_template("ottawa_active.html"), chat_service, "active")
 
 # ---------------- Search engines -------------------------------------------
 # The one address search engines should list; each map template repeats it in its canonical and social preview tags.

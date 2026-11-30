@@ -711,3 +711,40 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   stays off in production until `CHAT_PASSWORD` and `ANTHROPIC_API_KEY` are Container App secrets (docs/AZURE_DEPLOY.md,
   Part 8). One cookie, set only after a correct password (docs/ANALYTICS.md). No change to the daily run or the Pages build.
 - **Status**: accepted
+
+## D38. Experiment: "Sold nearby" in the listing chat, behind a flag that is off
+- **Date**: 2026-11-29 (branch `experiment/sold-nearby`, off `master`; D36 and D37 are taken on unmerged branches; design "Sold Nearby Card", version 3). An
+  experiment that may be dropped.
+- **Problem**: someone looking at a home for sale in the chat cannot see what homes like it sold for without leaving for the
+  sold map and setting the filters by hand.
+- **Decision**: (1) `SOLD_NEARBY_ENABLED` (off unless `1`, `true`, `yes` or `on`; also needs the chat switched on). Off:
+  no `/ask/sold` route, the map pages are served as before (the add-on's tags are added to the HTML only when on, so the
+  templates are untouched), the criteria prompt and schema are the old ones, and answers carry no new field. (2) One pure
+  function, `redfin.search.similar.pick_similar`, serves the offer line, the block and the typed question. Property group is
+  a hard filter. Tiers: same building (condos only; the address without its unit matches within 300 m, or within 25 m),
+  then within 500 m, then the same ONS neighbourhood with bedrooms within 1, then within 3 km with bedrooms within 1.
+  6 months ending on the latest sale in the data, 12 when fewer than 3 match (the 3 km tier only then). Within a tier:
+  distance (0 inside the building, else to 10 m), bed + bath difference, age. At most 3, never padded. (3) A building key
+  strips the unit from the forms seen in the data (`1203-90 X St`, `90 X St #1203`, `Unit 1203 ...`, `Unit D`, `Ph 4`); two
+  numbers at most 20 apart (`374-378 X St`) are a civic range and stay whole. (4) The page reports facts (what was picked,
+  what the last answer was about) and `redfin.search.nearby.focus` applies the rules, so they are unit tested.
+  `POST /ask/sold` (cookie first, 120 a minute, no model call) returns the offer line with the rows a tap shows. (5) The
+  typed question adds one boolean to the criteria call, with a regular expression behind it for the plain phrasings;
+  "Which one?" and "Sales with these filters" are free buttons. Every sentence and number is written in code (English and
+  French) with no verdict words. (6) "All N on the Sold map" is the count of that property type in a circle around the home
+  (500 m, or enough to hold the farthest row) over the same period, and the link sets the sold map to exactly that
+  (`static/js/sold_link.js`).
+- **Not built**: the comparison row has no screen, because the chat cannot compare homes yet (the focus rule and the row are
+  computed and tested in `nearby.compare_block`); the offer inside the phone Map tab's sheet in the mock-up, since the page
+  has no such sheet.
+- **Why**: a one-line offer keeps the thread short; a click already carries the rows, so a tap costs nothing; picking in code
+  keeps the offer and the block in step and costs about 7 ms.
+- **Measured (2026-11-29, cached snapshot, local)**: of 2,171 active listings, 2,112 get an offer (218 of them from the
+  widened window), 8 have one similar sale, 51 none (45 are land or other types). `pick_similar` median 7.0 ms, p95 8.4 ms
+  over 10,177 sales. The model's reading of the typed question is **not** measured: tests and the browser check used a
+  stand-in model (no API calls).
+- **Consequences**: `corpus.sold` gains address, baths, MLS and building key (loaded flag on or off). No change to
+  `daily_scrape.yml`, `deploy_pages.yml` or the deploy workflow; merging redeploys the app as any web change does, with the
+  feature off until `SOLD_NEARBY_ENABLED` is set on the Container App. Sales have no square footage, so "similar" means
+  type, place, beds and baths only. The sold data's gap (2026-03 to 2026-07) thins both windows.
+- **Status**: experiment

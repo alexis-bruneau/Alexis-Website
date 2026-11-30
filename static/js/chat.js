@@ -17,6 +17,9 @@
 
   const S = { state: null, history: [], msgs: [], stack: [], shown: [], busy: false, lang: "en", controller: null };
   const chatMap = { active: false, mls: [], panel: null, suppressEnd: false };
+  // An add-on script (sold_nearby.js, on the page only with SOLD_NEARBY_ENABLED) sets window.chatAddon and uses
+  // window.chatApi (bottom of this file). Without one, every call here does nothing.
+  const addon = (name, ...args) => (window.chatAddon && window.chatAddon[name] ? window.chatAddon[name](...args) : undefined);
 
   // ───────── storage (per tab; the page works without it) ─────────
   function save() {
@@ -148,6 +151,7 @@
     }
   }
   function showGate(kind, note) {
+    addon("onGate");
     $("chatMain").hidden = true;
     $("chatLogin").hidden = false;
     $("chatLoginForm").hidden = kind !== "login";
@@ -179,6 +183,7 @@
     $("chatMain").hidden = false;
     renderAll();
     if (!S.msgs.length) welcome();
+    addon("onReady");
     box.focus({ preventScroll: true });
   }
 
@@ -226,6 +231,7 @@
     if (m.who === "me") return `<div class="me">${esc(m.text)}</div>`;
     if (m.who === "sys") return `<div class="sys">${esc(m.text)}</div>`;
     if (m.who === "welcome") return welcomeHtml();
+    if (m.who === "sold") return addon("render", m) || "";   // kept from a session with the add-on on
     return botHtml(m.payload);
   }
   function renderAll() {
@@ -277,11 +283,13 @@
 
   // ───────── one turn ─────────
   function context() {
-    return { selected_mls: typeof focusedMls !== "undefined" ? focusedMls : null, shown_mls: S.shown };
+    const base = { selected_mls: typeof focusedMls !== "undefined" ? focusedMls : null, shown_mls: S.shown };
+    return addon("context", base) || base;
   }
   async function send(body, { echo } = {}) {
     if (S.busy) return;
     S.busy = true;
+    addon("onBusy", true);
     sugEl.innerHTML = "";
     if (echo) push({ who: "me", text: echo });
     const work = document.createElement("div");
@@ -304,6 +312,7 @@
       S.busy = false;
       S.controller = null;
       $("chatSend").disabled = false;
+      addon("onBusy", false);
     }
   }
   function sendMessage(text) {
@@ -338,6 +347,7 @@
     $("chatUndo").hidden = !S.stack.length;
     if (isSearch) await showOnMap(p.state, p.matched_mls);
     if (p.select_mls) focusHome(p.select_mls, p.results && p.results[0]);
+    addon("onAnswer", p);
     save();
   }
 
@@ -506,6 +516,7 @@
     thread.innerHTML = "";
     renderChips();
     welcome();
+    addon("onStartOver");
     $("chatUndo").hidden = true;
     save();
   }
@@ -555,6 +566,10 @@
     setEmphasis("is-linked", pt ? [pt] : []);
   });
   thread.addEventListener("mouseleave", () => setEmphasis("is-linked", []));
+
+  window.chatApi = {
+    push, save, isOpen, goTab, phone: PHONE, messages: () => S.msgs, state: () => S.state, lang: () => S.lang,
+  };
 
   // ───────── restore the conversation of this tab ─────────
   load();
