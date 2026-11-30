@@ -1,0 +1,441 @@
+/* ═══════════════════════════════════════════════════════════
+   MAP THEME · survey paper, black ink, copper-roof green
+   Loaded last by both map pages (body.map-theme: ottawa_map.html and ottawa_active.html). map.css, v2.css and chat.css hold
+   the layout; this file sets the colours, type, icons, spacing and the insights figures. Rules for one page only also name
+   .sold-map or .active-map.
+   Solid grey and white surfaces, one accent (the green of Ottawa's copper roofs) for the selection, the primary action and
+   the price line. Blue means over asking and red under, as on the neighbourhood map.
+   Signature: the "ask mark", a short line with a tick at the asking price and a dot where the home sold.
+   Direction made with unslop by Damir Sokolovsky (@heydamir), CC BY 4.0.
+   ═══════════════════════════════════════════════════════════ */
+
+:root {
+  --font: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --ink: #171717;
+  --ink-2: #404040;
+  --muted: #666666;
+  --surface: #ffffff;
+  --raised: #f4f4f5;
+  --raised-2: #e9e9eb;
+  --line: rgba(23, 23, 23, 0.12);
+  --control-line: rgba(23, 23, 23, 0.18);
+
+  --accent: #0f6b5c;
+  --accent-ink: #0b5447;
+  --accent-dim: #b7d8d0;
+  --accent-wash: #e8f2ef;
+  --area-selected: #171717;   /* the outline sits on the green ramp */
+
+  --up: #1c5cab;
+  --down: #b91c1c;
+  --flat: #666666;
+
+  --glass: #ffffff;
+  --glass-solid: #ffffff;
+  --glass-line: rgba(23, 23, 23, 0.12);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.12);
+
+  --chart-text: #666666;
+  --chart-grid: #ececee;
+  --chart-flat: #a3a3a3;
+  --chart-bar: #d9d9dc;
+  --chart-bar-fill: #e4e4e7;
+  --chart-line: #0f6b5c;
+  --chart-line-fill: #0f6b5c;
+  --chart-line-dom: #0f6b5c;
+  --chart-line-dom-fill: #0f6b5c;
+  --chart-line-diff: #0f6b5c;
+  --chart-line-diff-fill: #0f6b5c;
+}
+
+/* ─── Type ─────────────────────────────────────────────────── */
+body.map-theme,
+body.map-theme :is(button, input, select, textarea),
+body.map-theme .leaflet-container { font-family: var(--font); }
+body.map-theme { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+body.map-theme :is(.card strong, legend, legend strong, th, .th-btn, .sel-badge, .m-seltext b) { text-transform: none !important; letter-spacing: 0 !important; }
+body.map-theme #controls .m-sec-label,
+body.map-theme #controls .filter-section legend { text-transform: none !important; letter-spacing: 0 !important; font-size: 14px !important; font-weight: 600 !important; color: var(--ink) !important; }
+body.map-theme :is(.filter-hint, .area-row.is-unassigned td.c-name) { font-style: normal; }
+
+body.map-theme :is(h1, h2, h3, strong, b, legend, th, .th-btn),
+body.map-theme .about-map h1,
+body.map-theme .mode-tabs a,
+body.map-theme .about-body a,
+body.map-theme .pm-name,
+body.map-theme .drawer-period,
+body.map-theme .drawer-toggle,
+body.map-theme .mobile-tab .m-lbl,
+body.map-theme .m-badge,
+body.map-theme .m-bar-title,
+body.map-theme .m-bar-sub,
+body.map-theme :is(.price-label, .count-label, .cluster-label),
+body.map-theme :is(.ask-diff, .area-title, .selection-banner, .page-btn, .page-ellipsis, .page-status, .range-labels span) { font-weight: 600 !important; }
+body.map-theme .mode-tabs a,
+body.map-theme .drawer-period,
+body.map-theme .drawer-toggle,
+body.map-theme .m-bar-sub,
+body.map-theme .mobile-tab .m-lbl,
+body.map-theme :is(.ask-diff, .page-btn, .page-ellipsis, .range-labels span) { font-weight: 500 !important; }
+
+/* ─── Icons ────────────────────────────────────────────────── */
+.ico { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vertical-align: -4px; }
+body.map-theme #controls :is(#filterToggle, #toggleListings, #toggleAreas, #toggleChat):not([hidden]) { display: inline-flex; align-items: center; gap: 8px; }
+body.map-theme .toolbar-btn { display: flex; align-items: center; justify-content: center; gap: 8px; }
+body.map-theme .about-ico { display: inline-flex; color: var(--muted); }
+body.map-theme .pm-caret { display: inline-flex; }
+body.map-theme .search-icon { display: inline-flex; color: var(--muted); }
+body.map-theme .area-clear { display: inline-flex; align-items: center; justify-content: center; }
+
+/* ─── Surfaces: solid, a hairline, no frost ────────────────── */
+body.map-theme :is(.mode-tabs, #controls, .area-legend, #listingsPanel, #areasPanel, #insights, .about-map summary, .about-body, .period-menu-pop, #filterPanel) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* ─── Controls ─────────────────────────────────────────────── */
+body.map-theme .mode-tabs { top: 16px; left: 16px; padding: 4px; border-radius: 12px; }
+body.map-theme .mode-tabs a { border-radius: 8px; padding: 8px 16px; }
+body.map-theme .mode-tabs a:hover:not(.active) { background: var(--raised); }
+body.map-theme .about-map summary { border-radius: 12px; padding: 0 16px; }
+body.map-theme .about-body { border-radius: 12px; padding: 12px 16px; }
+
+body.map-theme #controls { gap: 8px; padding: 8px; border-radius: 16px; }
+body.map-theme #controls label { color: var(--ink-2); }
+body.map-theme #controls input[type="number"] { border-radius: 8px; border: 1px solid var(--control-line); }
+body.map-theme #controls button:not(.bed-btn):not(.ptype-btn):not(.clear-filters-btn) { padding: 8px 12px; border: 1px solid var(--control-line); border-radius: 8px; font-weight: 500; }
+body.map-theme #controls button:not(.bed-btn):not(.ptype-btn):not(.clear-filters-btn):hover { background: var(--raised); }
+body.map-theme #controls #toggleAreas.is-on { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+
+body.map-theme .area-toggle { background: var(--raised); border-radius: 12px; padding: 4px; }
+body.map-theme #controls .area-toggle button.area-btn.area-btn.area-btn { border: 0; border-radius: 8px; padding: 4px 12px; min-height: 32px; }
+body.map-theme #controls .area-toggle button.area-btn.area-btn.area-btn.active { background: var(--accent); color: #ffffff; box-shadow: none; }
+body.map-theme #controls .area-toggle button.area-btn.area-btn.area-btn:hover:not(.active) { background: var(--raised-2); }
+
+body.map-theme #controls .period-menu .pm.pm-btn.pm { padding: 4px 12px; min-height: 40px; }
+body.map-theme .pm-btn[aria-expanded="true"] { border-color: var(--accent) !important; box-shadow: 0 0 0 2px var(--accent-dim) !important; }
+body.map-theme .period-menu-pop { border-radius: 12px; padding: 8px; }
+body.map-theme #controls .period-menu .period-menu-pop button.pm.pm-opt.pm { border-radius: 8px; padding: 8px 12px; }
+body.map-theme #controls .period-menu .period-menu-pop button.pm.pm-opt.pm:hover { background: var(--raised); }
+body.map-theme #controls .period-menu .period-menu-pop button.pm.pm-opt.pm.is-active { background: var(--accent-wash); font-weight: 600; }
+
+/* ─── Filters ──────────────────────────────────────────────── */
+body.map-theme #filterPanel { border-radius: 16px; }
+body.map-theme .filter-hint { color: var(--muted); }
+body.map-theme :is(.bed-btn, .ptype-btn) { border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); font-weight: 500; }
+body.map-theme :is(.bed-btn, .ptype-btn):hover { background: var(--raised); transform: none; }
+body.map-theme :is(.bed-btn, .ptype-btn).selected { background: var(--accent); background-image: none; border-color: var(--accent); color: #ffffff; box-shadow: none; transform: none; }
+body.map-theme #controls #filterPanel #clearFilters { background: var(--surface) !important; background-image: none !important; color: var(--ink) !important; border: 1px solid var(--control-line) !important; border-radius: 8px !important; box-shadow: none !important; font-weight: 500 !important; transform: none !important; }
+body.map-theme #controls #filterPanel #clearFilters:hover { background: var(--raised) !important; }
+body.map-theme :is(#filterPanel, [data-period-custom]) .noUi-connect { background: var(--accent) !important; }
+body.map-theme :is(#filterPanel, [data-period-custom]) .noUi-handle { border-color: var(--accent) !important; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2) !important; transform: none !important; }
+body.map-theme .range-labels span { background: var(--raised); border-color: transparent; color: var(--ink); border-radius: 8px; }
+body.map-theme :is(input, select):focus { border-color: var(--accent) !important; box-shadow: 0 0 0 2px var(--accent-dim) !important; outline: none; }
+
+/* ─── Listings ─────────────────────────────────────────────── */
+body.map-theme .toolbar-btn,
+body.map-theme .toolbar-btn:hover { background: var(--surface); background-image: none; color: var(--ink); font-weight: 500; }
+body.map-theme .toolbar-btn:hover { background: var(--raised); }
+body.map-theme .listing-row { border: 1px solid var(--line); border-radius: 12px; box-shadow: none; }
+body.map-theme .listing-row:hover { background: #fafafa; box-shadow: none; }
+body.map-theme .listing-row.highlight { background: var(--accent-wash); border-color: var(--accent) !important; box-shadow: none !important; }
+body.map-theme :is(.image-wrapper, .listing-row img) { border-radius: 8px; }
+body.map-theme .no-image-placeholder { background: var(--raised); }
+body.map-theme .listing-info { gap: 4px; }
+body.map-theme .listing-info strong { color: var(--ink); }
+body.map-theme .listing-info p { color: var(--muted); }
+body.map-theme .listing-info .view-btn { border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); background-image: none; color: var(--ink); font-weight: 500; padding: 8px 16px; }
+body.map-theme .listing-info .view-btn:hover { background: var(--raised); color: var(--ink); }
+
+body.map-theme .ask-diff { display: flex; align-items: center; gap: 8px; margin: 0; line-height: 16px; }
+body.map-theme .ask-diff.flat { color: var(--flat); }
+
+/* The ask mark: the line, the tick (asking price) and the dot (sold price, at --at). It takes the colour of its direction. */
+.ask-mark {
+  position: relative;
+  flex: none;
+  display: inline-block;
+  width: 48px;
+  height: 12px;
+  color: var(--flat);
+  background: linear-gradient(var(--control-line), var(--control-line)) center / 100% 1px no-repeat;
+}
+.ask-mark.up { color: var(--up); }
+.ask-mark.down { color: var(--down); }
+.ask-diff.up .ask-mark { color: var(--up); }
+.ask-diff.down .ask-mark { color: var(--down); }
+.ask-mark[hidden] { display: none; }
+.ask-mark::before { content: ""; position: absolute; z-index: 1; left: calc(50% - 1px); top: 0; width: 2px; height: 12px; background: var(--ink); }  /* above the dot: a home sold near asking still shows both */
+.ask-mark::after { content: ""; position: absolute; left: var(--at, 50%); top: 2px; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px var(--surface); }
+
+body.map-theme .selection-banner { background: var(--raised); background-image: none; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; }
+body.map-theme .selection-banner button { background: var(--surface); color: var(--ink); border: 1px solid var(--control-line); border-radius: 8px; }
+body.map-theme .selection-banner button:hover { background: var(--raised-2); }
+
+body.map-theme .pagination-controls { background: transparent; }
+body.map-theme .page-btn { border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+body.map-theme .page-btn:hover:not(:disabled) { background: var(--raised); }
+body.map-theme .page-btn.active { background: var(--accent); background-image: none; border-color: var(--accent); color: #ffffff; }
+body.map-theme .page-btn.nav-btn:disabled { color: #a3a3a3; border-color: var(--line); background: var(--surface); }
+body.map-theme :is(.pagination-info, .page-ellipsis) { color: var(--muted); }
+
+/* ─── Neighbourhoods ───────────────────────────────────────── */
+body.map-theme .areas-table thead th { background: var(--raised); }
+body.map-theme :is(.th-btn.on-map, .th-arrow) { color: var(--accent-ink); }
+body.map-theme .area-row:hover { background: #fafafa; }
+body.map-theme .area-row.is-selected { background: var(--accent-wash); box-shadow: inset 4px 0 0 var(--accent); }
+body.map-theme .area-title { margin: 0 0 8px; padding: 0 4px 0 12px; min-height: 32px; background: var(--accent-wash); border-color: var(--accent-dim); color: var(--accent-ink); border-radius: 8px; }
+body.map-theme .area-title .area-clear { color: var(--accent-ink); background: transparent; border: 0; }
+body.map-theme .area-hint { margin: 0 0 8px; }
+body.map-theme .th-label { display: inline-block; }
+body.map-theme .th-label::first-letter { text-transform: uppercase; }
+/* with the name or the hint above them, the figures tighten so all six stay in view */
+body.map-theme :is(.area-title:not([hidden]), .area-hint:not([hidden])) ~ .summary-cards .card { min-height: 28px; padding-top: 2px; padding-bottom: 2px; }
+body.map-theme :is(.area-title:not([hidden]), .area-hint:not([hidden])) ~ .summary-cards .card.card-lead { padding: 0 0 4px; }
+body.map-theme .area-legend { border-radius: 12px; }
+
+/* ─── Figures: two that lead, four quiet rows ──────────────── */
+body.map-theme .drawer-period { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+body.map-theme .summary-cards { display: grid; flex: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; gap: 0 16px; }
+body.map-theme .card {
+  display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; grid-column: 1 / -1; order: 2;
+  min-height: 32px; padding: 4px 0; text-align: left; background: transparent; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; transform: none;
+}
+body.map-theme .card:hover { transform: none; box-shadow: none; }
+body.map-theme .card strong { margin: 0; font-size: 13px; line-height: 20px; font-weight: 400 !important; color: var(--ink-2); }
+body.map-theme .card span { margin: 0; font-size: 15px; line-height: 20px; font-weight: 500; color: var(--ink); white-space: nowrap; }
+body.map-theme .card.card-lead { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; grid-column: auto; order: 1; padding: 0 0 12px; border-top: 0; }
+body.map-theme .card.card-lead span { font-size: 28px; line-height: 32px; letter-spacing: 0; }
+
+body.map-theme .chart-title { font-size: 15px; font-weight: 600; color: var(--ink); }
+body.map-theme :is(.btn-group, .insight-tabs) { background: var(--raised); border-radius: 12px; padding: 4px; }
+body.map-theme .chart-btn { border-radius: 8px; color: var(--ink-2); font-weight: 500; }
+body.map-theme .chart-btn.active { background: var(--surface); color: var(--accent-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+
+/* ─── Map markers ──────────────────────────────────────────── */
+body.map-theme .price-marker .price-label { padding: 4px 8px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); color: var(--ink); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24); }
+body.map-theme :is(.count-marker .count-label, .cluster-marker .cluster-label) { display: inline-block; min-width: 32px; padding: 4px 8px; text-align: center; border: 2px solid #ffffff; border-radius: 999px; background: var(--ink); color: #ffffff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.32); }
+body.map-theme .price-marker:hover .price-label,
+body.map-theme .count-marker:hover .count-label,
+body.map-theme .cluster-marker:hover .cluster-label { background: var(--accent); border-color: #ffffff; color: #ffffff; transform: none; }
+body.map-theme .marker-selected .count-label { background: var(--accent) !important; border-color: #ffffff !important; box-shadow: 0 0 0 3px var(--accent-dim) !important; transform: none; }
+body.map-theme .drag-handle { background: var(--accent); border: 3px solid #ffffff; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4); animation: none; }
+body.map-theme .leaflet-control-zoom { border-radius: 12px !important; }
+
+/* ─── Motion and focus ─────────────────────────────────────── */
+body.map-theme :is(button, a, input, select, .listing-row, .card) { transition: color 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease), opacity 150ms var(--ease) !important; }
+body.map-theme button:active:not(:disabled):not(.drawer-toggle):not(.pm) { opacity: 0.85; }
+body.map-theme :is(button, a, summary, input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ─── Desktop: 16px from the edges, a shorter drawer ───────── */
+@media (min-width: 901px) and (min-height: 501px) {
+  body.map-theme { background: var(--raised-2); }
+  body.map-theme .about-map { top: 16px; right: 16px; }
+  body.map-theme #controls { top: 16px; }
+  body.map-theme #map .leaflet-bottom.leaflet-left { top: 80px; right: 8px; }
+  body.map-theme :is(#listingsPanel, #areasPanel) { left: 16px; top: 80px; bottom: 32px; width: 392px; border-radius: 16px; }
+  body.map-theme #insights,
+  body.map-theme #insights.insights-charts { left: 16px; right: 72px; bottom: 32px; gap: 24px; height: min(296px, 40vh); min-height: 256px; padding: 16px; border-radius: 16px; }
+  body.map-theme.side-open #insights,
+  body.map-theme.side-open #insights.insights-charts { left: 424px; }
+  body.map-theme .insights-left { flex: 0 0 360px; min-height: 0; overflow-y: auto; }
+  body.map-theme .drawer-toggle { top: -16px; padding: 4px 12px 4px 16px; border: 1px solid var(--line); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16); }
+  body.map-theme .drawer-toggle:hover { color: var(--accent-ink); }
+  body.map-theme .dt-caret { display: inline-flex; transition: transform 200ms var(--ease); }
+
+  /* folded: one row of numbers */
+  body.map-theme.drawer-collapsed #insights,
+  body.map-theme.drawer-collapsed #insights.insights-charts { height: auto; min-height: 0; padding: 12px 16px; }
+  body.map-theme.drawer-collapsed .insights-left { flex: 1 1 auto; }
+  body.map-theme.drawer-collapsed .summary-cards { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 8px 16px; }
+  body.map-theme.drawer-collapsed .card { flex-direction: column; align-items: flex-start; gap: 0; grid-column: auto; order: 2; padding: 0; border: 0; }
+  body.map-theme.drawer-collapsed .card.card-lead { order: 1; }
+  body.map-theme.drawer-collapsed .card span { font-size: 18px; line-height: 24px; }
+  body.map-theme.drawer-collapsed .ask-mark { display: none; }
+
+  @media (max-width: 1180px) { body.map-theme .insights-left { flex-basis: 304px; } body.map-theme .card.card-lead span { font-size: 24px; } }
+}
+
+/* ─── Phones and tablets ───────────────────────────────────── */
+@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
+  :root { --m-bg: #f4f4f5; }
+  body.map-theme .mode-tabs { background: var(--raised) !important; }
+  body.map-theme[data-mtab="map"] .mode-tabs { background: var(--surface) !important; }
+  body.map-theme .mode-tabs a { border-radius: 8px !important; }
+  body.map-theme .mode-tabs a.active { background: var(--ink); color: #ffffff; }
+
+  body.map-theme .m-bar-title { font-size: 18px; line-height: 24px; }
+  body.map-theme .m-bar-sub { white-space: normal; line-height: 14px; }
+
+  body.map-theme .mobile-tab .m-ico { display: inline-flex; filter: none; opacity: 1; }
+  body.map-theme .mobile-tab .ico { width: 22px; height: 22px; }
+  body.map-theme .mobile-tab.active { color: var(--accent-ink) !important; }
+  body.map-theme .m-badge { box-shadow: 0 0 0 2px var(--surface); }
+
+  body.map-theme #insights .card strong { font-size: 14px; }
+  body.map-theme #insights .card:not(.card-lead) { min-height: 40px; }
+
+  /* sliders: a large touch target with nothing drawn on it, the knob is its ::after */
+  body.map-theme :is(#filterPanel, [data-period-custom]) .noUi-handle { box-shadow: none !important; }
+  body.map-theme :is(#filterPanel, [data-period-custom]) .noUi-handle::after { border-color: var(--accent) !important; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2) !important; }
+
+  body.map-theme #mobileListingsPanel .listing-row { background: var(--surface); }
+  body.map-theme #mobileListingsPanel .listing-row.highlight:not(.is-selected) { background: var(--accent-wash); border: 2px solid var(--accent) !important; box-shadow: none !important; }
+  body.map-theme[data-mtab="filters"] #controls .period-menu .period-menu-pop button.pm.pm-opt.pm { border: 1px solid var(--control-line); }
+  body.map-theme[data-mtab="filters"] #controls .period-menu .period-menu-pop button.pm.pm-opt.pm.is-active { border-color: var(--accent); }
+  body.map-theme[data-mtab="filters"] #controls .m-filter-foot .m-apply { border-radius: 12px; font-weight: 600; box-shadow: none; color: #ffffff; background: var(--accent); border: 0; }
+  body.map-theme[data-mtab="filters"] #controls .area-toggle button.area-btn.area-btn.area-btn { min-height: var(--tap); }
+}
+
+/* ═══════════════════════════════════════════════════════════
+   ACTIVE MAP: price changes, the insight charts, the chat panel and the phone selection bar
+   ═══════════════════════════════════════════════════════════ */
+
+/* "1 year" and "All time" are the same window here (any time on market): only one is offered */
+body.active-map .pm-opt[data-period="1y"] { display: none !important; }
+body.active-map.map-theme .card.card-first { order: 0; }   /* median asking leads, then the cuts */
+
+/* ─── Price changes: the ask mark, then the amount ─────────── */
+body.map-theme .chg { display: inline-flex; align-items: center; gap: 8px; line-height: 16px; font-weight: 500 !important; }
+body.map-theme .chg.flat { color: var(--muted); font-weight: 400 !important; }
+body.map-theme .price-marker .price-label .arrow { font-size: 10px; }
+body.map-theme .price-marker .price-label .arrow.down { color: var(--down); }
+body.map-theme .price-marker .price-label .arrow.up { color: var(--up); }
+body.map-theme .price-marker:hover .price-label .arrow,
+body.map-theme .price-marker.is-linked .price-label .arrow { color: #ffffff; }
+body.map-theme .listing-info .sell-note { margin: 4px 0; padding: 4px 8px; background: var(--raised); border-left: 2px solid var(--ink); border-radius: 4px; color: var(--ink-2); }
+
+/* markers the charts point at: a steady ring (a dot hovered), a slow ring (a bar hovered) */
+body.map-theme .price-marker.is-linked .price-label { background: var(--accent); border-color: #ffffff; color: #ffffff; box-shadow: 0 0 0 3px var(--accent-dim); transform: none; }
+body.map-theme :is(.count-marker.is-linked .count-label, .cluster-marker.is-linked .cluster-label) { background: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); transform: none; }
+@keyframes theme-ring { 0%, 100% { box-shadow: 0 0 0 0 rgba(15, 107, 92, 0.6); } 50% { box-shadow: 0 0 0 6px rgba(15, 107, 92, 0); } }
+body.map-theme :is(.is-pulsing .price-label, .is-pulsing .count-label, .is-pulsing .cluster-label) { animation: theme-ring 1.2s var(--ease) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  body.map-theme :is(.is-pulsing .price-label, .is-pulsing .count-label, .is-pulsing .cluster-label) { animation: none; box-shadow: 0 0 0 3px var(--accent); }
+}
+
+/* ─── Notes: limits and empty results are quiet, errors stay red ── */
+body.map-theme :is(.data-status.is-empty, .data-status.is-limit, .m-sum-status) { background: var(--raised); border: 1px solid var(--line); color: var(--ink-2); border-radius: 8px; }
+body.map-theme :is(.data-status.is-error, .m-sum-status.is-error) { background: #fdf2f2; border: 1px solid #f1c5c5; color: #7f1d1d; }
+body.map-theme :is(.data-status-btn, .m-sum-status button) { border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); color: var(--ink); font-weight: 500 !important; }
+body.map-theme .empty-note { color: var(--muted); }
+
+/* ─── Insight charts ───────────────────────────────────────── */
+body.map-theme .insight-tabs { gap: 4px; }
+body.map-theme .insight-tab { border: 0; border-radius: 8px; padding: 4px 12px; min-height: 32px; color: var(--ink-2); font-weight: 500 !important; }
+body.map-theme .insight-tab:hover { background: var(--raised-2); }
+body.map-theme .insight-tab.active { background: var(--surface); color: var(--accent-ink); border: 0; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+body.map-theme :is(.as-of, .pane-hint, .curve-foot, .recent-date) { color: var(--muted); }
+body.map-theme .curve-note { color: var(--ink); font-weight: 500 !important; }
+body.map-theme .chart-fig figcaption { color: var(--ink-2); font-weight: 500 !important; }
+body.map-theme .legend-key.down { background: var(--down); }
+body.map-theme .legend-key.up { background: var(--up); }
+body.map-theme .legend-key.none { background: var(--chart-flat); }
+body.map-theme .chip-btn { border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); color: var(--ink); font-weight: 500 !important; }
+body.map-theme .chip-btn:hover { background: var(--raised); }
+body.map-theme .brush-toggle.on { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+body.map-theme .selection-bar { background: var(--accent-wash); border: 1px solid var(--accent-dim); border-radius: 8px; color: var(--accent-ink); }
+body.map-theme .selection-summary { font-weight: 600 !important; }
+body.map-theme .recent-row { grid-template-columns: 208px 1fr auto; border-radius: 8px; }
+body.map-theme .recent-row:hover { background: #fafafa; }
+body.map-theme .recent-addr { color: var(--ink); }
+
+/* ─── Chat panel ───────────────────────────────────────────── */
+body.map-theme .wip-tag { margin-left: 4px; padding: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 400 !important; letter-spacing: 0; text-transform: none; vertical-align: 0; }
+body.map-theme .chat-panel { font-size: 14px; color: var(--ink); }
+body.map-theme .chat-login { padding: 16px; gap: 12px; }
+body.map-theme .chat-wip { padding: 12px; border-radius: 8px; background: var(--raised); border: 1px solid var(--line); color: var(--ink-2); line-height: 20px; }
+body.map-theme .chat-login-form { gap: 8px; }
+body.map-theme .chat-login-form label { font-size: 14px; font-weight: 600 !important; text-transform: none; letter-spacing: 0; color: var(--ink); }
+body.map-theme .chat-login-form input { border: 1px solid var(--control-line); border-radius: 8px; }
+body.map-theme :is(.chat-login-form button, .chat-input button, .c-btn) { border-radius: 8px; background: var(--accent); color: #ffffff; font-weight: 500 !important; }
+body.map-theme .chat-head { gap: 8px; padding: 8px 12px; border-bottom-color: var(--line); }
+body.map-theme .chat-head-title { font-weight: 600 !important; }
+body.map-theme .chat-head button { border: 1px solid var(--control-line); border-radius: 8px; padding: 4px 8px; color: var(--ink); font-weight: 500 !important; }
+body.map-theme .chat-head button:hover { background: var(--raised); }
+body.map-theme .chat-ctx { gap: 4px; padding: 8px 12px; background: var(--raised); border-bottom-color: var(--line); }
+body.map-theme .chat-ctx .lab { font-size: 12px; font-weight: 500 !important; letter-spacing: 0; text-transform: none; color: var(--muted); margin-right: 4px; }
+body.map-theme .chat-chips .chip { border: 1px solid var(--accent-dim); background: var(--surface); color: var(--accent-ink); border-radius: 8px; padding: 2px 8px; font-weight: 500 !important; }
+body.map-theme .chat-thread { gap: 8px; padding: 12px; }
+body.map-theme .chat-thread .me { background: var(--ink); color: #ffffff; border-radius: 12px 12px 4px 12px; padding: 8px 12px; }
+body.map-theme .chat-thread .bot { border: 1px solid var(--line); border-radius: 12px 12px 12px 4px; padding: 8px 12px; gap: 8px; }
+body.map-theme .chat-thread .bot .ans { font-weight: 500 !important; }
+body.map-theme .chat-thread .sys { color: var(--muted); }
+body.map-theme .chat-thread .chg { color: var(--accent-ink); }
+body.map-theme .c-card { gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 4px; }
+body.map-theme :is(.c-card:hover, .c-card:focus-visible) { border-color: var(--accent); background: var(--accent-wash); }
+body.map-theme .c-card .ph { border-radius: 4px; background: var(--raised); }
+body.map-theme .c-card.big { padding: 0; }
+body.map-theme .c-card.big .ph { border-radius: 0; }
+body.map-theme .c-card .ci strong { font-weight: 600 !important; }
+body.map-theme .c-card :is(.ad, .mt) { color: var(--ink-2); }
+body.map-theme .c-card :is(.cut, .upc) { font-weight: 500 !important; }
+body.map-theme .c-card .upc { color: var(--up); }
+body.map-theme .facts dt { font-size: 12px; font-weight: 400 !important; text-transform: none; letter-spacing: 0; color: var(--muted); }
+body.map-theme .facts dd { font-weight: 500 !important; }
+body.map-theme .row-btns { gap: 8px; }
+body.map-theme .c-btn.alt { background: var(--surface); color: var(--ink); border: 1px solid var(--control-line); }
+body.map-theme .c-link { color: var(--accent-ink); font-weight: 500 !important; }
+body.map-theme .chat-selected { margin: 0 12px 8px; padding: 4px 8px; border-radius: 8px; background: var(--accent-wash); color: var(--accent-ink); }
+body.map-theme .chat-selected button { font-weight: 600 !important; }
+body.map-theme .chat-sug { gap: 4px; padding: 0 12px 8px; }
+body.map-theme .chat-sug button { border: 1px solid var(--control-line); border-radius: 8px; padding: 4px 8px; color: var(--ink-2); font-weight: 400 !important; }
+body.map-theme .chat-sug button:hover { border-color: var(--accent); color: var(--accent-ink); }
+body.map-theme .chat-input { margin: 0 12px 12px; gap: 8px; border: 1px solid var(--control-line); border-radius: 12px; padding: 4px 4px 4px 12px; }
+body.map-theme .chat-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-dim); }
+body.map-theme .chat-input textarea:focus { box-shadow: none !important; }
+body.map-theme .chat-input button { padding: 8px 12px; }
+body.map-theme .chat-map-banner { gap: 8px; padding: 4px 4px 4px 12px; border-radius: 12px; background: var(--ink); font-weight: 500 !important; }
+body.map-theme .chat-map-banner button { border-radius: 8px; padding: 4px 12px; font-weight: 500 !important; }
+body.map-theme .chat-back-pill { border-radius: 12px !important; font-weight: 500 !important; }
+body.map-theme .map-card-popup .leaflet-popup-content { color: var(--ink); }
+body.map-theme .map-card img { background: var(--raised); }
+body.map-theme .map-card .mc-info { padding: 8px 12px 12px; gap: 4px; }
+body.map-theme .map-card .mc-info strong { font-weight: 600 !important; }
+body.map-theme .map-card .view-btn { margin-top: 4px; padding: 4px 12px; border-radius: 8px; background: var(--accent); font-weight: 500 !important; }
+
+/* ─── Phone selection bar and the picked listing ───────────── */
+@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
+  body.map-theme .m-selbar:not([hidden]) { background: var(--accent-wash); border-bottom: 1px solid var(--accent); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); }
+  body.map-theme[data-mtab="map"] .m-selbar:not([hidden]) { border: 1px solid var(--accent); border-radius: 12px; }
+  body.map-theme .m-selrow + .m-selrow { border-top-color: var(--accent-dim); }
+  body.map-theme .m-seltext b { font-size: 12px; font-weight: 500 !important; color: var(--accent-ink); }
+  body.map-theme .m-seltext span { font-weight: 600 !important; }
+  body.map-theme .m-selclear { border: 1px solid var(--accent); border-radius: 8px; background: var(--surface); color: var(--accent-ink); font-weight: 500 !important; }
+  body.map-theme #mobileListingsPanel .listing-row.is-selected { background: var(--accent-wash); border: 2px solid var(--accent) !important; box-shadow: none !important; }
+  body.map-theme .sel-head { border-bottom-color: var(--accent-dim); }
+  body.map-theme .sel-badge { border-radius: 8px; background: var(--accent); font-weight: 500 !important; }
+  body.map-theme .price-marker.is-linked .price-label,
+  body.map-theme .count-marker.is-linked .count-label { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  body.map-theme .chat-panel { font-size: 15px; }
+  body.map-theme.area-mode-nb .homes-areas { gap: 4px; padding: 4px; background: var(--raised); }
+  body.map-theme .homes-areas button { border-radius: 8px; color: var(--ink-2); font-weight: 500 !important; }
+  body.map-theme .homes-areas button.on { background: var(--surface); color: var(--accent-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+}
+
+/* ─── Desktop: the chat sits like the other side panels; the figures take two columns ── */
+@media (min-width: 901px) and (min-height: 501px) {
+  body.map-theme .chat-panel { left: 16px; top: 80px; bottom: 32px; width: 392px; border-radius: 16px; backdrop-filter: none; -webkit-backdrop-filter: none; transition: transform 300ms var(--ease); }
+  body.map-theme .side-tabs { gap: 4px; padding: 8px; border-bottom-color: var(--line); }
+  body.map-theme .side-tabs button { border-radius: 8px; padding: 4px 12px; min-height: 32px; color: var(--ink-2); font-weight: 500 !important; }
+  body.map-theme .side-tabs button:hover { background: var(--raised); }
+  body.map-theme .side-tabs button.on { background: var(--accent-wash); color: var(--accent-ink); }
+  body.map-theme.chat-open .chat-toggle { background: var(--accent-wash) !important; color: var(--accent-ink) !important; border-color: var(--accent-dim) !important; }
+
+  body.active-map.map-theme #insights.insights-charts { height: min(332px, 42vh); }
+  body.active-map.map-theme #insights .insights-left { flex: 0 0 400px; }
+  body.active-map.map-theme .card:not(.card-lead) { grid-column: auto; }
+  /* laptops: the control bar keeps one row (the button icons and the "beta" note go first) */
+  @media (max-width: 1366px) {
+    body.active-map.map-theme #controls :is(#filterToggle, #toggleListings, #toggleChat, #toggleAreas) .ico,
+    body.active-map.map-theme #toggleChat .wip-tag { display: none; }
+  }
+  @media (max-width: 1180px) {
+    body.active-map.map-theme #insights .insights-left { flex-basis: 304px; }
+    body.active-map.map-theme .card:not(.card-lead) { grid-column: 1 / -1; }
+  }
+}

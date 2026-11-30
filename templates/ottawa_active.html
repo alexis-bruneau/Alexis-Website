@@ -34,9 +34,26 @@
   <link rel="stylesheet" href="/static/css/period.css" />
   <link rel="stylesheet" href="/static/css/v2.css" />
   <link rel="stylesheet" href="/static/css/chat.css" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="/static/css/theme.css" />
 </head>
 
-<body class="active-map is-loading">
+<body class="active-map map-theme is-loading">
+  <!-- ─── Icons: Lucide (ISC licence), one stroke and size, coloured by their text ── -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+    <symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .7-1.5l7-6a2 2 0 0 1 2.6 0l7 6a2 2 0 0 1 .7 1.5v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 3 3 6v15l6-3 6 3 6-3V3l-6 3z"/><path d="M9 3v15M15 6v15"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+  </svg>
+
   <!-- ─── Sold | Active ──────────────────────────────────── -->
   <nav class="mode-tabs" aria-label="Listing type">
     <a href="/ottawa_map">Sold</a>
@@ -45,7 +62,7 @@
 
   <!-- ─── The page's heading; a short introduction opens under it ── -->
   <details id="aboutMap" class="about-map">
-    <summary><h1>Ottawa homes for sale</h1><span class="about-ico" aria-hidden="true">ⓘ</span></summary>
+    <summary><h1>Ottawa homes for sale</h1><span class="about-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg></span></summary>
     <div class="about-body">
       <p>QuartierInsights maps homes for sale in Ottawa. Compare asking prices, days on market and price changes, and see how long similar homes took to sell.</p>
       <p>Search within a radius or by neighbourhood, and filter by asking price, days on market, bedrooms, property type and price changes.</p>
@@ -72,8 +89,8 @@
     </div>
 
     <span id="radiusGroup" class="radius-group">
-      <label for="radiusInput">Radius&nbsp;(km):&nbsp;</label>
-      <input type="number" id="radiusInput" min="0" max="60" step="0.1" value="15" />
+      <label for="radiusInput">Radius (km)</label>
+      <input type="number" id="radiusInput" min="0" max="60" step="0.1" value="3" />
     </span>
 
     <p class="m-sec-label m-only" data-sec="period">Period</p>
@@ -81,34 +98,34 @@
       <button type="button" id="periodMenuBtn" class="pm pm-btn" aria-haspopup="true" aria-expanded="false" aria-controls="periodMenu" title="Time period">
         <svg class="pm-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 5.5V10l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         <span class="pm-text"><span class="pm-name" data-period-name>All time</span><span class="pm-range" data-period-range></span></span>
-        <span class="pm-caret" aria-hidden="true">▾</span>
+        <span class="pm-caret" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></span>
       </button>
       <div id="periodMenu" class="period-menu-pop" role="menu" aria-label="Time period" hidden>
-          <button type="button" class="pm pm-opt" role="menuitemradio" data-period="1w" aria-pressed="false">Listed within 1 week</button>
-          <button type="button" class="pm pm-opt" role="menuitemradio" data-period="1m" aria-pressed="false">Listed within 1 month</button>
+          <button type="button" class="pm pm-opt" role="menuitemradio" data-period="1w" aria-pressed="false">Listed within a week</button>
+          <button type="button" class="pm pm-opt" role="menuitemradio" data-period="1m" aria-pressed="false">Listed within a month</button>
           <button type="button" class="pm pm-opt" role="menuitemradio" data-period="3m" aria-pressed="false">Listed within 3 months</button>
           <button type="button" class="pm pm-opt" role="menuitemradio" data-period="6m" aria-pressed="false">Listed within 6 months</button>
           <button type="button" class="pm pm-opt" role="menuitemradio" data-period="1y" aria-pressed="false">Any time on market</button>
           <button type="button" class="pm pm-opt" role="menuitemradio" data-period="all" aria-pressed="false">Any time on market</button>
-          <button type="button" class="pm pm-opt" role="menuitemradio" data-period="custom" aria-pressed="false">Listed within Custom range</button>
+          <button type="button" class="pm pm-opt" role="menuitemradio" data-period="custom" aria-pressed="false">Custom time on market</button>
         <div class="period-dock" data-period-custom hidden></div>
       </div>
     </div>
 
-    <button id="filterToggle">Filters ⚙️</button>
-    <button id="toggleListings" class="map-floating-btn">🏠 Listings</button>
-    <button id="toggleChat" type="button" class="map-floating-btn chat-toggle">💬 Chat <span class="wip-tag">beta</span></button>
-    <button id="toggleAreas" type="button" hidden>📋 Neighbourhoods</button>
+    <button id="filterToggle"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>Filters</button>
+    <button id="toggleListings" class="map-floating-btn"><svg class="ico" aria-hidden="true"><use href="#i-house"/></svg>Listings</button>
+    <button id="toggleChat" type="button" class="map-floating-btn chat-toggle"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>Chat <span class="wip-tag">beta</span></button>
+    <button id="toggleAreas" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-pin"/></svg>Neighbourhoods</button>
 
     <div id="filterPanel">
       <div class="filter-header">
-        <h3>Filter Options</h3>
-        <button id="clearFilters" class="clear-filters-btn">🗑️ Clear All</button>
+        <h3>Filters</h3>
+        <button id="clearFilters" class="clear-filters-btn">Clear all</button>
       </div>
 
       <!-- Asking price filter -->
       <fieldset class="filter-section">
-        <legend><strong>Asking Price</strong></legend>
+        <legend><strong>Asking price</strong></legend>
         <div id="priceRangeSlider"></div>
         <div class="range-labels">
           <span id="labelPriceMin">$0</span>
@@ -118,7 +135,7 @@
 
       <!-- Days-on-market filter -->
       <fieldset class="filter-section">
-        <legend><strong>Days on Market</strong></legend>
+        <legend><strong>Days on market</strong></legend>
         <div id="domRangeSlider"></div>
         <div class="range-labels">
           <span id="labelDomMin">0 days</span>
@@ -136,12 +153,12 @@
           <button class="bed-btn" data-bed="4">4</button>
           <button class="bed-btn" data-bed="5">5+</button>
         </div>
-        <p class="filter-hint">💡 Click once for "X or more", twice for "exactly X"</p>
+        <p class="filter-hint">Choose once for “or more”, twice for “exactly”</p>
       </fieldset>
 
       <!-- Property Type filter -->
       <fieldset class="filter-section">
-        <legend><strong>Property Type</strong></legend>
+        <legend><strong>Property type</strong></legend>
         <div id="ptypeFilter">
           <button class="ptype-btn" data-ptype="Condo">Condo</button>
           <button class="ptype-btn" data-ptype="Townhome">Townhome</button>
@@ -152,10 +169,10 @@
 
       <!-- Price-change filter -->
       <fieldset class="filter-section">
-        <legend><strong>Price Changes</strong></legend>
+        <legend><strong>Price changes</strong></legend>
         <div id="changeFilter">
-          <button class="ptype-btn" data-change="down">▼ Price cut</button>
-          <button class="ptype-btn" data-change="up">▲ Increased</button>
+          <button class="ptype-btn" data-change="down">Price cut</button>
+          <button class="ptype-btn" data-change="up">Price increase</button>
         </div>
       </fieldset>
     </div>
@@ -165,22 +182,22 @@
   <!-- ─── Main flex layout ───────────────────────────────── -->
   <div id="appContainer">
     <div id="listingsPanel" class="hidden">
-      <button class="toolbar-btn" id="viewInsightsBtn">📊 View Insights</button>
+      <button class="toolbar-btn" id="viewInsightsBtn"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg>View insights</button>
 
       <div class="search-container">
-        <span class="search-icon">🔍</span>
-        <input type="text" id="listingSearch" placeholder="Search by address, price…" autocomplete="off" />
+        <span class="search-icon"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>
+        <input type="text" id="listingSearch" placeholder="Address or price" aria-label="Search by address or price" autocomplete="off" />
       </div>
 
       <div class="sort-container">
-        <label for="sortSelect">Sort By:</label>
+        <label for="sortSelect">Sort by</label>
         <select id="sortSelect">
-          <option value="newest">Newest on Market</option>
-          <option value="oldest">Longest on Market</option>
-          <option value="recent-change">Latest Price Change</option>
-          <option value="biggest-drop">Biggest Price Drop</option>
-          <option value="desc-price">Highest Price</option>
-          <option value="asc-price">Lowest Price</option>
+          <option value="newest">Newest on market</option>
+          <option value="oldest">Longest on market</option>
+          <option value="recent-change">Latest price change</option>
+          <option value="biggest-drop">Biggest price drop</option>
+          <option value="desc-price">Highest price</option>
+          <option value="asc-price">Lowest price</option>
         </select>
       </div>
 
@@ -191,7 +208,7 @@
     <!-- ═══ LISTING CHAT (work in progress, private: app/chat.py, static/js/chat.js). Nothing loads until the password is accepted ═══ -->
     <div id="chatPanel" class="chat-panel hidden" aria-label="Listing chat">
       <div id="chatLogin" class="chat-login">
-        <p class="chat-wip"><strong>Work in progress:</strong> this chat is being tested and is private for now.</p>
+        <p class="chat-wip">Work in progress: this chat is being tested and is private for now.</p>
         <form id="chatLoginForm" class="chat-login-form" autocomplete="off">
           <label for="chatPassword">Password</label>
           <input id="chatPassword" type="password" autocomplete="current-password" required />
@@ -212,7 +229,7 @@
         <div id="chatSug" class="chat-sug"></div>
         <form id="chatForm" class="chat-input">
           <label for="chatBox" class="sr-only">Ask about homes</label>
-          <textarea id="chatBox" rows="1" maxlength="500" placeholder="Ask about homes for sale in Ottawa…"></textarea>
+          <textarea id="chatBox" rows="1" maxlength="500" placeholder="Ask about homes for sale in Ottawa"></textarea>
           <button type="submit" id="chatSend">Send</button>
         </form>
       </div>
@@ -220,39 +237,39 @@
 
     <!-- Neighbourhood summary table (desktop; phones use the Areas tab below the map) -->
     <div id="areasPanel" class="hidden" aria-label="All neighbourhoods">
-      <button class="toolbar-btn" type="button" onclick="setView('insights')">📊 View Insights</button>
+      <button class="toolbar-btn" type="button" onclick="setView('insights')"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg>View insights</button>
       <div class="areas-body" id="areasBodyDesktop"></div>
     </div>
 
     <div id="mainPanel">
       <div id="map"></div>
-      <div id="chatMapBanner" class="chat-map-banner" hidden>💬 Showing the chat's results <button type="button" id="chatMapExit">✕ Back to my area</button></div>
+      <div id="chatMapBanner" class="chat-map-banner" hidden>Showing the chat's results <button type="button" id="chatMapExit">Back to my area</button></div>
       <button type="button" id="chatBackPill" class="chat-back-pill">← Back to chat</button>
 
       <!-- ═══ PHONE: tab bar and panels under the map (hidden on larger screens) ═══ -->
       <nav class="mobile-tab-bar" id="mobileTabBar" style="display:none;" aria-label="Views">
-        <button type="button" class="mobile-tab" data-tab="ask"><span class="m-ico" aria-hidden="true">💬</span><span class="m-lbl">Ask</span></button>
-        <button type="button" class="mobile-tab" data-tab="map"><span class="m-ico" aria-hidden="true">🗺️</span><span class="m-lbl">Map</span></button>
-        <button type="button" class="mobile-tab" data-tab="areas" id="mobileAreasTab" hidden><span class="m-ico" aria-hidden="true">📍</span><span class="m-lbl">Areas</span></button>
-        <button type="button" class="mobile-tab" data-tab="listings"><span class="m-ico" aria-hidden="true">🏠</span><span class="m-lbl">Listings</span><span class="m-badge" id="mListBadge" hidden></span></button>
-        <button type="button" class="mobile-tab" data-tab="insights"><span class="m-ico" aria-hidden="true">📊</span><span class="m-lbl">Insights</span></button>
-        <button type="button" class="mobile-tab" data-tab="filters"><span class="m-ico" aria-hidden="true">⚙️</span><span class="m-lbl">Filters</span><span class="m-badge" id="mFiltersBadge" hidden></span></button>
+        <button type="button" class="mobile-tab" data-tab="ask"><span class="m-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg></span><span class="m-lbl">Ask</span></button>
+        <button type="button" class="mobile-tab" data-tab="map"><span class="m-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg></span><span class="m-lbl">Map</span></button>
+        <button type="button" class="mobile-tab" data-tab="areas" id="mobileAreasTab" hidden><span class="m-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-pin"/></svg></span><span class="m-lbl">Areas</span></button>
+        <button type="button" class="mobile-tab" data-tab="listings"><span class="m-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-house"/></svg></span><span class="m-lbl">Listings</span><span class="m-badge" id="mListBadge" hidden></span></button>
+        <button type="button" class="mobile-tab" data-tab="insights"><span class="m-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-chart"/></svg></span><span class="m-lbl">Insights</span></button>
+        <button type="button" class="mobile-tab" data-tab="filters"><span class="m-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg></span><span class="m-lbl">Filters</span><span class="m-badge" id="mFiltersBadge" hidden></span></button>
       </nav>
 
       <div id="mobileListingsPanel" class="mobile-listings-panel" style="display:none;">
         <div class="search-container">
-          <span class="search-icon">🔍</span>
-          <input type="text" id="mobileListingSearch" placeholder="Search by address, price…" autocomplete="off" />
+          <span class="search-icon"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>
+          <input type="text" id="mobileListingSearch" placeholder="Address or price" aria-label="Search by address or price" autocomplete="off" />
         </div>
         <div class="sort-container">
-          <label for="mobileSortSelect">Sort By:</label>
+          <label for="mobileSortSelect">Sort by</label>
           <select id="mobileSortSelect">
-            <option value="newest">Newest on Market</option>
-            <option value="oldest">Longest on Market</option>
-            <option value="recent-change">Latest Price Change</option>
-            <option value="biggest-drop">Biggest Price Drop</option>
-            <option value="desc-price">Highest Price</option>
-            <option value="asc-price">Lowest Price</option>
+            <option value="newest">Newest on market</option>
+            <option value="oldest">Longest on market</option>
+            <option value="recent-change">Latest price change</option>
+            <option value="biggest-drop">Biggest price drop</option>
+            <option value="desc-price">Highest price</option>
+            <option value="asc-price">Lowest price</option>
           </select>
         </div>
         <div id="mobileListingRows" class="listing-rows"></div>
@@ -265,25 +282,25 @@
 
       <!-- ═══ INSIGHTS FOOTER ═══ -->
       <div id="insights" class="insights-charts">
-        <button type="button" id="drawerToggle" class="drawer-toggle" aria-expanded="true" aria-controls="insights"><span class="dt-label">Hide insights</span><span class="dt-caret" aria-hidden="true">⌄</span></button>
+        <button type="button" id="drawerToggle" class="drawer-toggle" aria-expanded="true" aria-controls="insights"><span class="dt-label">Hide insights</span><span class="dt-caret" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></span></button>
         <div class="insights-left">
           <p class="drawer-period" data-period-label></p>
           <div id="dataStatus" class="data-status" hidden></div>
           <!-- Neighbourhood mode only: which area the cards and the charts describe -->
           <div class="area-title" id="areaTitle" hidden>
             <span class="area-title-name" id="areaTitleName"></span>
-            <button type="button" id="areaClear" class="area-clear" title="Clear the selected neighbourhood" aria-label="Clear the selected neighbourhood">✕</button>
+            <button type="button" id="areaClear" class="area-clear" title="Clear the selected neighbourhood" aria-label="Clear the selected neighbourhood"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
           </div>
           <p class="area-hint" id="areaHint" hidden>Click a neighbourhood on the map, or a row in the table.</p>
           <div class="summary-cards">
-            <div class="card"><strong>Active Listings</strong><span id="stat-count">–</span></div>
-            <div class="card"><strong>With a Price Cut</strong><span id="stat-cuts">–</span></div>
-            <div class="card"><strong>Average Asking</strong><span id="stat-avg">–</span></div>
-            <div class="card"><strong>Median Asking</strong><span id="stat-median">–</span></div>
-            <div class="card"><strong>Avg Days on Market</strong><span id="stat-dom">–</span></div>
-            <div class="card"><strong>Median Days on Market</strong><span id="stat-dom-median">–</span></div>
-            <div class="card"><strong>Lowest Ask</strong><span id="stat-min">–</span></div>
-            <div class="card"><strong>Highest Ask</strong><span id="stat-max">–</span></div>
+            <div class="card"><strong>Active listings</strong><span id="stat-count">–</span></div>
+            <div class="card card-lead"><strong>With a price cut</strong><span id="stat-cuts">–</span></div>
+            <div class="card"><strong>Average asking</strong><span id="stat-avg">–</span></div>
+            <div class="card card-lead card-first"><strong>Median asking</strong><span id="stat-median">–</span></div>
+            <div class="card"><strong>Average days on market</strong><span id="stat-dom">–</span></div>
+            <div class="card"><strong>Median days on market</strong><span id="stat-dom-median">–</span></div>
+            <div class="card"><strong>Lowest ask</strong><span id="stat-min">–</span></div>
+            <div class="card"><strong>Highest ask</strong><span id="stat-max">–</span></div>
           </div>
         </div>
 

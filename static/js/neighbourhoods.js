@@ -21,12 +21,13 @@ const NB_ATTRIBUTION =
   'target="_blank" rel="noopener">OGL – City of Ottawa</a>';
 
 // Colours (dataviz method): one-hue sequential ramp for magnitudes, blue <-> red with a grey midpoint for % vs asking,
-// grey for areas with too few sales. The ramp is the blue 100 -> 700 scale.
-const SEQ_STOPS = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"];
-const DIV_MID = "#f0efec";
+// grey for areas with too few sales. The ramp is the map theme's copper green (theme.css --accent #0f6b5c at the 6th stop);
+// over and under asking use the theme's --up and --down.
+const SEQ_STOPS = ["#e3efeb", "#bcdad1", "#8fc1b4", "#5fa595", "#33867a", "#0f6b5c", "#0a4a40"];
+const DIV_MID = "#ececec";
 const DIV_OVER = "#1c5cab";    // sold over asking
-const DIV_UNDER = "#d03b3b";   // sold under asking
-const LOW_FILL = "#9ca3af";
+const DIV_UNDER = "#b91c1c";   // sold under asking
+const LOW_FILL = "#a3a3a3";
 
 const NB_ACTIVE = document.body.classList.contains("active-map");
 
@@ -183,7 +184,7 @@ function styleFor(feature) {
   const selected = !!selectedNeighbourhood && selectedNeighbourhood.id === id;
   const hovered = nbState.hoverId === id;
   const lit = selected || hovered;
-  const style = { weight: selected ? 4 : hovered ? 3 : 1, color: selected ? "#2563eb" : hovered ? "#ffffff" : "#475569", opacity: lit ? 1 : 0.7 };
+  const style = { weight: selected ? 4 : hovered ? 3 : 1, color: selected ? cssVar("--area-selected", "#2563eb") : hovered ? "#ffffff" : "#525252", opacity: lit ? 1 : 0.7 };
   // The selected area is only an outline: its middle is clear so the map (and the listings on it) shows through.
   // (fillOpacity 0, not fill:false, so a click inside it still counts as a click on the area.)
   if (selected) {
@@ -193,7 +194,7 @@ function styleFor(feature) {
     return { ...style, fillColor: colorFor(nbMetricValue(row)), fillOpacity: hovered ? 0.85 : 0.6, dashArray: null };
   }
   if (!row && nbState.status === "loading") {
-    return { ...style, fillColor: "#cbd5e1", fillOpacity: hovered ? 0.55 : 0.3, dashArray: null };
+    return { ...style, fillColor: "#d4d4d4", fillOpacity: hovered ? 0.55 : 0.3, dashArray: null };
   }
   // too few to colour: greyed out (still lights up under the pointer, so it can be clicked)
   return { ...style, fillColor: LOW_FILL, fillOpacity: hovered ? 0.5 : 0.22, dashArray: lit ? null : "3 3" };
@@ -323,12 +324,12 @@ function renderLegend() {
   const s = nbState.scale;
   low.textContent = metric.exact ? `No ${NB.noun.many}` : `Fewer than ${nbState.meta.minSample} ${NB.noun.many}`;
   if (nbState.status === "loading") {
-    bar.style.background = "#e2e8f0";
+    bar.style.background = "#e5e5e5";
     scale.innerHTML = "<span>Loading…</span>";
     return;
   }
   if (!s) {
-    bar.style.background = "#e2e8f0";
+    bar.style.background = "#e5e5e5";
     scale.innerHTML = `<span>No area has enough ${NB.noun.many}</span>`;
     return;
   }
