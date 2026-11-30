@@ -5,6 +5,11 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Chat guardrails** (D37, branch `feature/chat-guardrails`, 2026-11-29, tested offline and in a local browser with real
+  Haiku, **not merged**): messages capped at 200 characters (live counter on the page; blank ones refused), a code
+  pre-filter for prompt injection and non-home tasks before any model call, an `off_topic` flag from the criteria call,
+  and a fixed "I can only help with homes for sale or sold in Ottawa" reply (route `off_topic`). Mixed messages answer
+  the real-estate part with a note. Off-topic turns count against the limits and are logged.
 - **Private listing chat on /ottawa_active** (D35, branch `feature/listing-chat`, 2026-11-29, tested offline and in a
   local browser, **not merged**, off in production until its two secrets are set): a Chat tab (desktop) and an Ask tab
   (phones), password-protected, "Work in progress". Answers simple questions (find homes, refine, one home, market

@@ -66,6 +66,23 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Log
 
+### 2026-11-29 — LLM chat guardrails: topic restriction and prompt-injection defence at zero extra calls
+**Area:** security
+**Decision / what:** Restricted the listing chat to Ottawa real estate in layers: a 200-character cap defined once on the
+server and fed to the page (live counter; blank messages refused before any work); a regex pre-filter that answers prompt
+injection ("ignore previous instructions", persona swaps, "print your system prompt") and non-home tasks with a fixed reply
+before any model call; an `off_topic` boolean added to the existing structured-output criteria call for everything subtler;
+and a hardened system prompt that treats all visitor text as data. Mixed messages answer the real-estate part with a note;
+flagged history turns are dropped so a blocked message never reaches a later prompt.
+**Why / trade-offs:** A separate moderation/classifier call would double the cost of every turn; folding the flag into the
+call that already runs costs nothing, and the code screen makes the obvious cases free and deterministic. The screen is kept
+narrow because a false positive blocks a buyer: patterns need wording a home search never uses, with a test set of realistic
+questions (mortgages, "is this a good deal", follow-ups like "cheaper") that must pass. The off-topic flag only wins when the
+message changed nothing in the search, since the model returns the whole carried-over state.
+**Tech:** Python regex, Claude Haiku 5.5 structured outputs (JSON schema), Flask, pytest.
+**Impact:** injection attempts cost 0 API calls (measured locally); off-topic precision/recall on real traffic TBD.
+**Refs:** D37 in [redfin/docs/DECISIONS.md](../redfin/docs/DECISIONS.md), `redfin/src/redfin/search/guard.py`, `app/chat.py`
+
 ### 2026-11-29 — A private chat that drives the map, with code-written answers
 **Area:** product
 **Decision / what:** A password-protected chat on the active-listings map answers simple questions (search, refine, one
