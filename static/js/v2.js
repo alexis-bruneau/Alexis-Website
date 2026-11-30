@@ -165,7 +165,7 @@
     const s = document.createElement("span"); s.textContent = text;
     t.append(b, s);
     const c = document.createElement("button");
-    c.type = "button"; c.className = "m-selclear"; c.textContent = "Clear ✕";
+    c.type = "button"; c.className = "m-selclear"; c.textContent = "Clear";
     c.setAttribute("aria-label", `Clear: ${label.toLowerCase()}`);
     c.addEventListener("click", onClear);
     r.append(t, c);

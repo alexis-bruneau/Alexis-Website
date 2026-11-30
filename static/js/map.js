@@ -124,7 +124,7 @@ const markersCluster = L.markerClusterGroup({
   iconCreateFunction: function (cluster) {
     const count = cluster.getChildCount();
     return L.divIcon({
-      html: `<div class="cluster-label">${count} listings</div>`,
+      html: `<div class="cluster-label" title="${count} listings" aria-label="${count} listings">${count}</div>`,
       className: 'cluster-marker',
       iconSize: [80, 24],
       iconAnchor: [40, 12]
@@ -216,10 +216,10 @@ handle.bindTooltip("Drag to move search area", {
 
 let circle = L.circle(handle.getLatLng(), {
   radius: currentRadius * 1000,
-  color: "blue",
-  fillColor: "blue",
-  fillOpacity: 0.2,
-  weight: 1
+  color: cssVar("--accent", "#0f6b5c"),
+  fillColor: cssVar("--accent", "#0f6b5c"),
+  fillOpacity: 0.04,
+  weight: 1.5
 }).addTo(map);
 
 handle.on("drag", () => circle.setLatLng(handle.getLatLng()));
@@ -623,7 +623,7 @@ function updateListingsSidebar(points) {
     banner.className = "selection-banner";
     banner.innerHTML = `
       <span>Showing ${list.length} listing${list.length !== 1 ? 's' : ''} at this address</span>
-      <button onclick="clearLocationSelection()">✕ Show All</button>
+      <button onclick="clearLocationSelection()">Show all</button>
     `;
     container.appendChild(banner);
   }
@@ -654,7 +654,7 @@ function updateListingsSidebar(points) {
           target="_blank"
           rel="noopener"
           class="view-btn"
-        >View Details</a>
+        >View details</a>
       </div>
     `;
 
@@ -870,7 +870,7 @@ function updateMapMarkers(filteredPoints) {
         // Multiple properties - show count badge
         className = "count-marker";
         iconHTML = `
-          <div class="count-label">${count} listings</div>
+          <div class="count-label" title="${count} listings" aria-label="${count} listings">${count}</div>
         `;
       }
 
@@ -946,7 +946,7 @@ let currentChartMetric = "price"; // default
 
 // What "% diff" compares the sold price with: the asking price when it sold ("last") or the first one ("original").
 let diffBasis = "last";
-const DIFF_BASIS_LABEL = { last: "Final ask", original: "Original ask" };
+const DIFF_BASIS_LABEL = { last: "final ask", original: "original ask" };
 
 // Globally available for HTML buttons
 window.renderChart = function (metric) {
@@ -974,7 +974,11 @@ document.querySelectorAll("#diffBasisGroup .chart-btn").forEach(btn =>
 
 const isNumber = v => v !== null && v !== undefined && !isNaN(v);
 
-// "▲ 2.3% over asking" (green) / "▼ 1.5% under asking" (red) under a listing's price, against the final asking price.
+/** Where the ask mark's dot sits, in percent of the line: the tick in the middle is the asking price, the ends are 10% away. */
+const askMarkAt = pct => `${50 + Math.max(-10, Math.min(10, pct)) * 5}%`;
+const askDirection = pct => (Math.abs(pct) < 0.05 ? "flat" : pct > 0 ? "up" : "down");
+
+// The ask mark and "2.3% over asking" (blue) / "1.5% under asking" (red) under a listing's price, against the final asking price.
 // The tooltip gives the dollars and the comparison with the original asking price.
 function askingBadge(pt) {
   if (!isNumber(pt.diff_pct_last)) return "";
@@ -983,14 +987,14 @@ function askingBadge(pt) {
     return `${Math.abs(pct).toFixed(1)}% ($${Math.abs(Math.round(dollars)).toLocaleString()}) ${dir} ${what}`;
   };
   const pct = pt.diff_pct_last;
-  const flat = Math.abs(pct) < 0.05;
-  const cls = flat ? "flat" : pct > 0 ? "up" : "down";
-  const text = flat ? "At asking" : `${pct > 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(1)}% ${pct > 0 ? "over" : "under"} asking`;
+  const cls = askDirection(pct);
+  const flat = cls === "flat";
+  const text = flat ? "At asking" : `${Math.abs(pct).toFixed(1)}% ${pct > 0 ? "over" : "under"} asking`;
   let title = flat ? "Sold at the final asking price" : "Sold " + describe(pt.diff_last, pct, "the final asking price");
   if (isNumber(pt.diff_pct_original) && Math.abs(pt.diff_pct_original) >= 0.05) {
     title += `. Original asking price: ${describe(pt.diff_original, pt.diff_pct_original, "it")}`;
   }
-  return `<span class="ask-diff ${cls}" title="${title}">${text}</span>`;
+  return `<span class="ask-diff ${cls}" title="${title}"><i class="ask-mark" style="--at:${askMarkAt(pct)}" aria-hidden="true"></i>${text}</span>`;
 }
 
 let lastSummaryData = null;
@@ -999,6 +1003,8 @@ let lastSummaryData = null;
  *  the server's limit, the summary covers every sale that matches. */
 function updateStats(summary) {
   lastSummaryData = summary;
+  const askMark = document.getElementById("statAskMark");
+  if (askMark) askMark.hidden = true;
 
   if (!summary || summary.count === 0) {
     ["count", "avg", "max", "min", "dom", "diff"].forEach(id => {
@@ -1033,14 +1039,19 @@ function updateStats(summary) {
   if (domEl) domEl.textContent = avg_dom ? Math.round(avg_dom) : "–";
 
   const diffLabelEl = document.getElementById("stat-diff-label");
-  if (diffLabelEl) diffLabelEl.textContent = `Avg vs ${DIFF_BASIS_LABEL[diffBasis]}`;
+  if (diffLabelEl) diffLabelEl.textContent = `Average vs ${DIFF_BASIS_LABEL[diffBasis]}`;
 
   const diffEl = document.getElementById("stat-diff");
   if (diffEl) {
     if (avg_diff_pct !== null && avg_diff_pct !== undefined) {
       const sign = avg_diff_pct > 0 ? "+" : "";
       diffEl.textContent = `${sign}${Number(avg_diff_pct).toFixed(1)}%`;
-      diffEl.style.color = avg_diff_pct >= 0 ? cssVar("--up", "#047857") : cssVar("--down", "#dc2626"); // Green if positive (sold over list), Red if negative (design tokens; both pass AA on white)
+      diffEl.style.color = avg_diff_pct >= 0 ? cssVar("--up", "#1c5cab") : cssVar("--down", "#b91c1c"); // over asking / under asking, the neighbourhood map's two colours
+      if (askMark) {
+        askMark.className = `ask-mark ${askDirection(Number(avg_diff_pct))}`;
+        askMark.style.setProperty("--at", askMarkAt(Number(avg_diff_pct)));
+        askMark.hidden = false;
+      }
     } else {
       diffEl.textContent = "–";
       diffEl.style.color = "";
@@ -1062,17 +1073,17 @@ function updateStats(summary) {
 
     if (currentChartMetric === "price") {
       lineData = by_month.map(item => item.avg_price || 0);
-      lineLabel = "Average Price";
+      lineLabel = "Average price";
       yAxisFormat = (val) => `$${Math.round(val / 1000)}k`;
     } else if (currentChartMetric === "dom") {
       lineData = by_month.map(item => item.avg_dom || 0);
-      lineLabel = "Avg Days on Market";
+      lineLabel = "Average days on market";
       lineColor = cssVar("--chart-line-dom", "#f59e0b"); // Amber
       lineBg = cssVar("--chart-line-dom-fill", "rgba(245, 158, 11, 0.2)");
       yAxisFormat = (val) => `${Math.round(val)}d`;
     } else if (currentChartMetric === "diff") {
       lineData = by_month.map(item => item[`avg_diff_pct_${diffBasis}`] || 0);
-      lineLabel = `Avg Sold vs ${DIFF_BASIS_LABEL[diffBasis]} %`;
+      lineLabel = `Sold vs ${DIFF_BASIS_LABEL[diffBasis]}`;
       lineColor = cssVar("--chart-line-diff", "#8b5cf6"); // Violet
       lineBg = cssVar("--chart-line-diff-fill", "rgba(139, 92, 246, 0.2)");
       yAxisFormat = (val) => `${val.toFixed(1)}%`;
@@ -1091,17 +1102,23 @@ function updateStats(summary) {
       soldChart.update();
     } else {
       const ctx = document.getElementById("soldByMonthChart").getContext("2d");
+      Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+      Chart.defaults.font.size = 12;
+      // a canvas does not repaint by itself when the web font arrives
+      if (document.fonts) document.fonts.ready.then(() => soldChart && soldChart.update());
       soldChart = new Chart(ctx, {
         type: "bar",
         data: {
           labels,
           datasets: [
             {
-              label: "# Sold",
+              label: "Homes sold",
               data: counts,
               backgroundColor: cssVar("--chart-bar-fill", "rgba(54, 162, 235, 0.2)"),
               borderColor: cssVar("--chart-bar", "rgba(54, 162, 235, 1)"),
-              borderWidth: 1,
+              borderWidth: 0,
+              borderRadius: 4,
+              maxBarThickness: 72,
               yAxisID: "y",
               order: 2
             },
@@ -1139,7 +1156,7 @@ function updateStats(summary) {
               type: "linear",
               position: "left",
               beginAtZero: true,
-              title: { display: true, text: "Listings Sold" },
+              title: { display: true, text: "Homes sold" },
               ticks: { precision: 0 },
               grid: { display: false }
             },
@@ -1173,9 +1190,9 @@ function updateStats(summary) {
                 label: ctx => {
                   const label = ctx.dataset.label;
                   const val = ctx.raw;
-                  if (label === "Average Price") return `${label}: $${Math.round(val).toLocaleString()}`;
-                  if (label === "Avg Days on Market") return `${label}: ${Math.round(val)} days`;
-                  if (label.startsWith("Avg Sold vs")) return `${label}: ${val.toFixed(2)}%`;
+                  if (label === "Average price") return `${label}: $${Math.round(val).toLocaleString()}`;
+                  if (label === "Average days on market") return `${label}: ${Math.round(val)} days`;
+                  if (label.startsWith("Sold vs")) return `${label}: ${val.toFixed(2)}%`;
                   return `${label}: ${val}`;
                 }
               }
@@ -1337,7 +1354,7 @@ function offsetToDateStr(offset) {
       banner.className = "selection-banner";
       banner.innerHTML = `
         <span>Showing ${list.length} listing${list.length !== 1 ? 's' : ''} at this address</span>
-        <button onclick="clearLocationSelection()">✕ Show All</button>
+        <button onclick="clearLocationSelection()">Show all</button>
       `;
       mobileListingRows.appendChild(banner);
     }

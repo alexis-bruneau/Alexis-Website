@@ -47,7 +47,15 @@ function formatDate(iso) {
   return d.toLocaleDateString("en-CA", { year: "numeric", month: "short", day: "numeric" });
 }
 
-/** "▼ $14,100 (6.6%)" (red) / "▲ $25,000 (5.0%)" (green) / "No price change" (grey) next to a listing's price. */
+/** The ask mark (theme.css): the tick is the first asking price, the dot the current one, 10% away at the ends. */
+function askMark(pt) {
+  const total = priceDiffPct(pt);
+  const pct = total == null ? (pt.last_change_direction === "up" ? 1 : -1) * Math.abs(pt.last_change_pct || 0) : total;
+  const kind = Math.abs(pct) < 0.05 ? "flat" : pct > 0 ? "up" : "down";
+  return `<i class="ask-mark ${kind}" style="--at:${50 + Math.max(-10, Math.min(10, pct)) * 5}%" aria-hidden="true"></i>`;
+}
+
+/** The ask mark and "$14,100 cut (6.6%)" (red) / "$25,000 increase (5.0%)" (blue), or "No price change" (grey), by a listing's price. */
 function changeBadge(pt) {
   if (!hasChange(pt)) {
     return `<span class="chg flat" title="The asking price has not changed since it was listed">No price change</span>`;
@@ -59,7 +67,7 @@ function changeBadge(pt) {
   let title = `Last change${pt.last_change_date ? " on " + formatDate(pt.last_change_date) : ""}: `
     + `${money(previous)} → ${money(pt.price)}`;
   if (pt.price_changes > 1) title += `. ${pt.price_changes} changes since listing, first asking price ${money(pt.original_price)}`;
-  return `<span class="chg ${up ? "up" : "down"}" title="${title}">${up ? "▲" : "▼"} ${money(amount)} (${pct.toFixed(1)}%)</span>`;
+  return `<span class="chg ${up ? "up" : "down"}" title="${title}">${askMark(pt)}${money(amount)} ${up ? "increase" : "cut"} (${pct.toFixed(1)}%)</span>`;
 }
 
 /************** MAP **************/
@@ -79,7 +87,7 @@ const markersCluster = L.markerClusterGroup({
   removeOutsideVisibleBounds: true,
   animate: true,
   iconCreateFunction: (cluster) => L.divIcon({
-    html: `<div class="cluster-label">${cluster.getChildCount()} listings</div>`,
+    html: `<div class="cluster-label" title="${cluster.getChildCount()} listings" aria-label="${cluster.getChildCount()} listings">${cluster.getChildCount()}</div>`,
     className: "cluster-marker",
     iconSize: [80, 24],
     iconAnchor: [40, 12]
@@ -98,7 +106,7 @@ const handle = L.marker([45.4215, -75.6972], {
 }).addTo(map);
 handle.bindTooltip("Drag to move search area", { permanent: false, direction: "right", offset: [15, 0] });
 const circle = L.circle(handle.getLatLng(), {
-  radius: currentRadius * 1000, color: "blue", fillColor: "blue", fillOpacity: 0.2, weight: 1
+  radius: currentRadius * 1000, color: cssVar("--accent", "#0f6b5c"), fillColor: cssVar("--accent", "#0f6b5c"), fillOpacity: 0.04, weight: 1.5
 }).addTo(map);
 handle.on("drag", () => circle.setLatLng(handle.getLatLng()));
 handle.on("dragend", () => fetchActivePoints());
@@ -488,7 +496,7 @@ function updateMapMarkers(points) {
     } else {
       icon = L.divIcon({
         className: "count-marker",
-        html: `<div class="count-label">${group.length} listings</div>`,
+        html: `<div class="count-label" title="${group.length} listings" aria-label="${group.length} listings">${group.length}</div>`,
         iconSize: [80, 24], iconAnchor: [40, 12]
       });
     }
@@ -598,7 +606,7 @@ function listingRow(pt, { mobile = false } = {}) {
       <p>${address}</p>
       <p>${pt.beds ?? "–"} bd · ${pt.baths ?? "–"} ba · <span class="ptype-text">${escapeHtml(pt.ptype || "Unknown Type")}</span></p>
       <p>${dom}${pt.original_price && pt.original_price !== pt.price ? ` · listed at ${money(pt.original_price)}` : ""}</p>
-      <a href="${escapeHtml(pt.url)}" target="_blank" rel="noopener" class="view-btn">View Details</a>
+      <a href="${escapeHtml(pt.url)}" target="_blank" rel="noopener" class="view-btn">View details</a>
     </div>`;
   if (!mobile) {
     // Clicking a row marks it on the sell-time curve; "View Details" is what opens the listing page.
@@ -619,7 +627,7 @@ function appendListBanners(container, count) {
     const banner = document.createElement("div");
     banner.className = "selection-banner";
     banner.innerHTML = `<span>Showing ${count} listing${count !== 1 ? "s" : ""} at this address</span>
-      <button onclick="clearLocationSelection()">✕ Show All</button>`;
+      <button onclick="clearLocationSelection()">Show all</button>`;
     container.appendChild(banner);
   }
 }
@@ -710,7 +718,7 @@ sortSelect.addEventListener("change", () => { currentPage = 1; updateListingsSid
 /************** INSIGHTS **************/
 function updateInsights(s, points) {
   const set = (id, text) => { document.getElementById(id).textContent = text; };
-  const days = (n) => n == null ? "–" : `${Math.round(n)} days`;
+  const days = (n) => n == null ? "–" : String(Math.round(n));
   set("stat-count", s.count ?? 0);
   set("stat-cuts", s.count ? `${s.with_price_cut} (${Math.round(100 * s.with_price_cut / s.count)}%)` : "–");
   set("stat-avg", money(s.average_price));
@@ -740,7 +748,7 @@ function updateInsights(s, points) {
 // Chart.js comes from a CDN. If it is blocked the map and the list still work and the chart panes say so.
 const chartsReady = typeof Chart !== "undefined";
 // Colours come from the page's design tokens (map.css :root); the fallbacks are the original values
-const CHANGE_COLORS = { down: cssVar("--down", "#dc2626"), up: cssVar("--up", "#047857"), none: cssVar("--flat", "#94a3b8") };   // the colours of the .chg price-change badges
+const CHANGE_COLORS = { down: cssVar("--down", "#dc2626"), up: cssVar("--up", "#047857"), none: cssVar("--chart-flat", cssVar("--flat", "#94a3b8")) };   // the colours of the .chg price-change badges
 const ACCENT = cssVar("--accent", "#2563eb");
 const ACCENT_DIM = cssVar("--accent-dim", "#bfdbfe");
 const INK = cssVar("--ink", "#1e293b");
@@ -1143,7 +1151,7 @@ const curvePlugin = {
     if (soldInfo.curve) return;
     const { ctx, chartArea: a } = chart;
     ctx.save();
-    ctx.fillStyle = "#94a3b8";
+    ctx.fillStyle = cssVar("--muted", "#94a3b8");
     ctx.font = `13px ${Chart.defaults.font.family}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -1208,6 +1216,8 @@ if (chartsReady) {
   initScatter();
   initBuckets();
   initCurve();
+  // a canvas does not repaint by itself when the web font arrives
+  if (document.fonts) document.fonts.ready.then(() => Object.values(charts).forEach((c) => c.update("none")));
 } else {
   console.warn("Chart.js did not load; the insight charts are unavailable.");
   document.querySelectorAll(".chart-box").forEach((box) => {
