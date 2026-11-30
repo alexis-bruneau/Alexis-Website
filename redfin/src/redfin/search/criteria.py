@@ -130,9 +130,11 @@ numbers: a list of {field, value}, one per number the buyer asked for (leave a f
 - min_price, max_price: asking price in CAD dollars ("under 650k" -> max_price 650000; "around 500k" -> 450000-550000).
   "cheaper" without a number: max_price = 90% of the previous max_price.
 - beds_min, beds_max, baths_min: "3 bed" -> beds_min 3; "exactly 2 bedrooms" -> beds_min 2, beds_max 2.
-- max_dom: days on market ("new listings" -> 14). max_tax: annual property tax. max_fee: monthly condo fee.
-- min_parking: parking spaces. min_stories / max_stories: "one level" -> max_stories 1. "bungalow" -> max_stories 1
-  AND ptypes Single-family (a bungalow is a house; a one-level condo apartment is not one).
+- max_dom: days on market. A named period wins: "today" -> 1, "this week" / "past week" -> 7, "this month" -> 30.
+  "new listings" with no period -> 14. max_tax: annual property tax. max_fee: monthly condo fee.
+- min_parking: parking spaces. min_stories / max_stories: "one level" -> max_stories 1. "bungalow(s)" / "plain-pied"
+  ALWAYS -> numbers {field: max_stories, value: 1} AND ptypes Single-family (a bungalow is a one-storey house; a
+  one-level condo apartment is not one). Example: "Bungalows in Kanata" -> max_stories 1, ptypes Single-family, areas Kanata.
 - max_rail_km: distance to the nearest O-Train/rail station ("walk to the LRT" -> 1.0).
 - min_walk_score, min_transit_score: 0-100 ("very walkable" -> min_walk_score 70).
 flags: a list of {field, value} for garage, basement_finished, pool, fireplace, price_cut: true when required, false

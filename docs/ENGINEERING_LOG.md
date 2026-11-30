@@ -59,12 +59,31 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 - Built an LLM-assisted listing search where code, not the model, routes each request (most turns: one $0.0001-0.0004 call, no
   ranking), hard filters match the map's exactly, and every quote the model cites is verified against the listing text; measured
   $0.0038 per ranked search on Claude Haiku 5.5.
+- Evaluated it with a 30-request held-out eval: code checks for everything verifiable and a batched Opus judge (checked against
+  50 hand grades, 100% within one grade) for subjective wishes; 0 invented listings or filter violations, precision@5 0.80 vs
+  0.67 for BM25 alone, for $0.45, which kept the 20x cheaper model.
 - Built a read-time sell-time curve (share of comparable sales closed by day N, 180-day window anchored on the latest sale, suppressed
   below 20 sales) and documented its survivorship bias rather than presenting it as a listing-time estimate.
 
 ---
 
 ## Log
+
+### 2026-11-29 — An LLM-judged eval with held-out requests decides the ranking model
+**Area:** algorithm
+**Decision / what:** A 30-request evaluation (36 turns, 10 requests held out and never tuned on) on a frozen 2,171-listing
+snapshot. Code grades everything a database column decides (criteria vs gold, route, invented listings, filter violations,
+quote substring checks); an Opus 5.5 judge, run as a cached Message Batch, grades only the soft wishes on the pooled top 5 of
+each ranking method (TREC-style pooling); precision@5 and nDCG@5 compare the Haiku rerank with a BM25-only baseline, and 50
+judge grades were checked by hand.
+**Why / trade-offs:** an LLM judge scales where hand grading does not, but only after its agreement with a human is
+measured; pooling grades every method on the same set; code checks keep the judge away from anything verifiable. The result
+kept the cheaper model: Sonnet was not run because Haiku met the target and would cost ~20x more per ranked search.
+**Tech:** Python, Anthropic Message Batches (50% discount), structured outputs, BM25, nDCG, Cohen's kappa, pytest.
+**Impact:** all 7 targets met: 0 invented listings, 0 filter violations, 100% valid quotes, 36/36 routes, 0 criteria
+failures; precision@5 0.80 / nDCG@5 0.93 vs 0.67 / 0.84 for BM25 alone; judge vs human 70% exact, 100% within one grade
+(kappa 0.41); Haiku p95 latency 8.8 s; whole eval $0.45.
+**Refs:** redfin/docs/DECISIONS.md D36, `redfin/src/redfin/search/eval/`, branch `feature/phase-b-eval`
 
 ### 2026-11-29 — A private chat that drives the map, with code-written answers
 **Area:** product

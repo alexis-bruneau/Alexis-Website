@@ -712,6 +712,37 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   Part 8). One cookie, set only after a correct password (docs/ANALYTICS.md). No change to the daily run or the Pages build.
 - **Status**: accepted
 
+## D36. Phase b eval: Haiku 5.5 reranks the listing chat; Sonnet not needed
+- **Date**: 2026-11-29 (branch `feature/phase-b-eval`, P12 phase b). Supersedes the "rerank model open" status of P12.
+- **Problem**: before wish ranking is switched on in the chat (D35), measure whether Haiku 5.5 extracts criteria and ranks
+  soft wishes well enough, and whether Sonnet 5.5 is worth about 20 times the cost.
+- **Decision**: (1) a 30-request eval (`search/eval/requests.json`: filters, soft wishes, 3-turn chains, French, no match,
+  unanswerable, fair housing; 10 held out and never tuned on) on a frozen 2,171-listing snapshot. (2) Code grades everything
+  a column decides: criteria against gold answers, route, invented MLS, filter violations, quote substring check, language.
+  (3) An Opus 5.5 judge (Message Batches, cached per request/turn/MLS) grades only the soft wishes, 0/1/2, on the pooled top 5
+  of Haiku rerank and the BM25 order (TREC-style pooling); precision@5 counts grade 2, nDCG@5 uses gains 2^g-1 with the ideal
+  from the judged pool. (4) The user hand-graded 50 judged pairs to check the judge. (5) Haiku stays the rerank model;
+  Sonnet was not run because Haiku met the precision target (the P12 rule: Sonnet only if Haiku trails by >= 0.10).
+- **Measured (run `haiku-2`)**: 0 invented, 0 filter violations, quote validity 1.0, routes 36/36, criteria failures 0
+  (held out 0); precision@5 0.80 and nDCG@5 0.932 for Haiku rerank vs 0.667 / 0.84 for BM25 alone (held out: 0.867 / 0.909
+  vs 0.933 / 0.971, n = 3, too few to separate). Judge vs user: 70% exact, 100% within one grade, Cohen's kappa 0.41; the
+  judge was stricter in 13 of 15 disagreements (it wants "big" and "fenced" stated, the user accepted "large lot"), so
+  precision@5 is a cautious figure. Haiku latency p50 2.2 s, p95 8.8 s, rerank p95 9.6 s. Spend $0.45 of a $3 budget
+  (Haiku runs $0.050, judge batch of 92 pairs $0.398, 50% batch discount).
+- **Changes from the first run (`haiku-1`, tuning requests only)**: the criteria prompt maps a named period ("this week" ->
+  7 days, "today" -> 1, "this month" -> 30) before "new listings" -> 14, and states that "bungalow" always adds
+  max_stories 1 (F6 had shown 61 houses instead of 2). Two gold answers were too strict and now accept what Haiku returned:
+  N1 may carry sub_type Detached ("detached house"); H3 may add unanswerable "other" (`unanswerable_ok`). Only those 4 turns
+  were re-run (`run --ids ... --base haiku-1`); the other 32 requests in `haiku-2` are the `haiku-1` results, run on the
+  earlier prompt, which differs only in those two lines.
+- **Alternatives considered**: human grading of every pair (slow, and grades drift); one judge per method without pooling
+  (methods graded on different sets); Sonnet as the judge (cheaper, but a smaller gap to the models it grades).
+- **Consequences**: committed: requests, the harness, aggregate scores (`search/eval/scores/`, no listing data). Snapshot, run
+  files, judge cache and hand-check stay gitignored (listing text). No change to the web app, the daily run or the Pages
+  build code; the criteria prompt change reaches the chat when this merges, and because `redfin/src/**` changed,
+  `deploy_azure.yml` rebuilds and redeploys the Azure app on merge. `CHAT_RERANK` stays off until the user decides.
+- **Status**: accepted
+
 ## D39. A new search starts from empty filters; only a follow-up keeps them
 - **Date**: 2026-11-29 (branch `fix/chat-new-search`, off `master`; D36 to D38 are taken on unmerged branches).
 - **Problem**: the criteria prompt said "keep earlier criteria unless the message changes or removes them", so a new
