@@ -231,6 +231,10 @@ def cmd_run(args):
             save_json(run_path(run_id), run)
     except llm.BudgetExceeded as exc:
         print(f"stopped: {exc}")
+    if args.base:              # a partial re-run: every request not re-run is copied unchanged from the base run
+        fresh = {r["id"]: r for r in run["requests"]}
+        run["base"], run["rerun_ids"] = args.base, sorted(fresh)
+        run["requests"] = [fresh.get(r["id"], r) for r in load_run(args.base)["requests"]]
     save_json(run_path(run_id), run)
     print(f"run total ${spent:.5f} (estimate ${usd:.3f}); ledger ${inner.ledger.total():.5f} -> {run_path(run_id)}")
 
@@ -649,6 +653,7 @@ def main(argv=None):
     p.add_argument("--max-usd", type=float, default=0.15)
     p.add_argument("--ids", help="comma-separated request ids (default: all)")
     p.add_argument("--run-id")
+    p.add_argument("--base", help="with --ids: copy the other requests from this run, so the result is a full run")
     p.set_defaults(fn=cmd_run)
     for name, fn, default in (("judge", cmd_judge, 1.0), ("sonnet", cmd_sonnet, 1.0)):
         p = sub.add_parser(name)

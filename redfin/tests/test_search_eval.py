@@ -75,6 +75,12 @@ def test_ranges_and_optional_keys():
     assert metrics.criteria_diff(state(ptypes=["Condo"], soft=wish, max_rail_km=5), e) != []
 
 
+def test_tolerated_unanswerable_is_not_a_failure():
+    e = {"route": "fair_housing", "steering": True, "hard": {}, "unanswerable_ok": ["other"]}
+    assert metrics.criteria_diff(state(steering=["x"], unanswerable=["other"]), e) == []
+    assert metrics.criteria_diff(state(steering=["x"], unanswerable=["commute_time"]), e) != []
+
+
 # ---------------- metrics ------------------------------------------------------------------------------------------
 
 def test_precision_and_ndcg():

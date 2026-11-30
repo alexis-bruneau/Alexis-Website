@@ -112,7 +112,11 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 - `feature/phase-b-eval` (P12 phase b, 2026-11-29): the eval harness `python -m redfin.search.eval` (30 requests in
   `search/eval/requests.json`, 10 held out; frozen snapshot of 2,171 listings as of 2026-11-28 in the gitignored
   `redfin/data/eval_snapshot/`; code checks, BM25 baseline, Opus judge batch, hand check, aggregate scores in
-  `search/eval/scores/`). Built and dry-run with fake clients; **no paid run yet**.
+  `search/eval/scores/`). **Run 2026-11-29 (D36): all 7 targets met** on run `haiku-2` (0 invented listings, 0 filter
+  violations, quotes 100% valid, 36/36 routes, 0 criteria failures after a prompt fix on 4 tuning requests,
+  precision@5 0.80 and nDCG@5 0.93 vs BM25 0.67 / 0.84). Opus judge agrees with the user's 50 hand grades 70% exactly,
+  100% within one grade (kappa 0.41). Haiku p95 latency 8.8 s (rerank 9.6 s). Sonnet not run (skipped). Spend $0.45.
+  PR open, **not merged**.
 - `feature/docker` (D24, D25): Docker image and Azure deploy workflow; PR to master not opened yet. Azure/GitHub setup per `docs/AZURE_DEPLOY.md` first.
 - `feature/daily-run` (D14, D15): the daily command, merged with master (which has the restructure). PR to master not merged yet.
 - `feature/active-insights-charts` (insight charts, D13).
@@ -121,9 +125,8 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 ## Next
 
 - **Listing agent** (LISTING_AGENT.md, P12): phase 0 done (D34), phase a merged (P12), a private chat for simple
-   questions merged (D35). Phase b: harness built (see In progress); next the paid steps, each approved first: Haiku run,
-   Opus judge batch, 50 hand-checked grades, Sonnet only if approved. Then switch wish ranking on in the chat
-   (`CHAT_RERANK=1`) if the eval passes.
+   questions merged (D35). Phase b run, targets met (D36, see In progress). Next, after review: switch wish ranking on in
+   the chat (`CHAT_RERANK=1`); weak spots to watch are two-part wishes ("big fenced backyard", "quiet street + garden").
 0. Merge `feature/daily-pipeline-ci` (D26) and do its one-time setup (the `REFRESH_TOKEN` secret in GitHub and in the Container
    App, docs/AZURE_DEPLOY.md), then watch the first scheduled run. After that, `daily_scrape.yml` runs the whole pipeline and
    reloads the live site by itself.

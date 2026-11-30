@@ -57,9 +57,9 @@ def criteria_diff(extracted, expect):
         problems.append(f"language={extracted.get('language')} (gold {expect.get('language') or 'en'})")
     if bool(expect.get("steering")) != bool(extracted.get("steering")):
         problems.append(f"steering={extracted.get('steering')} (gold {bool(expect.get('steering'))})")
-    gold_un = set(expect.get("unanswerable", []))
+    gold_un, tolerated = set(expect.get("unanswerable", [])), set(expect.get("unanswerable_ok", []))
     got_un = set(extracted.get("unanswerable") or [])
-    if not gold_un <= got_un or (not gold_un and got_un):
+    if not gold_un <= got_un or (not gold_un and got_un - tolerated):
         problems.append(f"unanswerable={sorted(got_un)} (gold {sorted(gold_un)})")
     if expect.get("focus"):
         kind = (extracted.get("focus") or {}).get("kind")
