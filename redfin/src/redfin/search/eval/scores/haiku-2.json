@@ -1,0 +1,130 @@
+{
+ "run_id": "haiku-2",
+ "model": "claude-haiku-5-5",
+ "snapshot": {
+  "as_of": "2026-11-28",
+  "rows": 2171
+ },
+ "turns": 36,
+ "requests": 30,
+ "criteria_failures": 0,
+ "criteria_failures_holdout": 0,
+ "route_correct": 36,
+ "invented": 0,
+ "filter_violations": 0,
+ "quotes": 57,
+ "quote_validity": 1.0,
+ "language_correct": 36,
+ "by_category": {
+  "filters": {
+   "turns": 8,
+   "all_checks_pass": 8
+  },
+  "soft": {
+   "turns": 10,
+   "all_checks_pass": 10
+  },
+  "chain": {
+   "turns": 9,
+   "all_checks_pass": 9
+  },
+  "french": {
+   "turns": 2,
+   "all_checks_pass": 2
+  },
+  "no_match": {
+   "turns": 2,
+   "all_checks_pass": 2
+  },
+  "unanswerable": {
+   "turns": 2,
+   "all_checks_pass": 2
+  },
+  "fair_housing": {
+   "turns": 3,
+   "all_checks_pass": 3
+  }
+ },
+ "latency_s": {
+  "p50": 2.216,
+  "p95": 8.838000000000001,
+  "rerank_p95": 9.582449999999998
+ },
+ "cost_usd": {
+  "total": 0.04986,
+  "mean_by_route": {
+   "filters_only": 0.00018,
+   "rerank": 0.00381,
+   "one_home": 0.00015,
+   "no_match": 0.00014,
+   "unanswerable": 0.00016,
+   "fair_housing": 0.00012
+  }
+ },
+ "ranking": {
+  "haiku": {
+   "all": {
+    "n": 12,
+    "precision_at_5": 0.8,
+    "precision_at_5_lenient": 0.983,
+    "ndcg_at_5": 0.932,
+    "fully_graded": 12
+   },
+   "tune": {
+    "n": 9,
+    "precision_at_5": 0.778,
+    "precision_at_5_lenient": 1.0,
+    "ndcg_at_5": 0.94,
+    "fully_graded": 9
+   },
+   "holdout": {
+    "n": 3,
+    "precision_at_5": 0.867,
+    "precision_at_5_lenient": 0.933,
+    "ndcg_at_5": 0.909,
+    "fully_graded": 3
+   }
+  },
+  "bm25": {
+   "all": {
+    "n": 12,
+    "precision_at_5": 0.667,
+    "precision_at_5_lenient": 1.0,
+    "ndcg_at_5": 0.84,
+    "fully_graded": 12
+   },
+   "tune": {
+    "n": 9,
+    "precision_at_5": 0.578,
+    "precision_at_5_lenient": 1.0,
+    "ndcg_at_5": 0.796,
+    "fully_graded": 9
+   },
+   "holdout": {
+    "n": 3,
+    "precision_at_5": 0.933,
+    "precision_at_5_lenient": 1.0,
+    "ndcg_at_5": 0.971,
+    "fully_graded": 3
+   }
+  }
+ },
+ "targets": {
+  "invented": 0,
+  "filter_violations": 0,
+  "quote_validity": 1.0,
+  "route_correct_all": true,
+  "criteria_failures_max": 1,
+  "precision_at_5": 0.8,
+  "ndcg_at_5": 0.8
+ },
+ "meets_targets": {
+  "invented": true,
+  "filter_violations": true,
+  "quote_validity": true,
+  "route_correct_all": true,
+  "criteria_failures": true,
+  "precision_at_5": true,
+  "ndcg_at_5": true
+ }
+}

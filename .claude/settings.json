@@ -11,5 +11,8 @@
       "PowerShell(git diff:*)",
       "PowerShell(git log:*)"
     ]
+  },
+  "enabledPlugins": {
+    "unslop@heydamir": true
   }
 }
