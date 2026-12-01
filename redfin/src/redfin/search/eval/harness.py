@@ -136,15 +136,18 @@ def cmd_freeze(args):
 # ---------------- the Haiku run ------------------------------------------------------------------------------------
 
 class Recorder:
-    """Wraps llm.LLM: keeps the criteria the model produced this turn (before routing changes the state)."""
+    """Wraps llm.LLM: keeps the criteria the model produced this turn (before routing changes the state), both
+    normalised and `raw`, as the model returned them (what replay.py records for the offline smoke test)."""
 
     def __init__(self, inner):
         self.inner = inner
         self.criteria = None
+        self.raw = None
 
     def call(self, **kwargs):
         raw, record = self.inner.call(**kwargs)
         if kwargs.get("purpose") == "criteria":
+            self.raw = raw
             self.criteria = criteria.normalise(criteria.from_wire(raw))
         return raw, record
 
@@ -168,11 +171,12 @@ def shortlist_for(corpus, state):
     return effective, shortlist, shortlist[:MAX_PICKS]
 
 
-def turn_record(corpus, out, extracted, message):
+def turn_record(corpus, out, extracted, message, raw=None):
     effective, shortlist, bm25_top = shortlist_for(corpus, out["state"]) if out["route"] in SEARCH_ROUTES else ({}, [], [])
     return {
         "message": message, "route": out["route"], "language": out.get("language"), "seconds": out.get("seconds"),
-        "cost_usd": out.get("cost_usd"), "extracted": extracted, "state": out["state"], "rerank_state": effective,
+        "cost_usd": out.get("cost_usd"), "extracted": extracted, "raw_criteria": raw, "state": out["state"],
+        "rerank_state": effective,
         "results": [{"rank": r["rank"], "mls": r["mls"], "quote": r.get("quote", ""),
                      "reason_source": r.get("reason_source"), "wishes_met": r.get("wishes_met", [])}
                     for r in out.get("results") or []],
@@ -216,7 +220,7 @@ def cmd_run(args):
             for i, t in enumerate(r["turns"]):
                 if spent >= args.max_usd:
                     raise llm.BudgetExceeded(f"this run spent ${spent:.4f} >= --max-usd {args.max_usd}")
-                rec.criteria = None
+                rec.criteria = rec.raw = None
                 try:
                     out = engine.run_turn(corpus, rec, t["message"], state=state, history=history,
                                           rerank_model=llm.HAIKU)
@@ -224,7 +228,7 @@ def cmd_run(args):
                     done.append({"message": t["message"], "error": str(exc)})
                     break
                 spent += out["cost_usd"]
-                done.append(turn_record(corpus, out, rec.criteria, t["message"]))
+                done.append(turn_record(corpus, out, rec.criteria, t["message"], rec.raw))
                 print(f"  {r['id']}.{i + 1} {out['route']:13s} ${out['cost_usd']:.5f} {out['seconds']:.1f}s")
                 state = out["state"]
                 history += [{"role": "user", "content": t["message"]},
