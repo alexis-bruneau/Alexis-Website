@@ -13,6 +13,7 @@
   const PHONE = window.matchMedia("(max-width: 900px), (max-height: 500px) and (orientation: landscape)");
   const esc = (s) => escapeHtml(s);
   const STORE = "qi-chat-v1";
+  const SESSION_STORE = "qi-chat-session-v1";   // a random id per tab, sent with every turn (chat telemetry, D44)
   const thread = $("chatThread"), chipsEl = $("chatChips"), sugEl = $("chatSug"), box = $("chatBox");
 
   const S = { state: null, history: [], msgs: [], stack: [], shown: [], home: null, busy: false, lang: "en", controller: null };
@@ -33,6 +34,19 @@
       Object.assign(S, { state: d.state || null, history: d.history || [], msgs: d.msgs || [], stack: d.stack || [],
         shown: d.shown || [], home: d.home || null, lang: d.lang || "en", chips: d.chips || [] });
     } catch (e) { /* ignore */ }
+  }
+  // Groups the turns of one conversation in the logs; the server keeps it only if it is 8-40 of [A-Za-z0-9_-].
+  function randomId() {
+    const bytes = new Uint8Array(12);
+    (window.crypto || {}).getRandomValues ? crypto.getRandomValues(bytes) : bytes.forEach((_, i) => { bytes[i] = Math.random() * 256; });
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  function sessionId() {
+    try {
+      let id = sessionStorage.getItem(SESSION_STORE);
+      if (!id || !/^[A-Za-z0-9_-]{8,40}$/.test(id)) { id = randomId(); sessionStorage.setItem(SESSION_STORE, id); }
+      return id;
+    } catch (e) { return S.sid || (S.sid = randomId()); }   // storage off: one id for this page load
   }
 
   // ───────── server ─────────
@@ -233,7 +247,72 @@
     if (m.who === "me") return `<div class="me">${esc(m.text)}</div>`;
     if (m.who === "sys") return `<div class="sys">${esc(m.text)}</div>`;
     if (m.who === "welcome") return welcomeHtml();
-    return botHtml(m.payload);
+    return botHtml(m.payload) + fbHtml(m);
+  }
+
+  // ───────── feedback: 👍/👎 under each answer, a 👎 opens reasons and a comment (POST /ask/feedback) ─────────
+  const REASONS = [["wrong_homes", "Wrong homes", "Mauvaises propriétés"], ["missed_filter", "Missed a filter", "Filtre oublié"],
+    ["wrong_fact", "Wrong fact", "Fait inexact"], ["too_slow", "Too slow", "Trop lent"], ["other", "Other", "Autre"]];
+  function fbHtml(m) {
+    const id = m.payload && m.payload.turn_id;
+    if (!id) return "";
+    const f = m.fb || {};
+    const note = { sending: fr() ? "Envoi…" : "Sending…", sent: fr() ? "Merci !" : "Thanks!",
+      error: fr() ? "Pas envoyé. Réessayez." : "Not sent. Try again." }[f.state] || "";
+    const btn = (rate, icon, label) => `<button type="button" class="fb-btn" data-rate="${rate}" aria-pressed="${f.rating === rate}" aria-label="${label}" title="${label}">${icon}</button>`;
+    let html = `<div class="fb" data-turn="${esc(id)}">${btn("up", "👍", fr() ? "Bonne réponse" : "Good answer")}${btn("down", "👎", fr() ? "Mauvaise réponse" : "Bad answer")}`
+      + `<span class="fb-note" role="status">${esc(note)}</span>`;
+    if (f.rating === "down" && f.open) {
+      const picked = new Set(f.reasons || []);
+      html += `<div class="fb-more"><span class="small">${fr() ? "Qu'est-ce qui n'allait pas ?" : "What went wrong?"}</span><div class="fb-reasons">`
+        + REASONS.map(([key, en, frl]) => `<button type="button" data-reason="${key}" aria-pressed="${picked.has(key)}">${esc(fr() ? frl : en)}</button>`).join("")
+        + `</div><label class="sr-only" for="fb-${esc(id)}">${fr() ? "Commentaire" : "Comment"}</label>`
+        + `<textarea id="fb-${esc(id)}" class="fb-comment" rows="2" maxlength="300" placeholder="${fr() ? "Un commentaire ? (facultatif)" : "Anything to add? (optional)"}">${esc(f.comment || "")}</textarea>`
+        + `<button type="button" class="c-btn fb-send" data-fbsend="1">${fr() ? "Envoyer" : "Send"}</button></div>`;
+    }
+    return html + "</div>";
+  }
+  function fbMsg(id) { return S.msgs.find((m) => m.payload && m.payload.turn_id === id); }
+  function fbRender(m) {
+    const el = [...thread.querySelectorAll(".fb[data-turn]")].find((x) => x.dataset.turn === m.payload.turn_id);
+    if (el) el.outerHTML = fbHtml(m);
+  }
+  async function fbSend(m) {
+    const f = m.fb;
+    f.state = "sending";
+    fbRender(m);
+    let status = 0;
+    try {
+      const res = await fetch("/ask/feedback", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ turn_id: m.payload.turn_id, rating: f.rating, reasons: f.rating === "down" ? f.reasons || [] : [],
+          comment: f.rating === "down" ? (f.comment || "").slice(0, 300) : "" }) });
+      status = res.status;
+    } catch (e) { /* offline */ }
+    if (status === 401) { started = false; showGate("login", "Your session ended. Enter the password again."); return; }
+    f.state = status === 204 ? "sent" : "error";
+    fbRender(m);
+    save();
+  }
+  function onFeedback(e, el) {
+    const m = fbMsg(el.dataset.turn);
+    if (!m) return;
+    const box_ = el.querySelector(".fb-comment");
+    m.fb = m.fb || {};
+    if (box_) m.fb.comment = box_.value;
+    const rate = e.target.closest("[data-rate]"), reason = e.target.closest("[data-reason]");
+    if (rate) {
+      m.fb.rating = rate.dataset.rate;
+      m.fb.open = m.fb.rating === "down";
+      fbSend(m);                                   // the rating counts at once; reasons and a comment replace it later
+    } else if (reason) {
+      const set = new Set(m.fb.reasons || []);
+      set.has(reason.dataset.reason) ? set.delete(reason.dataset.reason) : set.add(reason.dataset.reason);
+      m.fb.reasons = REASONS.map((r) => r[0]).filter((k) => set.has(k));
+      fbRender(m);
+    } else if (e.target.closest("[data-fbsend]")) {
+      m.fb.open = false;
+      fbSend(m);
+    }
   }
   function renderAll() {
     thread.innerHTML = S.msgs.map(msgHtml).join("");
@@ -300,7 +379,8 @@
     $("chatSend").disabled = true;
     S.controller = new AbortController();
     try {
-      const { status, data } = await api("/ask", { ...body, state: S.state || {}, history: S.history.slice(-4), context: context() });
+      const { status, data } = await api("/ask", { ...body, state: S.state || {}, history: S.history.slice(-4), context: context(),
+        session_id: sessionId() });
       work.remove();
       if (status === 401) { started = false; showGate("login", "Your session ended. Enter the password again."); return; }
       if (status !== 200) { push({ who: "sys", text: data.error || "I couldn't answer that. Your filters didn't change." }); renderSuggestions(S.sugs); return; }
@@ -568,6 +648,8 @@
     send({ action });
   });
   thread.addEventListener("click", (e) => {
+    const fbEl = e.target.closest(".fb[data-turn]");
+    if (fbEl) { onFeedback(e, fbEl); return; }
     const go = e.target.closest("[data-go]");
     if (go) {
       if (go.dataset.go === "listings") window.setView("listings");

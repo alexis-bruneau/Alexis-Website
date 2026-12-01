@@ -1,0 +1,162 @@
+# Chat telemetry (listing chat)
+
+Logs every turn of the private listing chat on `/ottawa_active`, keeps the visitor's 👍/👎 attached to the turn it rates,
+and builds a local dashboard of both. Decision: D44 in [redfin/docs/DECISIONS.md](../redfin/docs/DECISIONS.md). Code:
+[app/chat_telemetry.py](../app/chat_telemetry.py), wired into `/ask` and `/ask/feedback` in [app/chat.py](../app/chat.py).
+Same storage account and the same pattern as the page-view analytics ([ANALYTICS.md](ANALYTICS.md)): a lazy
+`TableServiceClient`, one background writer thread, failures logged as the exception type only.
+
+## How a turn is logged
+
+1. `/ask` checks the cookie, the input and the limits first. A refusal there (400, 401, 415, 429 for the hourly / daily /
+   button limits, 503 "busy" or "no API key") does no work and writes nothing.
+2. Then the server makes a `turn_id` (`20261201T153012123456-1a2b3c4d`: UTC time to the microsecond + 8 random hex
+   characters, so ids sort by time and never collide).
+3. The turn runs. Its outcome is written whether it succeeds or fails: success (200), today's budget used up
+   (`BudgetExceeded`, 429), the model gave no usable JSON (`ModelOutputError`, 502), or any other exception (its class
+   name, 500). A refused button (`ValueError`, 400) writes nothing.
+4. The answer carries `turn_id` (also the error JSON of a failed turn). The page shows 👍/👎 under the answer and sends
+   the rating to `/ask/feedback` with that id.
+
+The rows are built in the request (microseconds of JSON work) and handed to a queue of at most 1,000; the writer thread
+sends them to Azure. A request never waits on Azure and never fails because of it. The stdout line of each turn (route,
+calls, tokens, cost, seconds, MLS numbers) is unchanged except that it now starts with `turn_id`.
+
+## Tables
+
+All three live in the storage account of `AZURE_STORAGE_CONNECTION_STRING` and are created on first use.
+PartitionKey = the turn's UTC date (`2026-12-01`), RowKey = `turn_id`, in all three.
+
+### `chatturns`: metadata, kept 365 days
+
+| Field | What |
+|---|---|
+| `turn_id`, `session_id` | the turn; a random id per browser tab (`sessionStorage`), kept only if it is 8-40 of `[A-Za-z0-9_-]`, else empty |
+| `created_at` | UTC time (ISO) |
+| `kind` | `message` (typed) or `action` (a button) |
+| `route` | the engine's route; for a button, the route the search took (`filters_only`, `rerank`, ...); empty on an error |
+| `cached`, `guard`, `verdict` | the result came from the cache; the code guard's reason (D37); the answer verdict (D41) |
+| `models` | JSON list of the models called |
+| `prompt_version` | JSON map `{purpose: version}` of the prompts used this turn (below) |
+| `app_version` | `APP_VERSION` env var, else `git rev-parse --short=12 HEAD`, else empty (the image has no `.git`) |
+| `calls`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `usd` | every call of the turn, including one that was billed and then failed |
+| `seconds` | the whole turn, server side |
+| `timings` | JSON `{step: seconds}` for `criteria`, `filters`, `bm25`, `rerank`, `answer`, `verify` (only the steps that ran) |
+| `matched`, `searched` | `counts.matched` / `counts.searched` |
+| `mls` | JSON list of the returned MLS numbers, at most 5 |
+| `error_type`, `http_status` | `BudgetExceeded`, `ModelOutputError`, another exception class, or empty; the status sent |
+
+**Prompt version**: for each model purpose (`criteria`, `rerank`, `answer`), the first 12 hex characters of
+`sha256(SYSTEM + json.dumps(SCHEMA, sort_keys=True))`, computed once at import (`llm.register_prompt`) and stored in
+every call's ledger record. Any edit to a system prompt or a schema gives a new version, so the dashboard can compare
+cost and 👎 rate before and after a prompt change.
+
+**Step timings**: the model steps come from each call's own timing; `engine.search` times the non-model steps
+(`filters` = retrieve + relax, `bm25`, `verify`) and returns them in `out["timings"]`. A cache hit reports none.
+
+### `chatcontent`: text, kept 30 days (180 if the turn has feedback)
+
+| Field | What |
+|---|---|
+| `kind` | as above |
+| `message` | the typed message after the 200-character cap |
+| `action` | the button's action JSON |
+| `headline`, `summary` | what the chat answered (the headline, or the clarify question) |
+| `answer` | the D41 answer JSON (verdict, text, quotes), when there is one |
+| `state` | the resulting search state (JSON); empty when the turn failed |
+
+Before saving, every field is **scrubbed**: email addresses become `[email]`, phone numbers `[phone]` (North American
+numbers with or without `+1`, spaces, dots, dashes or brackets; a longer run of digits such as a price or coordinates is
+left alone). Every field is cut far below the 64 KiB property limit (message 1,000 characters, text 4,000, JSON 16,000).
+
+### `chatfeedback`: one rating per turn, kept 365 days
+
+| Field | What |
+|---|---|
+| `rating` | `up` or `down`; a new rating of the same turn replaces the old one (upsert) |
+| `reasons` | comma-separated subset of `wrong_homes`, `missed_filter`, `wrong_fact`, `too_slow`, `other` (👎 only) |
+| `comment` | optional, at most 300 characters, scrubbed like the content |
+| `created_at` | UTC time of the latest rating |
+
+## `/ask/feedback`
+
+`POST {"turn_id", "rating", "reasons"?, "comment"?}` -> `204`. It requires the chat cookie, JSON only, and validates every
+field (400 otherwise). It accepts only turn ids **this process issued in the last 24 hours** (an in-memory map, at most
+20,000 ids, oldest forgotten first; 404 for any other id), so nobody can rate turns that do not exist. 30 ratings per
+minute per visitor (429 with `Retry-After`). The page sends a 👎 at once, then again with the reasons and the comment.
+
+## Never stored
+
+The IP address, the user agent, the cookie and the password are not written to any table (a test checks it). The
+message is stored only after scrubbing, and only for 30 days.
+
+## Switches
+
+| Env var | Effect |
+|---|---|
+| no `AZURE_STORAGE_CONNECTION_STRING` | everything is a no-op (tests, local runs): turn ids are still made and returned |
+| `CHAT_TELEMETRY=0` | everything is a no-op, also in production |
+| `CHAT_STORE_TEXT=0` | metadata and ratings only: no `chatcontent` rows and no feedback comments |
+| `APP_VERSION` | the version stored with each turn (proposed: the deploy sets it to the commit SHA, not done in this change) |
+
+The page shows "Conversations are kept for 30 days to improve answers." under the chat input.
+
+## The daily cap survives a restart
+
+`CHAT_DAILY_USD` is checked against an in-memory ledger. On the first turn after a start, `ChatService.seed_spend` adds
+today's `usd` sum from `chatturns` to that ledger, once. If the read fails, the chat keeps working and the cap counts this
+process's turns only (as before).
+
+## Dashboard
+
+```bash
+python scripts/chat_dashboard.py               # last 30 days, from Azure (AZURE_STORAGE_CONNECTION_STRING in the env or .env)
+python scripts/chat_dashboard.py --days 7
+python scripts/chat_dashboard.py --sample      # generated fake rows: no Azure needed
+python scripts/chat_dashboard.py --no-open     # write the file only
+```
+
+Read-only (it never creates a table). Writes one self-contained HTML file, `redfin/output/chat_dashboard.html`
+(gitignored, no external scripts), and opens it. It shows: turns, conversations (session ids), total $, $/turn mean and
+p95, latency p50/p95, error rate, feedback rate and 👍 share; turns, cost and errors per day; per route and per prompt
+version: turns, mean cost, latency, errors and 👎 rate (👎 / rated turns); per step p50/p95; the reason counts; the
+latest 50 👎 or errored turns with message, answer, state, MLS, reasons and comment (rows expand). The numbers come from
+`summarize()` (pure, tested).
+
+## Retention (purge)
+
+```bash
+python scripts/chat_purge.py --dry-run     # count what is due
+python scripts/chat_purge.py               # delete it
+```
+
+Deletes `chatcontent` older than 30 days (180 when the turn has feedback), and `chatturns` and `chatfeedback` older than
+365 days ("older than N days" = the turn's UTC date is before today − N). The selection is `chat_telemetry.purge_plan`
+(pure, tested).
+
+**Where it should run (proposed, not in this change):** once a day as a last step of `.github/workflows/daily_scrape.yml`,
+after the daily run, with the same `AZURE_STORAGE_CONNECTION_STRING` secret:
+
+```yaml
+      - name: Chat telemetry retention
+        if: always()
+        run: |
+          pip install "azure-data-tables>=12.5"
+          python scripts/chat_purge.py
+```
+
+That workflow installs only `./redfin`, which does not include `azure-data-tables` (it is in the web app's
+`requirements.txt`), hence the extra install. Until it runs, rows are kept longer than the stated retention, so it should
+be added before relying on the 30-day promise.
+
+## Known limits
+
+- **Async writes**: rows wait in memory for the writer thread. A crash or a kill loses the rows still queued (typically
+  the last few turns), and those turns' cost is then missing from the spend seed after the restart.
+- **One replica, one worker**: the issued-turn map, the rate limits and the seeded ledger are per process (D24/D28). With
+  more replicas, feedback for a turn answered by another replica would be refused, and each replica would seed the full
+  day's spend and then count on its own.
+- **A restart forgets the issued turn ids**: an answer shown before a redeploy can no longer be rated (404).
+- **The seed is read once**: spend written by another process later the same day is not added.
+- The scrubbing is a regex: it catches the usual email and North American phone forms, not every way to write them, and
+  no names or street addresses (a typed address of a listing is expected text here).
