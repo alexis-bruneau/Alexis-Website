@@ -1,0 +1,73 @@
+name: Tests
+
+# Both test suites on every pull request to master and every push to it.
+# Offline and secretless: the tests use fake model and storage clients, so the workflow sets no ANTHROPIC_API_KEY and no
+# AZURE_STORAGE_CONNECTION_STRING and needs the network for pip only. A test that needs either is a bug.
+# Branch protection should require both jobs ("Redfin tests", "Web tests"). A push to master runs them but does not hold
+# back the deploy workflows, so the required checks on the pull request are what guards master.
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces its running tests; runs on master are always finished.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  redfin:
+    name: Redfin tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"          # the Dockerfile's python:3.10-slim
+          cache: pip
+          cache-dependency-path: redfin/pyproject.toml
+
+      - name: Install the redfin package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "./redfin[dev]"
+
+      - name: Run the tests
+        run: python -m pytest redfin
+
+  web:
+    name: Web tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      # The same steps as the Dockerfile (requirements, then the redfin package without its scraper dependencies), plus
+      # pytest. Werkzeug is held below 3 here only: Flask 2.3.2's test client reads werkzeug.__version__, which Werkzeug 3
+      # removed. In requirements.txt the pin would move the image from Werkzeug 3.x back to 2.3.x and lose security
+      # fixes made only in 3.x (for example CVE-2024-49767). Remove this line once Flask is upgraded.
+      - name: Install the web app
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pytest "Werkzeug<3"
+          python -m pip install --no-deps -e ./redfin
+
+      - name: Run the tests
+        run: python -m pytest tests
