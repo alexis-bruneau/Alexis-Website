@@ -314,6 +314,51 @@ def test_daily_ledger_counts_today_only():
     assert ledger.total() == 0.0             # a new UTC day: yesterday's spend no longer counts
 
 
+# ---------------- questions about one home (D41) ------------------------------------------------------------------
+
+class HomeQuestion:
+    """The criteria call says "a question about the selected home"; the answer call quotes the listing."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def create(self, **kwargs):
+        from redfin.search import answer
+        self.calls += 1
+        if kwargs["system"][0]["text"] == answer.SYSTEM:
+            out = {"verdict": "yes", "answer": "Yes, it has a garage.", "quotes": ["Garage: yes", "a sauna"]}
+        else:
+            out = criteria.to_wire(None)
+            out.update(focus={"kind": "selected", "rank": 0, "address": ""}, home_question=True)
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps(out))], stop_reason="end_turn",
+                               usage=SimpleNamespace(input_tokens=1000, output_tokens=100, cache_read_input_tokens=0,
+                                                     cache_creation_input_tokens=0))
+
+
+@pytest.mark.parametrize("allow, route", [(True, "home_answer"), (False, "one_home")])
+def test_home_question_over_the_web(allow, route):
+    client, service, counting, logs = make(allow_answers=allow)
+    counting.messages = HomeQuestion()
+    login(client)
+    data_ = ask(client, {"message": "does it have a garage?", "context": {"selected_mls": "A1"}}).get_json()
+    assert data_["route"] == route and data_["select_mls"] == "A1"
+    if allow:
+        assert data_["answer"] == {"verdict": "yes", "text": "Yes, it has a garage.",
+                                   "quotes": [{"text": "Garage: yes", "source": "field"}]}
+        assert data_["headline"] == "Yes, it has a garage." and "issues" not in data_
+        logged = json.loads(logs[-1])
+        assert logged["verdict"] == "yes" and logged["calls"] == 2 and "garage" not in logs[-1].lower()
+    else:
+        assert data_["answer"] is None and data_["home"] and counting.messages.calls == 1
+
+
+def test_answers_are_off_unless_switched_on(monkeypatch):
+    monkeypatch.delenv("CHAT_ANSWERS", raising=False)
+    assert chat.ChatService.from_env().allow_answers is False
+    monkeypatch.setenv("CHAT_ANSWERS", "1")
+    assert chat.ChatService.from_env().allow_answers is True
+
+
 # ---------------- the map app: /active-points takes the chat's results; pages unchanged ---------------------------
 
 @pytest.fixture(scope="module")

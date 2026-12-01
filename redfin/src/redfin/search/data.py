@@ -7,6 +7,7 @@ Tables (silver, read-only):
     silver/active/listings.parquet           the map's snapshot (key mls)
     silver/active/listing_features.parquet   typed D32 fields (key mls)
     silver/active/listing_text.parquet       full description, highlight tags (key mls)
+    silver/active/listing_attributes.parquet every amenity value of the page (key mls): evidence for answers (D41)
     silver/property_location.parquet         walk/transit scores, nearest rail/grocery/park, schools (key property_id)
     silver/<YYYY-MM>/listed_properties.parquet   the sold map's sales, for market statistics (stats.py); every month file
 
@@ -33,7 +34,10 @@ BLOBS = {
     "features": "silver/active/listing_features.parquet",
     "text": "silver/active/listing_text.parquet",
     "location": "silver/property_location.parquet",
+    "attributes": "silver/active/listing_attributes.parquet",
 }
+OPTIONAL_LOCAL = ("attributes",)                      # a local copy made before D41 may not have it
+SKIP_ATTRIBUTES = {"List AOR", "Raw Mls Property Sub Type"}     # administrative: nothing a buyer asks about
 LOCAL_DIR = config.PROJECT_DIR / "data" / "search_cache"
 
 FEATURE_COLUMNS = ["sub_type", "tax_annual", "assoc_fee", "parking_total", "stories", "basement_finished",
@@ -52,7 +56,8 @@ SOLD_LOCAL = "sold__listed_properties.parquet"
 
 def local_tables(directory=LOCAL_DIR):
     directory = Path(directory)
-    out = {key: pd.read_parquet(directory / local_name(blob)) for key, blob in BLOBS.items()}
+    out = {key: pd.read_parquet(directory / local_name(blob)) for key, blob in BLOBS.items()
+           if key not in OPTIONAL_LOCAL or (directory / local_name(blob)).exists()}
     if (directory / SOLD_LOCAL).exists():
         out["sold"] = pd.read_parquet(directory / SOLD_LOCAL)
     return out
@@ -96,14 +101,30 @@ class Corpus:
     unplaced: int = 0                    # active listings without coordinates (on no map, not searchable)
     sold: pd.DataFrame = None            # sales for market statistics (stats.build_sold_frame); None when not loaded
     stats: dict = field(default_factory=dict)
+    attributes: dict = field(default_factory=dict)       # mls -> [(label, "value, value")] (attribute_map)
 
     @property
     def size(self):
         return len(self.frame)
 
 
+def attribute_map(attributes):
+    """listing_attributes rows -> {mls: [(label, "value, value")]}, labels and values in page order, no repeats."""
+    if attributes is None or not len(attributes):
+        return {}
+    grouped = {}
+    for mls, label, value in zip(attributes["mls"].astype(str), attributes["label"], attributes["value_raw"]):
+        value = " ".join(str(value).split())
+        if not isinstance(label, str) or label in SKIP_ATTRIBUTES or value in ("", "nan"):
+            continue
+        values = grouped.setdefault(mls, {}).setdefault(label, [])
+        if value not in values:
+            values.append(value)
+    return {mls: [(label, ", ".join(values)) for label, values in labels.items()] for mls, labels in grouped.items()}
+
+
 def build_corpus(tables, neighbourhoods=None):
-    """Pure: the four tables -> Corpus. Same tables, same corpus."""
+    """Pure: the tables -> Corpus. Same tables, same corpus."""
     neighbourhoods = neighbourhoods or nbh.load_neighbourhoods()
     frame, unplaced = prepare_active_frame(tables["listings"])
     frame = nbh.with_neighbourhood(frame, neighbourhoods)
@@ -141,6 +162,7 @@ def build_corpus(tables, neighbourhoods=None):
     corpus = Corpus(frame=frame, bm25=BM25(documents), cards=[], neighbourhoods=neighbourhoods, as_of=as_of,
                     unplaced=unplaced)
     corpus.cards = [cards.render(row) for row in frame.to_dict("records")]
+    corpus.attributes = attribute_map(tables.get("attributes"))
     if tables.get("sold") is not None:
         corpus.sold = stats.build_sold_frame(tables["sold"], neighbourhoods)
     corpus.stats = {"listings": len(frame), "with_text": int(frame["has_text"].sum()),

@@ -2,7 +2,9 @@
 
     ui_action      a button ("Cheaper", a chip's x, a clarify option, undo, the filter panel): no criteria call
     command        "undo" / "start over" typed in words: the client applies it (it holds the state history)
-    one_home       a question about one home ("tell me about the cheapest one", a clicked pin): facts from its row
+    one_home       "tell me about" one home ("the cheapest one", a clicked pin): a fact sheet from its row
+    home_answer    a specific question about one home ("does it have a pool?"): answered from its listing, with quotes
+                   checked in code (answer.py, D41). Off in the web chat unless CHAT_ANSWERS=1 (then one_home)
     market_stats   a question about SOLD homes (average/median price, count, days on market, sold vs asking): numbers
                    computed in code from the sold data (stats.py), no listing search, no rerank
     clarify        nothing to search on: one question back, no search
@@ -24,7 +26,8 @@ from redfin.search.criteria import BOOL_KEYS, NUMBER_KEYS, empty_state, has_anch
 
 MAX_RESULTS = 5
 
-PRE_SEARCH = ("command", "one_home", "market_stats", "off_topic", "clarify", "fair_housing", "unanswerable")
+PRE_SEARCH = ("command", "one_home", "home_answer", "market_stats", "off_topic", "clarify", "fair_housing",
+              "unanswerable")
 SEARCH_KEYS = (*NUMBER_KEYS, *BOOL_KEYS, "ptypes", "sub_types", "areas", "soft", "school")
 ROUTES = ("ui_action", *PRE_SEARCH, "no_match", "filters_only", "few_matches", "rerank")
 
@@ -48,7 +51,7 @@ def pre_search_route(state, previous=None):
     if state.get("command"):
         return "command"
     if state.get("focus"):
-        return "one_home"
+        return "home_answer" if state.get("home_question") else "one_home"
     if state.get("market"):
         return "market_stats"
     if state.get("off_topic") and (not search_changed(state, previous) or not has_search(state)):

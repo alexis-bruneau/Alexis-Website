@@ -62,12 +62,37 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 - Evaluated it with a 30-request held-out eval: code checks for everything verifiable and a batched Opus judge (checked against
   50 hand grades, 100% within one grade) for subjective wishes; 0 invented listings or filter violations, precision@5 0.80 vs
   0.67 for BM25 alone, for $0.45, which kept the 20x cheaper model.
+- Built grounded question answering over a home listing (lookup by key, structured verdict, every shown citation checked
+  in code) behind a feature flag, with a 105-question evaluation: 94% verdict accuracy on 36 held-out questions and no
+  invalid citations; kept switched off because one unsupported answer missed the release bar.
 - Built a read-time sell-time curve (share of comparable sales closed by day N, 180-day window anchored on the latest sale, suppressed
   below 20 sales) and documented its survivorship bias rather than presenting it as a listing-time estimate.
 
 ---
 
 ## Log
+
+### 2026-11-30 — Grounded question answering about one listing, with citations checked in code
+**Area:** architecture
+**Decision / what:** Added a retrieval-augmented answer step to the listing chat. The router sends a specific question about
+one home to a path that fetches that home's structured facts, its amenity attributes and its description by key, asks
+Claude Haiku for a structured verdict (yes / partly / no / value / not stated / refuse), one sentence and verbatim quotes,
+then checks the result in code: a quote must be an exact substring of the home's data, an affirmative or negative verdict
+without a valid quote becomes "the listing doesn't say", and a sentence with a number the data lacks or a fair-housing term
+is replaced. Built an evaluation of 105 hand-verified questions with a third held out, scoring verdict accuracy,
+"not stated" accuracy, unsupported answers and citation validity.
+**Why / trade-offs:** one listing is about 1,250 tokens, so a key lookup beats a vector index (no embeddings until recall
+across listings is measured and falls short). The substring check proves a quote exists, not that it supports the answer,
+which is why the evaluation counts unsupported answers. Ships behind a flag that stays off until the targets are met.
+**Tech:** Python, Claude Haiku 5.5 structured outputs, Flask, pandas / Parquet, pytest.
+**Impact:** first tuning run (69 questions, Claude Haiku 5.5): 0 unsupported answers, 0 invalid citations, verdict
+accuracy 0.855 against a 0.9 target, $0.025 for the run, p95 latency 4.2 s. Second tuning run after label and instruction
+changes: 0.942, with 1 unsupported answer (target 0). Third run: 0.928 with 2, which traced to inconsistent labels for
+related evidence. After one labelling rule, tuning met all targets (0.957, 0 unsupported). The single held-out run
+(36 questions) scored 0.944 with 0 invalid citations but 1 unsupported answer, missing two targets, so the feature stays
+off.
+**Refs:** D41 in [redfin/docs/DECISIONS.md](../redfin/docs/DECISIONS.md), `redfin/src/redfin/search/answer.py`,
+`redfin/src/redfin/search/eval/qa.py`, branch `feature/home-qa`
 
 ### 2026-11-29 — An LLM-judged eval with held-out requests decides the ranking model
 **Area:** algorithm
