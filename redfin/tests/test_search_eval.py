@@ -13,12 +13,18 @@ REQS = json.loads(harness.REQUESTS.read_text(encoding="utf-8"))["requests"]
 
 # ---------------- the request set ----------------------------------------------------------------------------------
 
+D36_IDS = {*(f"F{i}" for i in range(1, 9)), *(f"S{i}" for i in range(1, 11)), "C1", "C2", "C3", "FR1", "FR2", "N1", "N2",
+           "U1", "U2", "H1", "H2", "H3"}
+
+
 def test_request_set_has_the_agreed_mix_and_holdouts():
-    assert len(REQS) == 30 and len({r["id"] for r in REQS}) == 30
-    assert Counter(r["category"] for r in REQS) == {"filters": 8, "soft": 10, "chain": 3, "french": 2, "no_match": 2,
-                                                    "unanswerable": 2, "fair_housing": 3}
-    held = [r for r in REQS if r["holdout"]]
-    assert len(held) == 10 and {r["category"] for r in held} == {r["category"] for r in REQS}   # every category held out
+    assert len({r["id"] for r in REQS}) == len(REQS)          # ids unique (cases promoted by chat_triage.py, D45, add more)
+    d36 = [r for r in REQS if r["id"] in D36_IDS]
+    assert len(d36) == 30
+    assert Counter(r["category"] for r in d36) == {"filters": 8, "soft": 10, "chain": 3, "french": 2, "no_match": 2,
+                                                   "unanswerable": 2, "fair_housing": 3}
+    held = [r for r in d36 if r["holdout"]]
+    assert len(held) == 10 and {r["category"] for r in held} == {r["category"] for r in d36}   # every category held out
 
 
 def test_every_expectation_uses_real_routes_and_keys():

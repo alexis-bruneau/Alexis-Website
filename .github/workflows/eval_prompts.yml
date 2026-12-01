@@ -1,0 +1,112 @@
+name: Chat eval (prompt change)
+
+# Re-runs the listing chat's eval when a pull request to master changes a prompt, and fails on a regression (D45).
+#   1. No API: compare llm.prompt_versions() on the PR head and on the merge base. Unchanged -> pass ("prompts unchanged"),
+#      unless the PR has the label run-evals.
+#   2. Download the frozen eval corpus from the private redfin-eval container (read-only SAS), check its hashes.
+#   3. Run the 10-request CI subset with Haiku, code checks only, capped at $0.10 (estimate first; abort over the cap).
+#   4. Compare with redfin/src/redfin/search/eval/scores/ci-baseline.json; the job summary shows the table.
+# Never on push, never on a schedule. PRs from forks get no secrets and are skipped (pass).
+# Secrets (Settings > Secrets and variables > Actions): ANTHROPIC_API_KEY, EVAL_SNAPSHOT_SAS_URL. Setup and rollback:
+# redfin/docs/LISTING_AGENT.md, "Eval in CI". The log and summary hold ids, check names and counts only, never listing text.
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - 'redfin/src/redfin/search/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chat-eval-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    # Adding any other label does not re-run the eval.
+    if: github.event.action != 'labeled' || github.event.label.name == 'run-evals'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SEARCH_LEDGER_FILE: ${{ github.workspace }}/../eval-ledger.jsonl   # a fresh ledger each run, outside the checkout
+    steps:
+      - name: Skip pull requests from forks (they get no secrets)
+        id: fork
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          THIS_REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REPO" != "$THIS_REPO" ]; then
+            echo "### Chat eval: skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "Pull request from a fork: GitHub gives it no secrets, so the eval cannot run. A maintainer can re-run the change from a branch of this repository." >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout (full history, for the merge base)
+        if: steps.fork.outputs.skip == 'false'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        if: steps.fork.outputs.skip == 'false'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install the redfin package (with the search extra)
+        if: steps.fork.outputs.skip == 'false'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./redfin[search]"
+
+      - name: Compare prompt versions (head vs merge base, no API)
+        if: steps.fork.outputs.skip == 'false'
+        id: prompts
+        env:
+          FORCE: ${{ contains(github.event.pull_request.labels.*.name, 'run-evals') }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base_sha=$(git merge-base "origin/$BASE_REF" HEAD)
+          git worktree add --detach ../base "$base_sha"
+          python -m redfin.search.eval.ci versions --out ../head_versions.json
+          python -m redfin.search.eval.ci versions --src ../base/redfin/src --out ../base_versions.json
+          force=""
+          if [ "$FORCE" = "true" ]; then force="--force"; fi
+          python -m redfin.search.eval.ci diff ../base_versions.json ../head_versions.json $force
+
+      - name: Check the secrets are set
+        if: steps.prompts.outputs.run == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          EVAL_SNAPSHOT_SAS_URL: ${{ secrets.EVAL_SNAPSHOT_SAS_URL }}
+        run: |
+          missing=0
+          for name in ANTHROPIC_API_KEY EVAL_SNAPSHOT_SAS_URL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The GitHub secret $name is not set (Settings > Secrets and variables > Actions; redfin/docs/LISTING_AGENT.md, Eval in CI)."
+              missing=1
+            fi
+          done
+          exit $missing
+
+      - name: Download the frozen eval corpus (read-only SAS)
+        if: steps.prompts.outputs.run == 'true'
+        env:
+          EVAL_SNAPSHOT_SAS_URL: ${{ secrets.EVAL_SNAPSHOT_SAS_URL }}
+        run: python -m redfin.search.eval.ci fetch-snapshot
+
+      - name: Run the CI subset and compare with the baseline (cap $0.10)
+        if: steps.prompts.outputs.run == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python -m redfin.search.eval.ci run --max-usd 0.10 --base-versions ../base_versions.json
+
+      - name: Delete the corpus from the runner
+        if: always() && steps.prompts.outputs.run == 'true'
+        run: rm -rf redfin/data/eval_snapshot

@@ -123,6 +123,39 @@ version: turns, mean cost, latency, errors and 👎 rate (👎 / rated turns); p
 latest 50 👎 or errored turns with message, answer, state, MLS, reasons and comment (rows expand). The numbers come from
 `summarize()` (pure, tested).
 
+## Triage: 👎 turns -> candidate eval cases (D45)
+
+```bash
+python scripts/chat_triage.py                    # last 14 days -> redfin/output/eval_candidates.json (gitignored)
+python scripts/chat_triage.py --days 30
+python scripts/chat_triage.py --sample           # the dashboard's fake rows, no Azure -> eval_candidates.sample.json
+python scripts/chat_triage.py --promote cand-1a2b3c4d,cand-5e6f7a8b [--yes]
+```
+
+Read-only on Azure, like the dashboard (the telemetry readers never create a table). It takes every turn with a 👎 or
+an `error_type`, joins its `chatcontent` row (message, state) and `chatfeedback` row (reasons, comment), and writes one
+candidate per turn in the exact `requests.json` shape (`id`, `category`, `holdout`, `turns: [{message, expect}]`) plus
+`provenance` (turn_id, date, rating, reasons, comment, error type, route, prompt versions, MLS):
+
+- **expect** is prefilled from what the chat did (its route, the hard criteria and wishes of the search state after the
+  turn, language, steering) and carries `"TODO"`. For a 👎 that is usually the wrong answer: correct it to what the
+  chat should have done, then delete `TODO`.
+- **Chains**: when earlier turns of the same conversation (same `session_id`, each within 30 minutes of the next) came
+  before it, the candidate holds up to 3 turns (category guessed as `chain`). A button action or a turn without text
+  breaks the chain, and only the turns after it are kept.
+- **Skipped**: button actions (the eval replays typed messages only), turns whose text is gone (purged after 30 days, or
+  `CHAT_STORE_TEXT=0`), turns already in the candidates file, and message sequences already in `requests.json`.
+- **Promote** refuses a candidate that still has `TODO`, a route that is not a route, an unknown criteria key or an
+  unknown category; gives it the next free id of its category (F9, C4, FR3, ...); prints every message and expect and
+  asks before writing; appends only id, category, holdout and turns to `requests.json`, never the provenance or the
+  comment. The candidate stays in the gitignored file marked `promoted_as`, which is how the same turn is never proposed
+  again (requests.json holds no turn ids). The messages were scrubbed of emails and phone numbers when logged; read them
+  for anything else personal before saying yes.
+- New cases are not in the CI subset (`redfin.search.eval.ci.CI_IDS`) until you add them there and refresh the CI
+  baseline (redfin/docs/LISTING_AGENT.md, "Eval in CI").
+
+The selection, join, chains, dedupe and promote are pure functions tested in `tests/test_chat_triage.py`.
+
 ## Retention (purge)
 
 ```bash

@@ -5,6 +5,15 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Eval in CI and chat triage** (D45, branch `feature/eval-ci`, 2026-12-01, tested offline and with 3 real Haiku runs
+  of the CI subset, not merged): `.github/workflows/eval_prompts.yml` re-runs 10 phase b requests (code checks only,
+  capped at $0.10, about $0.02 measured) on a PR to master that changes a prompt, and fails when it does worse than
+  `search/eval/scores/ci-baseline.json`. The corpus is the D36 snapshot in the private container `redfin-eval`, read
+  with a read-only SAS. **Not active until the one-time setup** (LISTING_AGENT.md, "Eval in CI": `publish-snapshot`,
+  `make-sas`, secrets `ANTHROPIC_API_KEY` and `EVAL_SNAPSHOT_SAS_URL`, label `run-evals`). Baseline on master's prompts:
+  2 criteria failures (C3.3, H1.1, stable across 3 runs), everything else 0. `python scripts/chat_triage.py [--days 14]
+  [--sample]` turns 👎 / errored turns into candidate cases (gitignored); `--promote` moves labelled ones into
+  requests.json. Doc: docs/CHAT_TELEMETRY.md, "Triage".
 - **Chat telemetry** (D44, branch `feature/chat-telemetry`, 2026-12-01, tested offline and on a local run without
   Azure, not yet deployed): every chat turn that does work gets a `turn_id` and goes to Azure Tables `chatturns`
   (metadata, 365 days) and `chatcontent` (scrubbed text, 30 days; 180 with feedback); 👍/👎 with reason chips and a

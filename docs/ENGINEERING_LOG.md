@@ -68,12 +68,40 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 - Instrumented the LLM chat for production evaluation: every turn logged with a server-issued id, hashed prompt versions,
   per-step latency and cost, user feedback joined by that id, text scrubbed and kept 30 days against a year of metadata,
   and a self-contained dashboard comparing prompt versions by cost and thumbs-down rate.
+- Added a prompt-change regression gate to CI for the LLM chat: prompts versioned by hash, a code-graded eval on a
+  frozen, hash-verified corpus re-run only when a prompt changes, a retry rule against sampling noise and a hard dollar
+  cap (about $0.02 per run), plus a script that turns thumbs-down production turns into labelled eval cases.
 - Built a read-time sell-time curve (share of comparable sales closed by day N, 180-day window anchored on the latest sale, suppressed
   below 20 sales) and documented its survivorship bias rather than presenting it as a listing-time estimate.
 
 ---
 
 ## Log
+
+### 2026-12-01 — Prompt-change regression gate for the LLM chat, and a feedback-to-eval-case loop
+**Area:** devops
+**Decision / what:** A GitHub Actions job on pull requests hashes every prompt (system text + output schema) on the PR and
+on the merge base, in separate interpreters, and only when one differs re-runs a fixed 10-request subset of the chat's
+eval against real Claude Haiku: code checks only (extracted criteria vs gold, route, invented listings, filter
+violations, language, quote substring). It compares the result with a committed aggregate baseline and posts a table to
+the job summary. A failing request is re-run once and a check counts only if it fails twice. A hard dollar cap is checked
+on the worst-case estimate before any call. The corpus is a hash-verified frozen snapshot kept in a private storage
+container, read through a SAS with read permission only, tied to a revocable stored access policy. A companion script
+turns thumbs-down and errored production turns (D44 telemetry) into candidate eval cases, rebuilding multi-turn
+conversations, and promotes hand-labelled ones into the committed request set without their provenance.
+**Why / trade-offs:** eval cost and flakiness decide whether a gate gets kept or switched off: gating on a prompt hash
+instead of on every file change keeps most PRs free, code-graded checks avoid paying for an LLM judge per PR, and the
+retry rule absorbs sampling noise without averaging many runs. A frozen corpus makes scores comparable across runs;
+freezing in the job from live data would have meant running base and PR side by side at twice the cost, with a
+write-capable credential in a PR workflow. A separate container limits what the CI secret can read. Ten requests catch
+a broken prompt, not small quality changes; the full eval still decides releases.
+**Tech:** GitHub Actions (path filter, labels, job summaries, git worktree), Python, Azure Blob SAS + stored access
+policy, Claude Haiku 5.5 via the Anthropic SDK, pytest.
+**Impact:** about $0.02 per prompt-changing PR measured (cap $0.10, $0 when prompts are unchanged); across 3 runs on the
+same prompts the gated metrics were identical, with 1 of 10 requests flaky and absorbed by the retry. Regressions
+caught: TBD (none yet). 41 new offline tests.
+**Refs:** D45 in [redfin/docs/DECISIONS.md](../redfin/docs/DECISIONS.md), `.github/workflows/eval_prompts.yml`,
+`redfin/src/redfin/search/eval/ci.py`, `scripts/chat_triage.py`, branch `feature/eval-ci`
 
 ### 2026-12-01 — LLM chat telemetry: per-turn logs, feedback joined by id, prompt versioning, tiered retention
 **Area:** architecture

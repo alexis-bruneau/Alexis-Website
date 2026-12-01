@@ -15,6 +15,65 @@ only what the quotes support. Evaluation: `python -m redfin.search.eval.qa`. Off
 it meets its targets. Next, in order: measure recall of the search shortlist, then questions across several homes, then
 streaming.
 
+## Eval in CI (2026-12-01, D45)
+
+`.github/workflows/eval_prompts.yml` re-runs part of the phase b eval on a pull request to master that touches
+`redfin/src/redfin/search/**` **and** changes a prompt (`llm.prompt_versions()` on the PR vs the merge base; the label
+`run-evals` forces a run). Never on push or a schedule. Logic: `python -m redfin.search.eval.ci` (pure parts tested in
+`redfin/tests/test_eval_ci.py`).
+
+- **Corpus**: the D36 snapshot (2,171 listings as of 2026-11-28), frozen in the private container `redfin-eval` under
+  `snapshots/2026-11-28/`, downloaded with a read-only SAS and checked file by file against the hashes in the baseline.
+  Deleted from the runner at the end. Never committed, never an Actions artifact.
+- **Subset** (`ci.CI_IDS`): F1, F5, S1, C1, C3, FR1, FR2, N1, H1, H3 (10 requests, 14 turns; filters, a soft wish, two
+  3-turn chains, French, no match, fair housing; 3 held out, allowed because nothing is tuned on CI output).
+- **Checks**: code only (criteria vs gold, route, invented MLS, filter violations, language, quote substring check, model
+  errors). No Opus judge, no batches, no Sonnet. A request with a failure runs once more; a check counts only when it
+  fails both times.
+- **Fails when**: any invented MLS or filter violation; criteria failures, route mismatches, language errors, bad quotes
+  or errors above `scores/ci-baseline.json`.
+- **Cost**: estimate $0.0165 per run, $0.033 worst case (every request retried); measured $0.015 to $0.021 (3 runs).
+  Cap $0.10 (`--max-usd`): the estimate is checked first, and the run stops before a turn that would pass the cap (it can
+  go over by at most one turn's cost, about $0.005).
+- **Baseline** (2026-12-01, master's prompts): 0 invented, 0 violations, 0 route, language, quote or model errors;
+  **2 criteria failures, C3.3 and H1.1**. They failed on every attempt (6 of 6 each, over 3 runs) and have been on master
+  since prompt changes after D36. Not investigated here.
+
+### Setup (once, by hand)
+
+1. Freeze the corpus to Azure (from the repo root, `.env` holding `AZURE_STORAGE_CONNECTION_STRING`; needs the local
+   snapshot in `redfin/data/eval_snapshot/`):
+   `python -m redfin.search.eval.ci publish-snapshot`. It creates the private container `redfin-eval` if missing,
+   uploads the 6 parquet files and `manifest.json` (never overwriting a blob), and sets the stored access policy
+   `ci-read` (read only, 365 days).
+2. `python -m redfin.search.eval.ci make-sas --out eval_sas.txt` writes the SAS URL to that file (it is not printed).
+3. GitHub > the repository > Settings > Secrets and variables > Actions > New repository secret:
+   name `EVAL_SNAPSHOT_SAS_URL`, value the whole line in `eval_sas.txt`. Then delete `eval_sas.txt`.
+4. Same page, new secret `ANTHROPIC_API_KEY`: an Anthropic API key. Best: a separate key for CI in a workspace with its
+   own monthly spend limit (console.anthropic.com > Settings > Workspaces / Limits), so a leak or a loop is bounded
+   there too.
+5. Issues > Labels > New label: `run-evals`.
+
+Until steps 3 and 4 are done, a prompt-changing PR fails at "Check the secrets are set" with the name of the missing
+secret. A PR that does not change a prompt passes without needing either. PRs from forks are skipped (they get no
+secrets).
+
+### Upkeep
+
+- **After merging a prompt change**: refresh the baseline on master's prompts, `python -m redfin.search.eval.ci run
+  --write-baseline` (about $0.02), and commit `scores/ci-baseline.json` in a PR. The job summary warns when the
+  baseline was made on other prompts than the merge base's.
+- **Changing the subset** (`CI_IDS`): refresh the baseline in the same PR (the run refuses a baseline made on another
+  subset).
+- **New corpus**: `python -m redfin.search.eval freeze --force`, `publish-snapshot` (a new `snapshots/<as_of>/`
+  folder), then `run --write-baseline`. The baseline names its `as_of`, so CI downloads the matching folder.
+- **The SAS expires** after 365 days (the download step then fails with "expired?"): run `publish-snapshot` again (it
+  resets the policy) and `make-sas`, and update the secret.
+- **Revoke the SAS**: Azure portal > the storage account > Containers > `redfin-eval` > Access policy > delete
+  `ci-read` (every SAS made from it stops working; the account key is not touched).
+- **Switch it off**: Actions > "Chat eval (prompt change)" > Disable workflow, or delete
+  `.github/workflows/eval_prompts.yml`.
+
 ## Phase b results (2026-11-29, D36)
 
 30 requests (36 turns, 10 requests held out) on a frozen snapshot of 2,171 active listings (as of 2026-11-28). Code
