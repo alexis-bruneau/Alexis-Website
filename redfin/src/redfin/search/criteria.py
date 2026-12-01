@@ -149,7 +149,8 @@ numbers: a list of {field, value}, one per number the buyer asked for (leave a f
 flags: a list of {field, value} for garage, basement_finished, pool, fireplace, price_cut: true when required, false
 only when the buyer says they do NOT want it; leave out otherwise. price_cut = only homes whose asking price was lowered.
 Other fields ([] or "" when not asked for):
-- ptypes: Condo, Townhome, Single-family, Multi-family. sub_types: only when the buyer names one (e.g. "semi-detached";
+- ptypes: Condo, Townhome, Single-family, Multi-family. "house(s)" / "maison(s)" as the kind of home wanted ->
+  Single-family. sub_types: only when the buyer names one (e.g. "semi-detached";
   "bungalow" is not a sub-type).
 - areas: Ottawa neighbourhood or area names exactly as the buyer wrote them (e.g. "Westboro", "Kanata", "Orleans").
 - school: a school NAME the home should be near. Schools are used for distance only.
@@ -174,7 +175,8 @@ Other fields ([] or "" when not asked for):
   something or about one of its facts is also about it, kind selected: "does it have a pool?", "is the kitchen
   renovated?", "how much are the fees?", "and is it finished?", "is this a safe area?", "est-ce qu'il y a un balcon ?".
   A request for other homes ("only with a pool", "show me ones with a balcony") is not. Keep the search criteria
-  unchanged: never add a number, flag or wish from a question about one home. Otherwise kind "none".
+  unchanged: copy every criterion of previous_state as it is (never empty them), and never add a number, flag or wish
+  from a question about one home. Otherwise kind "none".
 - home_question: true when focus is set AND the message asks something specific about that home (a feature, a figure, a
   yes/no question, including one the chat must refuse, like safety or who lives there). false for a general "tell me
   about it" and whenever focus is none.
