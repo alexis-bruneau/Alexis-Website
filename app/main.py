@@ -333,7 +333,7 @@ def ottawa_map():
 
 @app.route("/ottawa_active")
 def ottawa_active():
-    return render_template("ottawa_active.html")
+    return render_template("ottawa_active.html", chat_max_message=chat.MAX_MESSAGE)
 
 # ---------------- Search engines -------------------------------------------
 # The one address search engines should list; each map template repeats it in its canonical and social preview tags.

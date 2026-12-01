@@ -4,7 +4,7 @@ Routes (all under /ask, so the session cookie is never sent anywhere else):
     GET  /ask/status   {enabled, authed, ready}: whether the chat is switched on, this browser is logged in, the data loaded
     POST /ask/login    {"password": "..."} -> sets the session cookie. 401 wrong, 429 after 5 tries in 15 min, 503 disabled
     POST /ask/logout   clears the cookie
-    POST /ask          one turn: {"message": "..."} (one Haiku call) or {"action": {...}} (a button, no API call), with
+    POST /ask          one turn: {"message": "..."} (at most MAX_MESSAGE characters; one Haiku call) or {"action": {...}} (a button, no API call), with
                        {"state", "history", "context"}. Checks the cookie FIRST: without it nothing loads, nothing is
                        called and no budget is used (401).
 
@@ -18,6 +18,10 @@ Safety rules (from the build prompt):
   CHAT_PER_HOUR / CHAT_PER_DAY typed messages per visitor, CHAT_ACTIONS_PER_MINUTE button presses per visitor, at most
   CHAT_CONCURRENCY turns at once ("busy, try again"), and CHAT_DAILY_USD of API spend for the whole app per UTC day.
 - Logged per turn: route, calls, tokens, cost, latency and returned MLS numbers. Never the message text or the address.
+- Topic guardrail (D37): an empty or whitespace-only message is refused (400) before anything runs; prompt injection and
+  "write me a poem/code" are caught by redfin.search.guard before any model call; the criteria call flags the rest as
+  off_topic. Both get a fixed reply (route off_topic), still count against the hourly/daily limits and are logged.
+  History turns the guard flags are dropped, so a blocked message never reaches the next turn's prompt.
 - Wish ranking (the rerank call) is off unless CHAT_RERANK=1: its quality is still being measured (phase b).
 """
 import hmac
@@ -38,12 +42,12 @@ except ImportError:
     import ratelimit
 
 from redfin import config as redfin_config
-from redfin.search import data, engine, llm
+from redfin.search import data, engine, guard, llm
 
 COOKIE = "qi_chat"
 COOKIE_DAYS = 7
 MIN_PASSWORD = 12
-MAX_MESSAGE = 500
+MAX_MESSAGE = 200          # characters per typed message; the page's textarea maxlength comes from here
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 
 
@@ -189,7 +193,10 @@ def _clean_history(history):
     out = []
     for turn in (history if isinstance(history, list) else [])[-4:]:
         if isinstance(turn, dict) and turn.get("role") in ("user", "assistant"):
-            out.append({"role": turn["role"], "content": str(turn.get("content", ""))[:600]})
+            content = str(turn.get("content", ""))[:600]
+            if turn["role"] == "user" and guard.screen(content):     # a blocked message never reaches a prompt
+                continue
+            out.append({"role": turn["role"], "content": content})
     return out
 
 
@@ -243,9 +250,16 @@ def make_blueprint(service):
             return jsonify({"error": "Send JSON."}), 415
         body = request.get_json(silent=True) or {}
         message, action = body.get("message"), body.get("action")
+        if message is not None and not isinstance(message, str):
+            return jsonify({"error": "Send a message or an action."}), 400
+        if isinstance(message, str):
+            message = message.strip()
+            if not message and not action:
+                return jsonify({"error": "Type a question first."}), 400
+            message = message or None
         if bool(message) == bool(action):
             return jsonify({"error": "Send a message or an action."}), 400
-        if message is not None and (not isinstance(message, str) or len(message) > MAX_MESSAGE):
+        if message is not None and len(message) > MAX_MESSAGE:
             return jsonify({"error": f"Messages are limited to {MAX_MESSAGE} characters."}), 400
         if action is not None and not isinstance(action, dict):
             return jsonify({"error": "Bad action."}), 400
@@ -272,7 +286,7 @@ def make_blueprint(service):
             state = body.get("state") if isinstance(body.get("state"), dict) else {}
             context = _clean_context(body.get("context"))
             if message:
-                out = engine.run_turn(corpus, model, message.strip(), state=state, history=_clean_history(body.get("history")),
+                out = engine.run_turn(corpus, model, message, state=state, history=_clean_history(body.get("history")),
                                       context=context, cache=service.cache, allow_rerank=service.allow_rerank)
             else:
                 out = engine.run_action(corpus, state, action, model_client=model, cache=service.cache,
@@ -290,6 +304,7 @@ def make_blueprint(service):
             service.slots.release()
         usage = out.get("usage") or []
         service.log(json.dumps({"chat": out.get("route"), "kind": "message" if message else "action",
+                                "guard": out.get("guard"),
                                 "calls": len(usage), "input_tokens": sum(u.get("input_tokens", 0) for u in usage),
                                 "output_tokens": sum(u.get("output_tokens", 0) for u in usage),
                                 "usd": round(sum(u.get("usd", 0.0) for u in usage), 6),

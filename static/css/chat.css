@@ -72,6 +72,9 @@
 .chat-input textarea { flex: 1; min-width: 0; border: 0; outline: 0; resize: none; font: inherit; font-size: 14px; line-height: 1.4; max-height: 96px; padding: 4px 0; background: transparent; }
 .chat-input button { border: 0; border-radius: 8px; background: var(--accent, #4f46e5); color: #fff; padding: 6px 12px; font: inherit; font-weight: 700; cursor: pointer; }
 .chat-input button:disabled { opacity: .5; }
+.chat-count { flex: none; align-self: center; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted, #526071); }
+.chat-count.warn { color: #b45309; font-weight: 700; }
+.chat-count.full { color: var(--down, #b91c1c); font-weight: 800; }
 
 /* map banner while the chat owns the map */
 .chat-map-banner { position: absolute; left: 50%; transform: translateX(-50%); top: 72px; z-index: 900; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 999px; background: var(--ink, #0f172a); color: #fff; font-size: 12.5px; font-weight: 700; box-shadow: var(--shadow); white-space: nowrap; }
