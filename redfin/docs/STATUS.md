@@ -5,6 +5,13 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Chat telemetry** (D44, branch `feature/chat-telemetry`, 2026-12-01, tested offline and on a local run without
+  Azure, not yet deployed): every chat turn that does work gets a `turn_id` and goes to Azure Tables `chatturns`
+  (metadata, 365 days) and `chatcontent` (scrubbed text, 30 days; 180 with feedback); 👍/👎 with reason chips and a
+  comment under each answer go to `chatfeedback` through `POST /ask/feedback`. Prompt versions (sha256 of prompt +
+  schema) and per-step timings are stored per turn; today's spend in `chatturns` seeds the daily cap after a restart.
+  Dashboard: `python scripts/chat_dashboard.py [--days 30] [--sample]`; retention: `python scripts/chat_purge.py
+  [--dry-run]`, not scheduled yet (proposed for the end of `daily_scrape.yml`). Doc: docs/CHAT_TELEMETRY.md.
 - **Questions about one home** (D41, branch `feature/home-qa`, 2026-11-30, tested offline and with real Haiku through the
   evaluation, not yet tried in the running app, off in the web chat unless `CHAT_ANSWERS=1`): "does it have a fenced yard?" about the selected home gets a yes / partly / no / value /
   not stated answer written from that home's facts, attributes (`silver/active/listing_attributes.parquet`, newly loaded)

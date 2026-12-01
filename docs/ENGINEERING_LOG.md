@@ -65,12 +65,36 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 - Built grounded question answering over a home listing (lookup by key, structured verdict, every shown citation checked
   in code) behind a feature flag, with a 105-question evaluation: 94% verdict accuracy on 36 held-out questions and no
   invalid citations; kept switched off because one unsupported answer missed the release bar.
+- Instrumented the LLM chat for production evaluation: every turn logged with a server-issued id, hashed prompt versions,
+  per-step latency and cost, user feedback joined by that id, text scrubbed and kept 30 days against a year of metadata,
+  and a self-contained dashboard comparing prompt versions by cost and thumbs-down rate.
 - Built a read-time sell-time curve (share of comparable sales closed by day N, 180-day window anchored on the latest sale, suppressed
   below 20 sales) and documented its survivorship bias rather than presenting it as a listing-time estimate.
 
 ---
 
 ## Log
+
+### 2026-12-01 — LLM chat telemetry: per-turn logs, feedback joined by id, prompt versioning, tiered retention
+**Area:** architecture
+**Decision / what:** Every listing-chat turn gets a server-made, time-sortable id and is written to Azure Table Storage
+from a background thread: metadata (route, models, a content hash of each prompt + schema, tokens, cost, per-step
+latency, result counts, error class) in one table kept a year, the scrubbed text (emails and phone numbers removed) in
+another kept 30 days, and thumbs up/down with reason chips in a third, keyed by the same id so a rating points at one
+answer and its prompt versions. The feedback endpoint accepts only ids the server issued in the last 24 h. Today's logged
+spend seeds the in-memory daily cost cap after a restart. A read-only script turns the tables into a self-contained HTML
+dashboard (cost and latency percentiles, error and feedback rates, per route / step / prompt version, flagged turns);
+another applies retention.
+**Why / trade-offs:** production traces with feedback are what an LLM product is evaluated and debugged from; versioning
+prompts by hash makes a regression after a prompt edit visible without manual tagging. Splitting metadata from text keeps
+trends for a year while personal text ages out in 30 days. Reused the existing storage account and writer pattern instead
+of an observability SaaS (would ship visitor text to a third party) or App Insights (no per-row deletion, awkward joins).
+Writes are asynchronous so the chat never waits on storage, at the price of losing the last queued rows in a crash.
+**Tech:** Python, Flask, Azure Table Storage (azure-data-tables), inline SVG, vanilla JS, pytest.
+**Impact:** TBD (no production traffic logged yet). 37 new offline tests (turn rows on every outcome, scrubbing, spend
+seed, feedback validation and replay protection, dashboard numbers, retention selection).
+**Refs:** D44 in [redfin/docs/DECISIONS.md](../redfin/docs/DECISIONS.md), [docs/CHAT_TELEMETRY.md](CHAT_TELEMETRY.md),
+`app/chat_telemetry.py`, `scripts/chat_dashboard.py`, branch `feature/chat-telemetry`
 
 ### 2026-11-30 — Grounded question answering about one listing, with citations checked in code
 **Area:** architecture

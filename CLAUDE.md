@@ -26,6 +26,8 @@ connection string in the repo, a workflow or a log**: it lives only in the Conta
 
 **Visitor analytics** for the sold map (cookieless page views and daily uniques in Azure Tables, report script, privacy design):
 [docs/ANALYTICS.md](docs/ANALYTICS.md).
+The listing chat's turn logs, 👍/👎 feedback, dashboard and retention (`chatturns`, `chatcontent`, `chatfeedback`):
+[docs/CHAT_TELEMETRY.md](docs/CHAT_TELEMETRY.md).
 
 ## Branch workflow
 

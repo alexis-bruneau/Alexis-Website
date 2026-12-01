@@ -5,8 +5,11 @@ Routes (all under /ask, so the session cookie is never sent anywhere else):
     POST /ask/login    {"password": "..."} -> sets the session cookie. 401 wrong, 429 after 5 tries in 15 min, 503 disabled
     POST /ask/logout   clears the cookie
     POST /ask          one turn: {"message": "..."} (at most MAX_MESSAGE characters; one Haiku call) or {"action": {...}} (a button, no API call), with
-                       {"state", "history", "context"}. Checks the cookie FIRST: without it nothing loads, nothing is
-                       called and no budget is used (401).
+                       {"state", "history", "context", "session_id"}. Checks the cookie FIRST: without it nothing loads,
+                       nothing is called and no budget is used (401). The answer, and the error of a turn that did
+                       work, carries a server-made `turn_id`.
+    POST /ask/feedback {"turn_id", "rating": "up"|"down", "reasons"?, "comment"?} -> 204. Only turn ids this process
+                       issued in the last 24 h; FEEDBACK_PER_MINUTE per visitor.
 
 Safety rules (from the build prompt):
 - The password is CHAT_PASSWORD, checked only here with hmac.compare_digest on bytes. Unset or under 12 characters: the
@@ -17,7 +20,12 @@ Safety rules (from the build prompt):
 - Limits, in memory (one gunicorn worker and one replica, D24/D28; with more, each would count on its own):
   CHAT_PER_HOUR / CHAT_PER_DAY typed messages per visitor, CHAT_ACTIONS_PER_MINUTE button presses per visitor, at most
   CHAT_CONCURRENCY turns at once ("busy, try again"), and CHAT_DAILY_USD of API spend for the whole app per UTC day.
-- Logged per turn: route, calls, tokens, cost, latency and returned MLS numbers. Never the message text or the address.
+- Logged per turn (stdout): turn_id, route, calls, tokens, cost, latency and returned MLS numbers. Never the message text
+  or the address.
+- Telemetry (D44, app/chat_telemetry.py, docs/CHAT_TELEMETRY.md): every turn that did work (success, budget, model
+  output, 500) goes to Azure Tables in the background: metadata kept 365 days, the scrubbed text 30 days. Refusals
+  before any work (400/401/415/429/503) write nothing. Today's spend in `chatturns` seeds the daily cap on the first turn
+  after a start, so a restart does not reset it (writes are async: a crash can lose the last few turns).
 - Topic guardrail (D37): an empty or whitespace-only message is refused (400) before anything runs; prompt injection and
   "write me a poem/code" are caught by redfin.search.guard before any model call; the criteria call flags the rest as
   off_topic. Both get a fixed reply (route off_topic), still count against the hourly/daily limits and are logged.
@@ -33,14 +41,16 @@ import secrets
 import sys
 import threading
 import time
+from collections import OrderedDict
 from datetime import datetime, timezone
 
 from flask import Blueprint, jsonify, request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 try:
-    from . import ratelimit
+    from . import chat_telemetry as telemetry, ratelimit
 except ImportError:
+    import chat_telemetry as telemetry
     import ratelimit
 
 from redfin import config as redfin_config
@@ -51,6 +61,9 @@ COOKIE_DAYS = 7
 MIN_PASSWORD = 12
 MAX_MESSAGE = 200          # characters per typed message; the page's textarea maxlength comes from here
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
+ISSUED_KEEP_SECONDS = 24 * 3600   # feedback is accepted for turns this process answered in the last 24 h
+ISSUED_MAX = 20000                # turn ids remembered at most (the oldest are forgotten first)
+FEEDBACK_PER_MINUTE = 30
 
 
 def _env_int(name, default):
@@ -77,6 +90,52 @@ class DailyLedger(llm.Ledger):
         today = self._today()
         return round(sum(e.get("usd", 0.0) for e in self.entries() if e.get("day") == today), 6)
 
+    def seed(self, usd):
+        """Adds what today's earlier turns already spent (read back from chatturns after a restart)."""
+        if usd > 0:
+            self.add({"purpose": "seed", "usd": round(float(usd), 6)})
+
+
+class TurnLedger:
+    """One turn's view of the shared ledger: same total (the daily cap), and it keeps the turn's own call records,
+    including a call that was billed and then failed (ModelOutputError), so the turn's cost is right on every path."""
+
+    def __init__(self, ledger, records):
+        self.ledger, self.records = ledger, records
+
+    def total(self):
+        return self.ledger.total()
+
+    def add(self, entry):
+        self.ledger.add(entry)
+        if entry.get("purpose") != "turn":
+            self.records.append(entry)
+
+
+class IssuedTurns:
+    """turn_id -> issue time for the turns this process answered; bounded, forgotten after 24 h. Feedback for any other
+    id is refused, so nobody can rate turns that do not exist."""
+
+    def __init__(self, keep_seconds=ISSUED_KEEP_SECONDS, size=ISSUED_MAX, clock=time.monotonic):
+        self.keep, self.size, self.clock = keep_seconds, size, clock
+        self._data = OrderedDict()
+        self._lock = threading.Lock()
+
+    def add(self, turn_id):
+        with self._lock:
+            self._data[turn_id] = self.clock()
+            self._sweep()
+
+    def __contains__(self, turn_id):
+        with self._lock:
+            self._sweep()
+            return turn_id in self._data
+
+    def _sweep(self):
+        cutoff = self.clock() - self.keep
+        while self._data and (len(self._data) > self.size or next(iter(self._data.values())) < cutoff):
+            self._data.popitem(last=False)
+
     def entries(self):
         with self._lock:
             today = self._today()
@@ -95,6 +154,10 @@ class ChatService:
         self.hour_limiter = ratelimit.RateLimiter(per_hour, window=3600)
         self.day_limiter = ratelimit.RateLimiter(per_day, window=86400)
         self.action_limiter = ratelimit.RateLimiter(actions_per_minute, window=60)
+        self.feedback_limiter = ratelimit.RateLimiter(FEEDBACK_PER_MINUTE, window=60)
+        self.issued = IssuedTurns()
+        self._seeded = False
+        self._seed_lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(max(1, concurrency))
         self.ledger = DailyLedger()
         self.daily_usd = daily_usd
@@ -148,6 +211,29 @@ class ChatService:
         if self._client is None:
             self._client = llm.LLM(self.client_factory(), ledger=self.ledger, budget_usd=self.daily_usd, run_id="web")
         return self._client
+
+    def turn_model(self, records):
+        """A per-turn LLM on the shared client and ledger that also collects this turn's call records."""
+        base = self.model()
+        if base is None:
+            return None
+        return llm.LLM(base.client, ledger=TurnLedger(self.ledger, records), budget_usd=base.budget_usd,
+                       run_id=base.run_id)
+
+    def seed_spend(self):
+        """Once per process, before its first turn: today's spend already in chatturns joins the daily ledger, so a
+        restart does not give the day a fresh budget. A failed read is logged and not retried (the cap then counts
+        this process's turns only, as before)."""
+        if self._seeded:
+            return
+        with self._seed_lock:
+            if self._seeded:
+                return
+            self._seeded = True
+            try:
+                self.ledger.seed(telemetry.today_spend())
+            except Exception as exc:
+                telemetry._log_failure("reading today's spend", exc)
 
 
 def _visitor():
@@ -204,6 +290,25 @@ def _clean_history(history):
                 continue
             out.append({"role": turn["role"], "content": content})
     return out
+
+
+def _error(turn_id, message, status, retry_after=None):
+    response = jsonify({"error": message, "turn_id": turn_id})
+    response.status_code = status
+    if retry_after:
+        response.headers["Retry-After"] = str(int(retry_after))
+    return response
+
+
+def _clean_reasons(reasons):
+    """The reason chips without duplicates, or None when the field is not a valid list of them."""
+    if reasons is None:
+        return []
+    if not isinstance(reasons, list) or len(reasons) > len(telemetry.REASONS):
+        return None
+    if not all(isinstance(r, str) and r in telemetry.REASONS for r in reasons):
+        return None
+    return list(dict.fromkeys(reasons))
 
 
 def _clean_context(context):
@@ -287,7 +392,20 @@ def make_blueprint(service):
         if not service.slots.acquire(blocking=False):
             return jsonify({"error": "The assistant is busy, try again in a minute."}), 503
         started = time.perf_counter()
+        turn_id = telemetry.new_turn_id()              # made before the work, so every outcome below can carry it
+        records = []
+        if model is not None:
+            model = service.turn_model(records)
+        turn = {"session_id": body.get("session_id"), "kind": "message" if message else "action",
+                "message": message, "action": None if message else action, "records": records}
+
+        def logged(out=None, error_type="", http_status=200):
+            service.issued.add(turn_id)                # feedback is accepted for this turn from now on
+            telemetry.write_turn(turn_id, out=out, error_type=error_type, http_status=http_status,
+                                 seconds=time.perf_counter() - started, **turn)
+
         try:
+            service.seed_spend()
             corpus = service.loader.get()
             state = body.get("state") if isinstance(body.get("state"), dict) else {}
             context = _clean_context(body.get("context"))
@@ -299,18 +417,22 @@ def make_blueprint(service):
                 out = engine.run_action(corpus, state, action, model_client=model, cache=service.cache,
                                         allow_rerank=service.allow_rerank, context=context)
         except llm.BudgetExceeded:
-            return _too_many(3600, "Today's chat budget is used up. The map and filters still work.")
-        except ValueError:
+            logged(error_type="BudgetExceeded", http_status=429)
+            return _error(turn_id, "Today's chat budget is used up. The map and filters still work.", 429, 3600)
+        except ValueError:                             # a refused action: nothing ran, nothing is written
             return jsonify({"error": "That action isn't valid."}), 400
         except llm.ModelOutputError:
-            return jsonify({"error": "I couldn't answer that. Your filters didn't change."}), 502
+            logged(error_type="ModelOutputError", http_status=502)
+            return _error(turn_id, "I couldn't answer that. Your filters didn't change.", 502)
         except Exception as exc:  # the map must keep working whatever the chat does
             sys.stderr.write(f"ERROR in /ask: {type(exc).__name__}\n")
-            return jsonify({"error": "I couldn't answer that. Your filters didn't change."}), 500
+            logged(error_type=type(exc).__name__, http_status=500)
+            return _error(turn_id, "I couldn't answer that. Your filters didn't change.", 500)
         finally:
             service.slots.release()
+        logged(out)
         usage = out.get("usage") or []
-        service.log(json.dumps({"chat": out.get("route"), "kind": "message" if message else "action",
+        service.log(json.dumps({"turn_id": turn_id, "chat": out.get("route"), "kind": "message" if message else "action",
                                 "guard": out.get("guard"),
                                 "verdict": (out.get("answer") or {}).get("verdict"),
                                 "calls": len(usage), "input_tokens": sum(u.get("input_tokens", 0) for u in usage),
@@ -319,7 +441,32 @@ def make_blueprint(service):
                                 "today_usd": service.ledger.total(),
                                 "seconds": round(time.perf_counter() - started, 2),
                                 "mls": [r.get("mls") for r in out.get("results") or []][:5]}))
-        return jsonify(public_payload(out))
+        return jsonify({**public_payload(out), "turn_id": turn_id})
+
+    @bp.route("/ask/feedback", methods=["POST"])
+    def feedback():
+        if not service.enabled:
+            return jsonify({"error": "The chat is switched off."}), 503
+        if not service.authed():
+            return jsonify({"error": "Log in to use the chat."}), 401
+        if not request.is_json:
+            return jsonify({"error": "Send JSON."}), 415
+        wait = service.feedback_limiter.hit(_visitor())
+        if wait:
+            return _too_many(wait, "Too many ratings. Wait a minute, then try again.")
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "Send a rating."}), 400
+        turn_id, rating, comment = body.get("turn_id"), body.get("rating"), body.get("comment")
+        reasons = _clean_reasons(body.get("reasons"))
+        if telemetry.turn_day(turn_id) is None or rating not in telemetry.RATINGS or reasons is None:
+            return jsonify({"error": "Bad rating."}), 400
+        if comment is not None and (not isinstance(comment, str) or len(comment) > telemetry.MAX_COMMENT):
+            return jsonify({"error": f"Comments are limited to {telemetry.MAX_COMMENT} characters."}), 400
+        if turn_id not in service.issued:              # only answers this server gave in the last 24 h
+            return jsonify({"error": "Unknown answer."}), 404
+        telemetry.write_feedback(turn_id, rating, reasons, (comment or "").strip())
+        return "", 204
 
     return bp
 

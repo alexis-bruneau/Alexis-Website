@@ -354,3 +354,7 @@ def apply_action(state, action, reference_price=None):
             raise ValueError(f"unknown filter {key!r}")
         return state
     raise ValueError(f"unknown action {kind!r}")
+
+
+# The prompt version stored with every call and every chat turn (D44): changes whenever SYSTEM or the schema does.
+PROMPT_VERSION = llm.register_prompt("criteria", SYSTEM, schema())

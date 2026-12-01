@@ -76,6 +76,22 @@
 .chat-count { flex: none; align-self: center; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--muted, #526071); }
 .chat-count.warn { color: #b45309; font-weight: 700; }
 .chat-count.full { color: var(--down, #b91c1c); font-weight: 800; }
+.chat-notice { margin: -4px 12px 8px; font-size: 11px; color: var(--muted, #526071); }
+
+/* feedback under each answer (chat.js fbHtml) */
+.fb { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: -4px; padding-left: 2px; }
+.fb-btn { border: 1px solid transparent; background: transparent; border-radius: 8px; padding: 2px 6px; font-size: 14px; line-height: 1.3; cursor: pointer; opacity: .55; filter: grayscale(1); }
+.fb-btn:hover, .fb-btn:focus-visible { opacity: 1; filter: none; border-color: var(--line, #dde4ee); }
+.fb-btn[aria-pressed="true"] { opacity: 1; filter: none; background: color-mix(in srgb, var(--accent, #4f46e5) 12%, #fff); border-color: color-mix(in srgb, var(--accent, #4f46e5) 35%, #fff); }
+.fb-note { font-size: 11.5px; color: var(--muted, #526071); }
+.fb-more { flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px; margin-top: 2px; padding: 8px 10px; border: 1px solid var(--line, #dde4ee); border-radius: 12px; background: #fff; }
+.fb-more .small { font-size: 11.5px; color: var(--muted, #526071); }
+.fb-reasons { display: flex; flex-wrap: wrap; gap: 5px; }
+.fb-reasons button { border: 1px solid #cdd6e3; background: #fff; border-radius: 999px; padding: 3px 9px; font: inherit; font-size: 12px; font-weight: 600; color: var(--ink-2, #334155); cursor: pointer; }
+.fb-reasons button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent, #4f46e5) 35%, #fff); background: color-mix(in srgb, var(--accent, #4f46e5) 12%, #fff); color: var(--accent, #3730a3); }
+.fb-comment { border: 1.5px solid #c4cddb; border-radius: 10px; padding: 6px 8px; font: inherit; font-size: 13px; resize: vertical; min-height: 40px; }
+.fb-comment:focus { outline: 0; border-color: var(--accent, #4f46e5); }
+.fb-send { align-self: flex-start; flex: none; padding: 5px 14px; }
 
 /* map banner while the chat owns the map */
 .chat-map-banner { position: absolute; left: 50%; transform: translateX(-50%); top: 72px; z-index: 900; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; border-radius: 999px; background: var(--ink, #0f172a); color: #fff; font-size: 12.5px; font-weight: 700; box-shadow: var(--shadow); white-space: nowrap; }
@@ -121,6 +137,9 @@
   .chat-chips .chip { flex: none; }
   .chat-input textarea { font-size: 16px; }   /* 16 px: iOS does not zoom into the field */
   .chat-input button { min-height: var(--tap); }
+  .fb-btn, .fb-reasons button, .fb-send { min-height: var(--tap); min-width: var(--tap); font-size: 16px; }
+  .fb-reasons button { font-size: 13px; min-width: 0; }
+  .fb-comment { font-size: 16px; }   /* iOS does not zoom into the field */
   .chat-login-form input, .chat-login-form button { min-height: var(--tap); font-size: 16px; }
   .chat-map-banner { top: auto; bottom: calc(var(--m-nav-h) + 66px); position: fixed; z-index: 1240; }
   body:not([data-mtab="map"]) .chat-map-banner { display: none; }

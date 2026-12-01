@@ -16,6 +16,8 @@ What the page needs comes with every answer (the chat drives the map):
                     only these were checked against it
     select_mls      the home to highlight (one_home)
     suggestions     buttons: [{label, action}] (free, no API call) or [{label, message}] (a new typed turn)
+    timings         seconds of the non-model steps that ran ({"filters", "bm25", "verify"}); each model call's own
+                    seconds are in its usage record. For the chat telemetry (D44); never shown to the visitor
 Results are cached per (state, snapshot, rerank model, ranking on/off).
 """
 import copy
@@ -382,6 +384,10 @@ def _rows(corpus, positions):
     return out
 
 
+def _since(step):
+    return round(time.perf_counter() - step, 4)
+
+
 def _finish(out, lang):
     out["note_keys"] = [n["key"] for n in out["notes"]]
     out["notes"] = [text.render(n, lang) for n in out["notes"]]
@@ -395,10 +401,12 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
     lang = state.get("language") or "en"
     key = ResultCache.key(state, corpus.as_of, rerank_model, allow_rerank) if cache is not None else None
     if key and (hit := cache.get(key)) is not None:
-        hit.update(cached=True, usage=[], cost_usd=0.0, seconds=round(time.perf_counter() - started, 3))
+        hit.update(cached=True, usage=[], cost_usd=0.0, timings={}, seconds=round(time.perf_counter() - started, 3))
         return hit
 
     notes, records, issues = routes.fixed_notes(state), [], {}
+    timings = {}                 # seconds of the steps that are not model calls (the calls time themselves)
+    step = time.perf_counter()
     first = retrieve(corpus, state)
     if state.get("areas") and len(first.unresolved_areas) == len(state["areas"]):
         question = text.render({"key": "area_unknown", "names": ", ".join(first.unresolved_areas)}, lang)
@@ -406,11 +414,13 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
                         "question": question, "summary": "", "notes": notes, "relaxed": [], "issues": {},
                         "as_of": corpus.as_of, "counts": {"searched": corpus.size, "matched": 0},
                         "matched_mls": None, "select_mls": None, "usage": [], "cost_usd": 0.0,
-                        "suggestions": [], "seconds": round(time.perf_counter() - started, 3)}, lang)
+                        "suggestions": [], "timings": {"filters": _since(step)},
+                        "seconds": round(time.perf_counter() - started, 3)}, lang)
     if first.unresolved_areas:
         notes.append({"key": "area_partial", "names": ", ".join(first.unresolved_areas)})
 
     found, effective, relaxed = relax(corpus, state)
+    timings["filters"] = _since(step)
     notes += [{"key": "unknown_dropped", "filter": k, "n": n} for k, n in found.unknown_dropped.items() if n]
     route = routes.search_route(effective, found.matched)
     rows = _rows(corpus, found.positions)
@@ -422,7 +432,9 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
         route, unchecked = "filters_only", True
     if route == "rerank":
         query = [w["text"] for w in effective["soft"]] + [t for w in effective["soft"] for t in w["terms"]]
+        step = time.perf_counter()
         scores = corpus.bm25.scores(query, found.positions)
+        timings["bm25"] = _since(step)
         if max(scores.values(), default=0.0) <= 0.0:
             notes.append({"key": "soft_dropped", "n": found.matched, "wishes": wishes})
             relaxed.append({"key": "relax_soft"})
@@ -436,7 +448,9 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
             picks, record = rerank(model_client, effective, [corpus.cards[r["_position"]] for r in shortlist],
                                    model=rerank_model)
             records.append(record)
+            step = time.perf_counter()
             verified, issues = verify(picks, shortlist, found.positions, effective)
+            timings["verify"] = _since(step)
             results = [_result_item(i, p["row"], p["reason"], p["quote"], p["reason_source"], p["wishes_met"])
                        for i, p in enumerate(verified, start=1)]
             ranked = bool(results)
@@ -472,7 +486,7 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
            "matched_mls": [r["mls"] for r in rows[:MAX_MAP]], "select_mls": None,
            "ranked_mls": [r["mls"] for r in results] if ranked else None,
            "suggestions": suggestions(route, effective if route != "no_match" else state, results, corpus, lang),
-           "usage": records, "cost_usd": round(sum(r["usd"] for r in records), 6),
+           "usage": records, "cost_usd": round(sum(r["usd"] for r in records), 6), "timings": timings,
            "seconds": round(time.perf_counter() - started, 3)}
     _finish(out, lang)
     if key:
@@ -490,6 +504,7 @@ def _decorate(out, previous, lang):
     out.setdefault("matched_mls", None)
     out.setdefault("ranked_mls", None)
     out.setdefault("select_mls", None)
+    out.setdefault("timings", {})
     return out
 
 

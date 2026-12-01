@@ -50,3 +50,7 @@ def rerank(model_client, state, candidate_cards, model=llm.HAIKU, route="rerank"
                                     effort="low", route=route)
     picks = raw.get("picks") if isinstance(raw, dict) else None
     return (picks if isinstance(picks, list) else []), record
+
+
+# The prompt version stored with every call and every chat turn (D44): changes whenever SYSTEM or SCHEMA does.
+PROMPT_VERSION = llm.register_prompt("rerank", SYSTEM, SCHEMA)

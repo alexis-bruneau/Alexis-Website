@@ -158,3 +158,7 @@ def ask(model_client, corpus, row, question, earlier=(), lang="en", model=llm.HA
                                     effort="low", route="home_answer")
     out, issues = check(raw, parts, question, lang)
     return out, issues, record
+
+
+# The prompt version stored with every call and every chat turn (D44): changes whenever SYSTEM or SCHEMA does.
+PROMPT_VERSION = llm.register_prompt("answer", SYSTEM, SCHEMA)

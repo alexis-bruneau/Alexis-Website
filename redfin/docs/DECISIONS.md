@@ -886,3 +886,36 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   empty even when the description states it (about 84 of 914 empty pool fields describe a private pool, 2026-11-28
   snapshot, rough regex); the note says "don't mention a pool" when it means "don't state it in the field".
 - **Status**: accepted
+
+## D44. Every chat turn is logged with a server-made turn_id; feedback attaches to it; text kept 30 days
+- **Date**: 2026-12-01 (branch `feature/chat-telemetry`, off master; D42 is on `feature/phase1-safe-to-change`, D43 on
+  master).
+- **Problem**: the chat's only record of a turn was one stdout line in the Container App log (route, cost, MLS, no text),
+  so nobody could see which answers went wrong, compare a prompt change with the one before, or tell what visitors ask.
+  The daily spend cap lived in memory only: every restart or redeploy gave the day a fresh budget.
+- **Decision**: (1) `/ask` makes a `turn_id` (UTC time to the microsecond + 8 random hex) before the work and returns it
+  with the answer and with the error of a turn that did work. (2) Three Azure tables in the analytics storage account,
+  written by one background thread (app/chat_telemetry.py, the app/analytics.py pattern): `chatturns` (metadata: route,
+  models, prompt versions, tokens, cost, per-step timings, counts, MLS, error type and status; 365 days), `chatcontent`
+  (message or action, answer, search state, emails and phone numbers scrubbed; 30 days, 180 with feedback),
+  `chatfeedback` (👍/👎, reason chips, optional 300-character comment; one per turn, replaced on change; 365 days).
+  Logged on success and on the budget, model-output and 500 paths; refusals before any work write nothing. (3)
+  `POST /ask/feedback` accepts only turn ids this process issued in the last 24 h, behind the chat cookie, 30 per minute.
+  (4) `prompt_version` = first 12 hex of sha256(SYSTEM + schema with sorted keys) per purpose, computed at import and
+  stored in every call record. (5) `engine.search` returns the seconds of its non-model steps (`timings`); answers do not
+  change. (6) Today's `usd` in `chatturns` seeds the daily ledger on the first turn after a start. (7)
+  `scripts/chat_dashboard.py` builds one self-contained HTML dashboard (read-only, `--sample` without Azure);
+  `scripts/chat_purge.py` applies retention. Details: docs/CHAT_TELEMETRY.md.
+- **Why**: per-turn logs with feedback joined by id is the usual way to evaluate an LLM product from real traffic; the
+  ids make a 👎 point at exactly one answer and its prompt versions. Splitting metadata from text lets the metadata be
+  kept a year for trends while the text, which can hold personal details, goes after 30 days. Azure Tables because the
+  account, the client and the writer pattern already exist (no new service or dependency). Alternatives: an LLM
+  observability SaaS (sends visitor text to a third party, new dependency and bill); App Insights custom events (no
+  per-row deletion for the 30-day text rule, harder to join feedback); blob JSONL (no point lookups or upserts).
+- **Consequences**: merging redeploys the web app (`deploy_azure.yml`); the three tables are created on the first logged
+  turn. A crash loses the rows still queued, so a few turns' cost can be missing from the seed. Per-process state (issued
+  ids, limits, seed) assumes one replica (D24/D28). The page says "Conversations are kept for 30 days to improve
+  answers.". `CHAT_TELEMETRY=0` switches it all off, `CHAT_STORE_TEXT=0` keeps metadata only. The purge is not scheduled
+  yet: proposed as a last step of `daily_scrape.yml` (unchanged in this change), so until then rows outlive the stated
+  retention. `APP_VERSION` is empty in the container until the deploy sets it (proposed).
+- **Status**: accepted

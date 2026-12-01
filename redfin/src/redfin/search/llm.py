@@ -3,12 +3,14 @@
 Every call goes through `LLM.call`, which
   - refuses to run once the ledger total reaches the budget (SEARCH_BUDGET_USD, default 5: the build-and-test budget),
   - asks for JSON with `output_config.format` (no forced tool_choice), parses it, and
-  - records model, purpose, tokens and cost (from response.usage) in a gitignored JSONL ledger. Never the message text.
+  - records model, purpose, prompt_version, tokens and cost (from response.usage) in a gitignored JSONL ledger. Never
+    the message text.
 
 The client is injected (anything with `.messages.create(**kwargs)`), so tests pass a fake and make no network call.
 `ANTHROPIC_API_KEY` is read by the SDK from the environment (.env at the repo root, loaded by redfin.config); this
 module never reads, prints or logs it.
 """
+import hashlib
 import json
 import os
 import threading
@@ -27,6 +29,35 @@ PRICES = {HAIKU: (0.10, 0.50), SONNET: (2.00, 10.00), OPUS: (4.00, 20.00)}
 
 LEDGER_FILE = Path(os.getenv("SEARCH_LEDGER_FILE") or config.PROJECT_DIR / "data" / "search_ledger.jsonl")
 BUDGET_USD = float(os.getenv("SEARCH_BUDGET_USD", "5"))
+
+
+def prompt_version(system, schema):
+    """12 hex characters naming one prompt: sha256 of the system prompt + the schema (keys sorted). Any edit to either
+    gives a new version, so the chat telemetry can compare answers before and after a prompt change (D44)."""
+    material = system + json.dumps(schema, sort_keys=True)
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:12]
+
+
+_PROMPTS = {}          # purpose -> (version, the system string it was computed from)
+
+
+def register_prompt(purpose, system, schema):
+    """Called once at import by criteria / rerank / answer. Returns the version."""
+    version = prompt_version(system, schema)
+    _PROMPTS[purpose] = (version, system)
+    return version
+
+
+def prompt_versions():
+    """{purpose: version} of every registered prompt."""
+    return {purpose: version for purpose, (version, _) in _PROMPTS.items()}
+
+
+def _version_for(purpose, system, schema):
+    registered = _PROMPTS.get(purpose)
+    if registered and registered[1] is system:
+        return registered[0]
+    return prompt_version(system, schema)      # a caller with its own prompt (tests, experiments)
 
 
 class BudgetExceeded(RuntimeError):
@@ -104,7 +135,8 @@ class LLM:
         )
         seconds = time.perf_counter() - started
         usage = usage_dict(response.usage)
-        record = {"run": self.run_id, "purpose": purpose, "route": route, "model": model, **usage,
+        record = {"run": self.run_id, "purpose": purpose, "route": route, "model": model,
+                  "prompt_version": _version_for(purpose, system, schema), **usage,
                   "usd": round(usage_cost(model, usage), 6), "seconds": round(seconds, 2),
                   "stop_reason": getattr(response, "stop_reason", None)}
         self.ledger.add(record)
