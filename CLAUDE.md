@@ -34,6 +34,8 @@ The listing chat's turn logs, 👍/👎 feedback, dashboard and retention (`chat
 - Work on feature branches and open a PR to **master**. Don't push to master directly, and don't merge PRs yourself.
 - **master is production**: the scheduled `daily_scrape.yml` runs from master, and `deploy_pages.yml` publishes the site
   from master, and `deploy_azure.yml` deploys the web app from master. Mention in the PR when a change affects any of them.
+- `eval_prompts.yml` runs only on PRs to master that change a chat prompt (paid, capped at $0.10; setup and baseline
+  refresh: redfin/docs/LISTING_AGENT.md, "Eval in CI").
 
 ## Engineering log (resume)
 

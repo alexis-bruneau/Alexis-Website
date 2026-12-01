@@ -197,6 +197,31 @@ def cmd_estimate(args):
     print("Judge and Sonnet estimates need a run: `judge RUN` and `sonnet RUN` print theirs before asking to submit.")
 
 
+def run_request(corpus, rec, r, spent_before=0.0, max_usd=float("inf"), turn_usd=0.0):
+    """Every turn of one request, in order, carrying state and history -> (turn records, dollars). A model-output error
+    ends the request (recorded as an error turn). Raises llm.BudgetExceeded before a turn when spent_before + this
+    request's spend + turn_usd (the expected cost of the next turn) would reach max_usd. Prints ids, routes, cost and
+    seconds only (never message or listing text: the CI log can be public)."""
+    state, history, done, spent = None, [], [], 0.0
+    for i, t in enumerate(r["turns"]):
+        if spent_before + spent + turn_usd >= max_usd:
+            raise llm.BudgetExceeded(f"this run spent ${spent_before + spent:.4f}; another turn would pass "
+                                     f"--max-usd {max_usd}")
+        rec.criteria = None
+        try:
+            out = engine.run_turn(corpus, rec, t["message"], state=state, history=history, rerank_model=llm.HAIKU)
+        except llm.ModelOutputError as exc:
+            done.append({"message": t["message"], "error": str(exc)})
+            break
+        spent += out["cost_usd"]
+        done.append(turn_record(corpus, out, rec.criteria, t["message"]))
+        print(f"  {r['id']}.{i + 1} {out['route']:13s} ${out['cost_usd']:.5f} {out['seconds']:.1f}s")
+        state = out["state"]
+        history += [{"role": "user", "content": t["message"]},
+                    {"role": "assistant", "content": out.get("question") or out.get("headline") or ""}]
+    return done, spent
+
+
 def cmd_run(args):
     if not args.allow_api:
         sys.exit("refusing to call the Anthropic API without --allow-api")
@@ -210,23 +235,8 @@ def cmd_run(args):
     spent = 0.0
     try:
         for r in reqs:
-            state, history, done = None, [], []
-            for i, t in enumerate(r["turns"]):
-                if spent >= args.max_usd:
-                    raise llm.BudgetExceeded(f"this run spent ${spent:.4f} >= --max-usd {args.max_usd}")
-                rec.criteria = None
-                try:
-                    out = engine.run_turn(corpus, rec, t["message"], state=state, history=history,
-                                          rerank_model=llm.HAIKU)
-                except llm.ModelOutputError as exc:
-                    done.append({"message": t["message"], "error": str(exc)})
-                    break
-                spent += out["cost_usd"]
-                done.append(turn_record(corpus, out, rec.criteria, t["message"]))
-                print(f"  {r['id']}.{i + 1} {out['route']:13s} ${out['cost_usd']:.5f} {out['seconds']:.1f}s")
-                state = out["state"]
-                history += [{"role": "user", "content": t["message"]},
-                            {"role": "assistant", "content": out.get("question") or out.get("headline") or ""}]
+            done, cost = run_request(corpus, rec, r, spent_before=spent, max_usd=args.max_usd)
+            spent += cost
             run["requests"].append({"id": r["id"], "turns": done})
             save_json(run_path(run_id), run)
     except llm.BudgetExceeded as exc:

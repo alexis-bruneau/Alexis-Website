@@ -919,3 +919,61 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   yet: proposed as a last step of `daily_scrape.yml` (unchanged in this change), so until then rows outlive the stated
   retention. `APP_VERSION` is empty in the container until the deploy sets it (proposed).
 - **Status**: accepted
+
+## D45. A prompt change re-runs a capped code-checked eval in CI on a frozen corpus; 👎 turns become candidate cases
+- **Date**: 2026-12-01 (branch `feature/eval-ci`, off master after D44 merged; D42 is on `feature/phase1-safe-to-change`;
+  no branch uses D45).
+- **Problem**: a prompt edit could break criteria extraction or routing and nothing would notice before production: the
+  phase b eval (D36) runs only by hand, and it has not been re-run since D37, D39 and D41 changed the criteria prompt.
+  Real failures (👎 and errors, D44) were visible on the dashboard but never turned into test cases.
+- **Decision (A, CI)**: (1) `.github/workflows/eval_prompts.yml` on `pull_request` to master touching
+  `redfin/src/redfin/search/**` (never on push or a schedule). (2) First step, no API: `llm.prompt_versions()` of the PR
+  (merge commit) and of the merge base, each read in a fresh interpreter from its own checkout (a `git worktree`);
+  unchanged -> pass with "prompts unchanged", unless the PR has the label `run-evals`. (3) A fixed 10-request subset
+  (`ci.CI_IDS`: F1, F5, S1, C1, C3, FR1, FR2, N1, H1, H3; 14 turns), code checks only (criteria vs gold, route,
+  invented MLS, filter violations, language, quote substring, model errors), Haiku as in production; no judge, no
+  batches, no Sonnet. (4) A request with any failure is run once more and a check counts only if it fails both times.
+  (5) Fail on any invented MLS or filter violation, or on criteria failures, route mismatches, language errors, bad
+  quotes or errors above the committed `scores/ci-baseline.json` (aggregates, failing turn ids and check names, prompt
+  versions, corpus hashes; no text). (6) The harness's `check_spend` refuses a run whose worst-case estimate (every
+  request retried) passes `--max-usd` (default $0.10); the run stops before a turn that would pass it. (7) The job
+  summary has the table (metric, baseline, PR, rule, result) and failing turns by id and check name only. (8) Secrets
+  `ANTHROPIC_API_KEY` and `EVAL_SNAPSHOT_SAS_URL`, added by hand; a fork PR is skipped with a message; a same-repo PR
+  without them fails naming the missing secret. Logic in `redfin/src/redfin/search/eval/ci.py`; the per-request loop of
+  `harness.run` moved into `harness.run_request` so both use it.
+- **Corpus**: the D36 snapshot (2,171 listings, 2026-11-28) frozen once in a **new private container `redfin-eval`**
+  (`snapshots/<as_of>/`), read in CI with a container SAS that has read permission only and is tied to the stored access
+  policy `ci-read` (365 days). The download is checked file by file against the baseline's hashes, so every run scores
+  the same listings, and deleted at the end of the job. Options rejected: freezing from current Azure data in the job
+  (the corpus changes every day, so scores against a committed baseline are not comparable unless base and PR are both
+  run in the same job, at twice the cost; and it needs the write-capable connection string in a PR workflow);
+  committing the snapshot or keeping it as an Actions artifact or cache (listing text the repository's readers could download; the raw data must not be redistributed); a SAS on
+  `redfin-data` (a container SAS reads the whole container: bronze pages and silver). A separate container scopes the
+  secret to the corpus; deleting the policy revokes it without rotating the account key, which the Container App and the
+  daily scrape use. The `redfin-data` prefixes are unchanged.
+- **Decision (B, triage)**: `scripts/chat_triage.py` reads 👎 and errored turns (read-only telemetry readers), joins text
+  and feedback, builds chains from earlier turns of the same session (up to 3 turns, 30-minute gaps), and writes
+  candidates in the requests.json shape with an expect prefilled from what the chat did and marked TODO, plus provenance,
+  to the gitignored `redfin/output/eval_candidates.json`. `--promote` refuses unlabelled or invalid cases, assigns the
+  next id of the category, shows every message before writing and copies no provenance. Turn-id dedupe goes through
+  the candidates file (`promoted_as`), since requests.json holds no turn ids; message sequences already in requests.json
+  are skipped too. `test_request_set_has_the_agreed_mix_and_holdouts` now checks the 30 D36 requests by id, so promoted
+  cases do not break it.
+- **Measured (2026-12-01, real Haiku 5.5, master's prompts)**: three runs of the subset (the baseline, then two
+  comparisons; the first comparison's summary was lost to a Windows console encoding error, since fixed). Counted
+  results were identical in all three: 0 invented, 0 violations, 0 route, language, quote or model errors, 2 criteria
+  failures (C3.3 and H1.1, failing on all 6 attempts each). Noise: FR1 failed its first attempt in 2 of 3 runs and
+  passed on the retry each time; no other request failed only once. So 1 of 10 requests was flaky and the retry rule
+  removed it every time. Spend $0.0205, $0.0152, $0.0196 ($0.0553 in all; estimate $0.0165 per run, $0.033 worst case).
+  421 Redfin tests and 209 web tests pass offline.
+- **Limits**: the D41 answer prompt triggers the run when it changes, but the subset does not check answers (the QA set
+  is gitignored, D41); a change there needs `python -m redfin.search.eval.qa` by hand. 10 requests catch a broken
+  prompt, not a small change in quality; the D36 targets still need the full eval. The baseline must be refreshed after
+  a prompt change merges, or later PRs are compared with an older prompt (the summary warns). C3.3 and H1.1 fail on
+  master today: what they extract was not looked at here.
+- **Consequences**: no change to `daily_scrape.yml`, `deploy_pages.yml` or `deploy_azure.yml`. Merging this changes
+  `redfin/src/**` (harness refactor, new `ci.py`), so `deploy_azure.yml` rebuilds and redeploys the web app with no
+  behaviour change. One manual setup (LISTING_AGENT.md, "Eval in CI"): `publish-snapshot`, `make-sas`, the two secrets, the
+  `run-evals` label. The upload to `redfin-eval` was not done in this change (the owner runs it). Each prompt-changing
+  PR costs at most $0.10 (about $0.02 measured).
+- **Status**: accepted; CI waits for the one-time setup

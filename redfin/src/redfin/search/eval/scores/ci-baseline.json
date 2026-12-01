@@ -1,0 +1,58 @@
+{
+ "about": "CI eval baseline (D45): aggregates of the CI subset on master's prompts, code checks only, after the retry rule. No listing or message text.",
+ "made": "2026-12-01",
+ "model": "claude-haiku-5-5",
+ "ids": [
+  "F1",
+  "F5",
+  "S1",
+  "C1",
+  "C3",
+  "FR1",
+  "FR2",
+  "N1",
+  "H1",
+  "H3"
+ ],
+ "prompt_versions": {
+  "criteria": "88356a283f27",
+  "answer": "c49644004557",
+  "rerank": "a8026d76296e"
+ },
+ "snapshot": {
+  "as_of": "2026-11-28",
+  "rows": 2171,
+  "files": {
+   "active__listing_attributes.parquet": "dcf24347ad33412c",
+   "active__listing_features.parquet": "1d05fce626b0b9d8",
+   "active__listing_text.parquet": "739ee5e272bb2f6d",
+   "active__listings.parquet": "a4f96ffb2643b31d",
+   "property_location.parquet": "416ec89f426d1cc1",
+   "sold__listed_properties.parquet": "1c5cc995241caa89"
+  }
+ },
+ "metrics": {
+  "criteria_failures": 2,
+  "route_mismatches": 0,
+  "language_errors": 0,
+  "invented": 0,
+  "filter_violations": 0,
+  "bad_quotes": 0,
+  "errors": 0,
+  "requests": 10,
+  "turns": 14,
+  "retried": 3,
+  "retry_skipped": 0,
+  "flaky_requests": 1,
+  "flaky_checks": 1
+ },
+ "failures": {
+  "C3.3": [
+   "criteria"
+  ],
+  "H1.1": [
+   "criteria"
+  ]
+ },
+ "spend_usd": 0.02052
+}
