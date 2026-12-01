@@ -13,8 +13,11 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
   characters (live counter on the page; blank ones refused), a code pre-filter for prompt injection and non-home tasks
   before any model call, an `off_topic` flag from the criteria call, and a fixed "I can only help with homes for sale or
   sold in Ottawa" reply (route `off_topic`). Mixed messages answer the real-estate part with a note. Off-topic turns count
-  against the limits and are logged. The merge combined its prompt with D39's; real Haiku calls and the phase b eval have
-  not been run on the combined prompt.
+  against the limits and are logged. The merge combined its prompt with D39's. Checked on 2026-11-30 with real Haiku (19
+  cases: new searches, follow-ups, off-topic, mixed, real-estate questions; English and French): 17/19 at first, because
+  Haiku took two off-topic messages for new searches and dropped every filter; `route.pre_search_route` now treats an
+  off-topic turn with an empty search as off-topic and keeps the previous search, then 19/19 ($0.0062 for both runs).
+  One run per case, so this is not a rate. The phase b eval has not been re-run on the combined prompt.
 - **Private listing chat on /ottawa_active** (D35, branch `feature/listing-chat`, 2026-11-29, tested offline and in a
   local browser, **not merged**, off in production until its two secrets are set): a Chat tab (desktop) and an Ask tab
   (phones), password-protected, "Work in progress". Answers simple questions (find homes, refine, one home, market

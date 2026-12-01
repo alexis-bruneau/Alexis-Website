@@ -794,3 +794,22 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
 - **Consequences**: no workflow change; merging redeploys the app (`redfin/` changes). A follow-up phrased as a complete
   request ("show me condos in Kanata" after a price limit) now drops the earlier filters.
 - **Status**: accepted
+
+## D40. An off-topic message that empties the search keeps the previous search
+- **Date**: 2026-11-30 (branch `feature/merge-chat-guardrails`). Refines the off-topic routing rule of D37.
+- **Problem**: D37 lets the `off_topic` flag win only when the message changed nothing in the search. With D39's "a new
+  search starts empty" in the same prompt, real Haiku 5.5 took "can you help me with my math homework?" and a French
+  recipe question for new searches: it set `off_topic` and returned an empty search, so the visitor's filters were
+  cleared and the chat asked a clarifying question.
+- **Decision**: `route.pre_search_route` also takes the off-topic route when the flag is set and the returned search has
+  no criterion at all. The off-topic route already keeps the previous search.
+- **Why**: a mixed message ("cheaper, and tell me a joke") always keeps at least one criterion, so an empty search with
+  the flag means nothing real-estate was asked. A rule in code does not depend on how the model reads the prompt; one more
+  prompt clause had already failed to prevent it.
+- **Measured (2026-11-30, real Haiku 5.5)**: 19 cases, 17 passed before the change and 19 after. One run of each case, so
+  this is not a rate. 36 calls over both runs, $0.0062.
+- **Alternatives considered**: more prompt wording (not guaranteed); ignoring the model's state whenever the flag is set
+  (would drop the real-estate part of mixed messages).
+- **Consequences**: commands, one-home and market questions are routed before this rule, as before. No workflow change;
+  merging redeploys the app (`redfin/` changes).
+- **Status**: accepted

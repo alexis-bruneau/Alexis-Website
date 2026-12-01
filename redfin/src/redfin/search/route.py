@@ -10,7 +10,7 @@
     unanswerable   only things the data cannot answer (sq ft, year built, commute, price forecasts): fixed reply
     off_topic      not about Ottawa homes at all (a poem, code, "ignore your instructions"): fixed reply, no search,
                    the search state unchanged. Caught by guard.screen before any call, or by the criteria call's
-                   off_topic flag when the message changed nothing in the search (D37)
+                   off_topic flag when the message changed nothing in the search (D37) or emptied it (D40)
     no_match       the filters (after relaxation) match nothing
     filters_only   no soft wish (or ranking switched off): filtered listings, newest first, reasons from columns
     few_matches    soft wishes but 5 or fewer listings match: show them, no rerank, say the wishes were not checked
@@ -35,16 +35,23 @@ def search_changed(state, previous=None):
     return any((state.get(k) or None) != (previous.get(k) or None) for k in SEARCH_KEYS)
 
 
+def has_search(state):
+    """True when the state holds at least one search criterion."""
+    return any(state.get(k) not in (None, [], "") for k in SEARCH_KEYS)
+
+
 def pre_search_route(state, previous=None):
-    """The route when the turn should not search listings, else None. `previous` is the state before this message:
-    an off-topic flag only wins when the message changed nothing in the search (otherwise it is a mixed message)."""
+    """The route when the turn should not search listings, else None. `previous` is the state before this message.
+    An off-topic flag wins when the message changed nothing in the search, or when the model returned an EMPTY search:
+    it took the off-topic message for a new search and dropped every filter (seen with real Haiku on "help me with my
+    math homework" after a search). A mixed message always keeps a criterion, so it still searches."""
     if state.get("command"):
         return "command"
     if state.get("focus"):
         return "one_home"
     if state.get("market"):
         return "market_stats"
-    if state.get("off_topic") and not search_changed(state, previous):
+    if state.get("off_topic") and (not search_changed(state, previous) or not has_search(state)):
         return "off_topic"
     if has_anchor(state):
         return None

@@ -741,6 +741,16 @@ def test_off_topic_keeps_the_previous_search(corpus):
     assert out["route"] == "off_topic" and out["state"]["max_price"] == 600_000 and out["state"]["beds_min"] == 3
 
 
+def test_off_topic_that_empties_the_search_keeps_the_previous_search(corpus):
+    """Real Haiku took "help me with my math homework" for a new search: off_topic true and every filter dropped."""
+    previous = state(max_price=700_000, beds_min=3, garage=True, areas=["Kanata"])
+    model, _ = fake(criteria_out=state(off_topic=True))
+    out = engine.run_turn(corpus, model, "can you help me with my math homework?", state=previous)
+    assert out["route"] == "off_topic" and out["question"] == text.OFF_TOPIC[0]
+    assert out["state"]["max_price"] == 700_000 and out["state"]["areas"] == ["Kanata"]
+    assert out["changes"] == {"added": [], "removed": []}
+
+
 def test_mixed_message_searches_the_real_estate_part_and_adds_the_note(corpus):
     model, _ = fake(criteria_out=state(max_price=600_000, beds_min=3, off_topic=True))
     out = engine.run_turn(corpus, model, "3 bed under 600k, and what's the weather tomorrow?")
