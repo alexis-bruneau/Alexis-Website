@@ -3,12 +3,14 @@
 Every call goes through `LLM.call`, which
   - refuses to run once the ledger total reaches the budget (SEARCH_BUDGET_USD, default 5: the build-and-test budget),
   - asks for JSON with `output_config.format` (no forced tool_choice), parses it, and
-  - records model, purpose, tokens and cost (from response.usage) in a gitignored JSONL ledger. Never the message text.
+  - records model, purpose, tokens, cost (from response.usage) and `prompt_hash` in a gitignored JSONL ledger. Never the
+    message text.
 
 The client is injected (anything with `.messages.create(**kwargs)`), so tests pass a fake and make no network call.
 `ANTHROPIC_API_KEY` is read by the SDK from the environment (.env at the repo root, loaded by redfin.config); this
 module never reads, prints or logs it.
 """
+import hashlib
 import json
 import os
 import threading
@@ -44,6 +46,22 @@ def usage_cost(model, usage, batch=False):
     dollars = (get("input_tokens") * p_in + get("cache_creation_input_tokens") * p_in * 1.25
                + get("cache_read_input_tokens") * p_in * 0.10 + get("output_tokens") * p_out) / 1e6
     return dollars * (0.5 if batch else 1.0)
+
+
+def prompt_hash(model, system, schema):
+    """12 hex characters naming the exact prompt of a call: sha256 of the model, the system prompt and the JSON schema as
+    sent. Schema key order counts, since it is part of what the model receives. The user turn (the visitor's words) is
+    never hashed; `effort` and `max_tokens` are not covered either."""
+    blob = json.dumps([model, system, schema], ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:12]
+
+
+def hashes_by_purpose(records):
+    """{purpose: sorted prompt hashes} over call records, for score files. None stands for a record made before hashes."""
+    found = {}
+    for record in records:
+        found.setdefault(record.get("purpose"), set()).add(record.get("prompt_hash"))
+    return {purpose: sorted(hashes, key=str) for purpose, hashes in sorted(found.items(), key=lambda kv: str(kv[0]))}
 
 
 def usage_dict(usage):
@@ -104,7 +122,8 @@ class LLM:
         )
         seconds = time.perf_counter() - started
         usage = usage_dict(response.usage)
-        record = {"run": self.run_id, "purpose": purpose, "route": route, "model": model, **usage,
+        record = {"run": self.run_id, "purpose": purpose, "route": route, "model": model,
+                  "prompt_hash": prompt_hash(model, system, schema), **usage,
                   "usd": round(usage_cost(model, usage), 6), "seconds": round(seconds, 2),
                   "stop_reason": getattr(response, "stop_reason", None)}
         self.ledger.add(record)
@@ -118,11 +137,13 @@ class LLM:
 
 
     def log_turn(self, result):
-        """One summary line per turn: route, cost, latency, returned MLS numbers (never the message). Its dollars are
-        under `turn_usd`, so `total()` does not count them twice."""
+        """One summary line per turn: route, cost, latency, returned MLS numbers (never the message) and the prompt hash
+        of each call made, by purpose. Its dollars are under `turn_usd`, so `total()` does not count them twice."""
+        calls = result.get("usage") or []
         self.ledger.add({"run": self.run_id, "purpose": "turn", "route": result.get("route"),
                          "cached": result.get("cached"), "turn_usd": result.get("cost_usd", 0.0),
-                         "seconds": result.get("seconds"), "calls": len(result.get("usage") or []),
+                         "seconds": result.get("seconds"), "calls": len(calls),
+                         "prompt_hash": {c["purpose"]: c["prompt_hash"] for c in calls if c.get("prompt_hash")},
                          "mls": [r["mls"] for r in result.get("results") or []]})
 
 

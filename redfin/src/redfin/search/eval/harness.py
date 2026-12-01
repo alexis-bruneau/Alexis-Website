@@ -13,7 +13,8 @@ Code checks everything a column decides (criteria vs gold, route, invented listi
 The Opus judge grades only soft wishes, one (request, listing) pair at a time, once (cache). Nothing calls the API without
 --allow-api; every paid step prints its estimate first, and the ledger (llm.Ledger) refuses calls past the $5 budget.
 Run files, the judge cache and the hand-check sheet hold listing data and stay gitignored; only requests.json and the
-aggregate scores/ files are committed.
+aggregate scores/ files are committed. Run files and score files carry the prompt hash of every call (llm.prompt_hash),
+so a result traces back to the exact model, system prompt and schema.
 """
 import argparse
 import hashlib
@@ -177,8 +178,9 @@ def turn_record(corpus, out, extracted, message):
                     for r in out.get("results") or []],
         "shortlist": shortlist, "bm25_top5": bm25_top, "notes": out.get("notes"), "relaxed": out.get("relaxed"),
         "issues": out.get("issues"), "counts": out.get("counts"), "question": out.get("question"),
-        "usage": [{k: u.get(k) for k in ("purpose", "model", "input_tokens", "output_tokens", "cache_read_input_tokens",
-                                         "cache_creation_input_tokens", "usd", "seconds")} for u in out.get("usage") or []],
+        "usage": [{k: u.get(k) for k in ("purpose", "model", "prompt_hash", "input_tokens", "output_tokens",
+                                         "cache_read_input_tokens", "cache_creation_input_tokens", "usd", "seconds")}
+                  for u in out.get("usage") or []],
     }
 
 
@@ -356,14 +358,24 @@ def check_spend(estimate_usd, max_usd):
     return ledger
 
 
-def run_batch(client, requests, kind, wait_minutes, batch_id=None):
-    """Submits (unless batch_id resumes one), waits until it ends, returns its results. Records the id first."""
+def batch_hash(batch_id):
+    """The prompt hash recorded when a batch was submitted, or None (an unknown batch, or one from before hashes)."""
+    log = RUNS_DIR / "batches.jsonl"
+    lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+    entries = [json.loads(line) for line in lines if line.strip()]
+    return next((e.get("prompt_hash") for e in entries if e.get("batch_id") == batch_id), None)
+
+
+def run_batch(client, requests, kind, wait_minutes, batch_id=None, prompt_hash=None):
+    """Submits (unless batch_id resumes one), waits until it ends, returns its results. Records the id (with the prompt
+    hash, which a resumed batch reads back with batch_hash) first."""
     if batch_id is None:
         batch = client.messages.batches.create(requests=requests)
         batch_id = batch.id
         RUNS_DIR.mkdir(parents=True, exist_ok=True)
         with open(RUNS_DIR / "batches.jsonl", "a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"batch_id": batch_id, "kind": kind, "requests": len(requests)}) + "\n")
+            handle.write(json.dumps({"batch_id": batch_id, "kind": kind, "requests": len(requests),
+                                     "prompt_hash": prompt_hash}) + "\n")
         print(f"submitted {kind} batch {batch_id} ({len(requests)} requests)")
     deadline = time.time() + wait_minutes * 60
     while True:
@@ -399,8 +411,10 @@ def cmd_judge(args):
     params = lambda user: {"model": llm.OPUS, "max_tokens": 3000, "system": JUDGE_SYSTEM,
                            "messages": [{"role": "user", "content": user}],
                            "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": JUDGE_SCHEMA}}}
+    current = llm.prompt_hash(llm.OPUS, JUDGE_SYSTEM, JUDGE_SCHEMA)
     results = run_batch(llm.make_client(), [{"custom_id": k, "params": params(u)} for k, u in todo], "judge",
-                        args.wait_minutes, args.batch_id)
+                        args.wait_minutes, args.batch_id, current)
+    submitted = batch_hash(args.batch_id) if args.batch_id else current
     entries, spent = [], 0.0
     for res in results:
         if res.result.type != "succeeded":
@@ -410,12 +424,13 @@ def cmd_judge(args):
         usage = llm.usage_dict(msg.usage)
         usd_one = round(llm.usage_cost(llm.OPUS, usage, batch=True), 6)
         spent += usd_one
-        ledger.add({"run": f"eval-judge-{args.run}", "purpose": "judge", "route": None, "model": llm.OPUS, **usage,
-                    "usd": usd_one, "seconds": None, "stop_reason": msg.stop_reason, "batch": True})
+        ledger.add({"run": f"eval-judge-{args.run}", "purpose": "judge", "route": None, "model": llm.OPUS,
+                    "prompt_hash": submitted, **usage, "usd": usd_one, "seconds": None, "stop_reason": msg.stop_reason,
+                    "batch": True})
         try:
             parsed = message_json(msg)
             entries.append({"key": res.custom_id, "grade": int(parsed["grade"]), "reason": parsed["reason"],
-                            "wishes": parsed["wishes"]})
+                            "wishes": parsed["wishes"], "prompt_hash": submitted})
         except (TypeError, ValueError, KeyError, json.JSONDecodeError):
             print(f"  {res.custom_id}: unusable output ({msg.stop_reason})")
     append_judged(entries)
@@ -445,8 +460,10 @@ def cmd_sonnet(args):
         "messages": [{"role": "user", "content": user}],
         "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": rerank_mod.SCHEMA}}}}
         for rid, i, _, user in jobs]
+    current = llm.prompt_hash(llm.SONNET, rerank_mod.SYSTEM, rerank_mod.SCHEMA)
     results = {res.custom_id: res for res in run_batch(llm.make_client(), requests, "sonnet", args.wait_minutes,
-                                                       args.batch_id)}
+                                                       args.batch_id, current)}
+    submitted = batch_hash(args.batch_id) if args.batch_id else current
     out = {"run_id": args.run, "model": llm.SONNET, "snapshot": run["snapshot"], "requests": []}
     by_req, spent = {}, 0.0
     for rid, i, t, _ in jobs:
@@ -460,7 +477,8 @@ def cmd_sonnet(args):
         usd_one = round(llm.usage_cost(llm.SONNET, usage, batch=True), 6)
         spent += usd_one
         ledger.add({"run": f"eval-sonnet-{args.run}", "purpose": "rerank", "route": "rerank", "model": llm.SONNET,
-                    **usage, "usd": usd_one, "seconds": None, "stop_reason": msg.stop_reason, "batch": True})
+                    "prompt_hash": submitted, **usage, "usd": usd_one, "seconds": None, "stop_reason": msg.stop_reason,
+                    "batch": True})
         try:
             picks = message_json(msg).get("picks") or []
         except (TypeError, json.JSONDecodeError):
@@ -468,7 +486,8 @@ def cmd_sonnet(args):
         shortlist_rows = [{**corpus.frame.iloc[mls_index[m]].to_dict(), "_position": mls_index[m]} for m in t["shortlist"]]
         found, _, _ = relax(corpus, carried(criteria.normalise(t["state"])))
         verified, issues = verify(picks, shortlist_rows, found.positions, t["rerank_state"])
-        turns[i] = {"route": "rerank", "state": t["state"], "issues": issues, "usage": [usage],
+        turns[i] = {"route": "rerank", "state": t["state"], "issues": issues,
+                    "usage": [{**usage, "purpose": "rerank", "model": llm.SONNET, "prompt_hash": submitted}],
                     "results": [{"rank": n, "mls": p["row"]["mls"], "quote": p["quote"], "reason_source": p["reason_source"],
                                  "wishes_met": p["wishes_met"]} for n, p in enumerate(verified, start=1)]}
     for r in run["requests"]:
@@ -555,6 +574,21 @@ def rank_scores(pooled, judged):
     return out
 
 
+def prompt_hashes(run, sonnet=None, pooled=None, judged=None):
+    """The prompt hashes behind a score: of the run's calls by purpose, of the Sonnet batch, and of the judge grades the
+    ranking used. Grades are cached across runs, so some may predate hashes (None, counted separately)."""
+    calls = lambda r: [u for req in r["requests"] for t in req["turns"] for u in t.get("usage") or []]
+    out = llm.hashes_by_purpose(calls(run))
+    if sonnet:
+        out["rerank_sonnet"] = llm.hashes_by_purpose(calls(sonnet)).get("rerank", [])
+    used = {judge_key(rid, ti, m) for (rid, ti), e in (pooled or {}).items() for ms in e["methods"].values() for m in ms}
+    grades = [{**(judged or {})[k], "purpose": "judge"} for k in sorted(used) if k in (judged or {})]
+    if grades:
+        out["judge"] = llm.hashes_by_purpose(grades)["judge"]
+        out["judge_grades_without_hash"] = sum(not g.get("prompt_hash") for g in grades)
+    return out
+
+
 def summarise(rows):
     split = {"all": rows, "tune": [r for r in rows if not r["holdout"]], "holdout": [r for r in rows if r["holdout"]]}
     return {name: {"n": len(rs), "precision_at_5": metrics.mean(r["p5"] for r in rs),
@@ -587,7 +621,8 @@ def cmd_score(args):
                               f"invented {c['invented'] or 0}; violations {c['violations'] or 0}; bad quotes "
                               f"{c['bad_quotes']}; language {'ok' if c['language_ok'] else 'WRONG'}")
     pooled = pool(reqs, {"haiku": run, "sonnet": sonnet})
-    ranking = {m: summarise(rows) for m, rows in rank_scores(pooled, load_judged()).items()}
+    judged = load_judged()
+    ranking = {m: summarise(rows) for m, rows in rank_scores(pooled, judged).items()}
     secs = [c["seconds"] for c in checks if c["seconds"] is not None]
     rerank_secs = [c["seconds"] for c in checks if c["route"] == "rerank" and c["seconds"] is not None]
     quotes = sum(c["quotes"] for c in checks)
@@ -596,6 +631,7 @@ def cmd_score(args):
         cost_by_route.setdefault(c["route"] or "none", []).append(c["cost"])
     scores = {
         "run_id": args.run, "model": run["model"], "snapshot": {k: run["snapshot"][k] for k in ("as_of", "rows")},
+        "prompt_hash": prompt_hashes(run, sonnet, pooled, judged),
         "turns": len(checks), "requests": len(reqs),
         "criteria_failures": sum(bool(c["criteria_problems"]) for c in checks),
         "criteria_failures_holdout": sum(bool(c["criteria_problems"]) for c in checks if c["holdout"]),

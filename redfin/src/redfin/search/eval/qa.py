@@ -74,9 +74,12 @@ def share(rows, keep=lambda r: True):
 
 
 def summarise(rows):
-    """Aggregate scores over scored turns (each with score_turn's keys plus id, language, issues, usd, seconds)."""
+    """Aggregate scores over scored turns (each with score_turn's keys plus id, language, issues, usd, seconds and, for
+    the calls it made, prompt_hash {purpose: hash})."""
     seconds = sorted(r["seconds"] for r in rows)
     scores = {
+        "prompt_hash": llm.hashes_by_purpose({"purpose": p, "prompt_hash": h} for r in rows
+                                             for p, h in (r.get("prompt_hash") or {}).items()),
         "questions": len(rows),
         "verdict_accuracy": share(rows),
         "not_stated_accuracy": share(rows, lambda r: r["gold"] == "not stated"),
@@ -123,6 +126,7 @@ def run_case(corpus, model_client, case):
                    question=gold["question"], route=out["route"], issues=out.get("issues") or {},
                    answer=(out.get("answer") or {}).get("text") or out.get("headline") or "",
                    invalid_citations=sum(answers.locate(q, parts) is None for q in row["shown_quotes"]),
+                   prompt_hash={u["purpose"]: u["prompt_hash"] for u in out.get("usage") or [] if u.get("prompt_hash")},
                    usd=out.get("cost_usd", 0.0), seconds=round(time.perf_counter() - started, 2))
         rows.append(row)
         state = out.get("state")
