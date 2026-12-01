@@ -330,7 +330,8 @@
     S.state = p.state;
     S.chips = p.chips;
     if (p.results && p.results.length && p.route !== "one_home") S.shown = p.results.slice(0, 3).map((r) => r.mls);
-    S.history.push({ role: "assistant", content: p.question || p.headline || "" });
+    if (p.route === "off_topic") S.history.pop();     // a blocked message is not sent back as context next turn
+    else S.history.push({ role: "assistant", content: p.question || p.headline || "" });
     S.history = S.history.slice(-8);
     push({ who: "bot", payload: p });
     renderChips();
@@ -513,7 +514,25 @@
   $("chatReset").addEventListener("click", startOver);
 
   // ───────── events ─────────
-  $("chatForm").addEventListener("submit", (e) => { e.preventDefault(); const t = box.value; box.value = ""; sendMessage(t); });
+  // Live "143/200" counter: the cap is the textarea's maxlength (app/chat.py MAX_MESSAGE); amber from 90%, red when full.
+  const counter = $("chatCount");
+  function updateCount() {
+    if (!counter) return;
+    const max = box.maxLength > 0 ? box.maxLength : 200, n = box.value.length;
+    counter.textContent = `${n}/${max}`;
+    counter.classList.toggle("warn", n >= Math.floor(max * 0.9) && n < max);
+    counter.classList.toggle("full", n >= max);
+  }
+  box.addEventListener("input", updateCount);
+  updateCount();
+  $("chatForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const t = box.value;
+    if (!t.trim()) return;           // empty or only spaces: nothing is sent (the server refuses it too)
+    box.value = "";
+    updateCount();
+    sendMessage(t);
+  });
   box.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("chatForm").requestSubmit(); }
     if (e.key === "Escape" && S.controller) S.controller.abort();

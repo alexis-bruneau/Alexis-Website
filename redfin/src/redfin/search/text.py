@@ -91,6 +91,16 @@ UNANSWERABLE = {
 }
 
 
+OFF_TOPIC = (
+    "I can only help with homes for sale or sold in Ottawa: try “a 3-bed under $600k in Orleans”.",
+    "Je peux seulement vous aider avec les propriétés à vendre ou vendues à Ottawa : essayez « 3 chambres à moins de "
+    "600 k$ à Orléans ».")
+
+OFF_TOPIC_NOTE = (
+    "I only answer questions about Ottawa homes, so I skipped the rest of your message.",
+    "Je réponds seulement aux questions sur les propriétés à Ottawa ; j'ai ignoré le reste de votre message.")
+
+
 def render(note, lang="en"):
     """One note dict -> text in `lang`."""
     fr = lang == "fr"
@@ -99,6 +109,10 @@ def render(note, lang="en"):
         return FAIR_HOUSING[fr]
     if k == "unanswerable":
         return UNANSWERABLE[p["topic"]][fr]
+    if k == "off_topic":
+        return OFF_TOPIC[fr]
+    if k == "off_topic_note":
+        return OFF_TOPIC_NOTE[fr]
     if k == "clarify_default":
         return ("Que cherchez-vous : un prix, un quartier, un type de propriété ou un nombre de chambres ?" if fr else
                 "What are you looking for: a price range, an area, a type of home or a number of bedrooms?")

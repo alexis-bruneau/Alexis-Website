@@ -18,7 +18,7 @@ import json
 import time
 from collections import OrderedDict
 
-from redfin.search import cards, criteria, llm as llm_mod, route as routes, stats, text
+from redfin.search import cards, criteria, guard, llm as llm_mod, route as routes, stats, text
 from redfin.search.criteria import carried, has_anchor
 from redfin.search.relax import relax
 from redfin.search.rerank import SHORTLIST_SIZE, rerank
@@ -181,7 +181,7 @@ def suggestions(route, state, results, corpus, lang="en"):
         if has_anchor(state):
             out.append({"label": L["homes_like"], "action": {"type": "restore"}})
         return out
-    if route in ("clarify", "fair_housing", "unanswerable"):
+    if route in ("clarify", "fair_housing", "unanswerable", "off_topic"):
         options = [{"label": L["under600"], "action": {"type": "set", "values": {"max_price": 600000}}},
                    {"label": L["600to800"], "action": {"type": "set", "values": {"min_price": 600000,
                                                                                  "max_price": 800000}}},
@@ -450,22 +450,44 @@ def _decorate(out, previous, lang):
     return out
 
 
+def off_topic_turn(corpus, previous, lang="en", guard_reason="model", started=None):
+    """The fixed off-topic reply: no search, the search state left as it was (D37)."""
+    out = {"route": "off_topic", "guard": guard_reason, "cached": False, "state": previous, "effective_state": previous,
+           "results": [], "question": text.render({"key": "off_topic"}, lang), "summary": "", "notes": [],
+           "relaxed": [], "issues": {}, "as_of": corpus.as_of, "counts": {"searched": 0, "matched": 0}, "usage": [],
+           "cost_usd": 0.0, "suggestions": suggestions("off_topic", previous, [], corpus, lang)}
+    if started is not None:
+        out["seconds"] = round(time.perf_counter() - started, 3)
+    return _finish(out, lang)
+
+
 def run_turn(corpus, model_client, message, state=None, history=None, context=None, cache=None,
              rerank_model=llm_mod.HAIKU, allow_rerank=True):
-    """A typed message: one criteria call, then the route the new state calls for."""
+    """A typed message: the code guard, then one criteria call, then the route the new state calls for. A message the
+    guard catches (prompt injection, "write me a poem") gets the off-topic reply with no model call at all."""
     started = time.perf_counter()
     previous = carried(criteria.normalise(state or {}))
+    blocked = guard.screen(message)
+    if blocked:
+        lang = previous.get("language") or "en"
+        out = _decorate(off_topic_turn(corpus, previous, lang, blocked, started), previous, lang)
+        _log(model_client, out)
+        return out
     new_state, record = criteria.extract(model_client, message, previous, history)
     lang = new_state.get("language") or "en"
-    pre = routes.pre_search_route(new_state)
+    pre = routes.pre_search_route(new_state, previous)
     kept = carried(new_state)
     base = {"cached": False, "state": kept, "effective_state": new_state, "results": [], "question": None,
             "summary": "", "notes": [], "relaxed": [], "issues": {}, "as_of": corpus.as_of,
             "counts": {"searched": corpus.size, "matched": 0}, "usage": [], "cost_usd": 0.0}
-    if pre == "command":
+    if pre == "off_topic":
+        out = off_topic_turn(corpus, previous, lang)
+    elif pre == "command":
         out = _finish({**base, "route": "command", "command": new_state["command"], "state": previous}, lang)
     elif pre == "one_home":
-        out = _finish(one_home(corpus, new_state, new_state["focus"], context), lang)
+        home = one_home(corpus, new_state, new_state["focus"], context)
+        home["notes"] = [n for n in routes.fixed_notes(new_state) if n["key"] == "off_topic_note"]
+        out = _finish(home, lang)
     elif pre == "market_stats":
         answer = stats.compute(corpus, new_state)
         route = "market_stats" if not answer["question"] else "clarify"
@@ -483,6 +505,9 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
                        "suggestions": suggestions(pre, kept, [], corpus, lang)}, lang)
     else:
         out = search(corpus, new_state, model_client, cache, rerank_model, allow_rerank)
+        if new_state.get("off_topic"):      # a mixed message: search() drops per-turn fields (and caches without them)
+            out["notes"] = [*out["notes"], text.render({"key": "off_topic_note"}, lang)]
+            out["note_keys"] = [*out.get("note_keys", []), "off_topic_note"]
     record["route"] = out["route"]
     out["usage"] = [record, *out["usage"]]
     out["cost_usd"] = round(sum(r["usd"] for r in out["usage"]), 6)

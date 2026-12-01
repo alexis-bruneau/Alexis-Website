@@ -39,6 +39,7 @@ state both). Aggregates: `redfin/src/redfin/search/eval/scores/`.
 | ~300-token cards | ~850 tokens (full cleaned description + facts); measured, see P12 |
 | 18k input per rerank, $0.003 Haiku | ~35k input, $0.0038 mean on Haiku (11 real searches) |
 | criteria schema with nullable fields | lists of `{field, value}` pairs: the API allows at most 16 nullable parameters |
+| (not in the proposal) | topic guardrail (D37): `search/guard.py` screens injection and non-home tasks before any call; the criteria call's `off_topic` flag catches the rest; fixed `off_topic` reply, mixed messages get a note; 200-character messages |
 
 Modules (`redfin/src/redfin/search/`): `criteria` (state, schema, Haiku call, buttons), `route`, `retrieve` (map filters +
 D32 fields, unknown counts), `relax`, `clean`, `text_index` (BM25), `cards`, `rerank`, `verify`, `stats` (sold market),
@@ -186,7 +187,9 @@ threads for 5 s, so a few chatters would stall the map. Cap concurrent `/ask` at
 40/day. Set a global daily token budget in process (one worker, D24, so one counter) and a monthly spend limit in the Anthropic
 Console (verify it is available for the account). Log only counts, tokens, latency and the returned MLS numbers; never the
 message text or the IP. Prompt injection: listing text goes in delimited data blocks with an instruction that it is
-untrusted. The model has no tools with side effects and cannot fetch URLs, and the verifier and the enum bound what it can
+untrusted. (Built, D37: visitor text is screened by `search/guard.py` before any call, the criteria prompt
+treats `<message>`, `<history>` and `<previous_state>` as data and never reveals or role-plays, and off-topic turns get a
+fixed reply.) The model has no tools with side effects and cannot fetch URLs, and the verifier and the enum bound what it can
 output.
 
 **Fairness.** Familial status, race and other protected grounds apply to housing in Ontario (Human Rights Code). The agent
