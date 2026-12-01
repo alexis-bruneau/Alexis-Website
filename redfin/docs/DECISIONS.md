@@ -862,3 +862,68 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   change for every turn even with the flag off, so the criteria cases of D37 / D39 / D40 and the phase b eval should be
   checked with real calls before merging. No change to the daily run or the Pages build steps.
 - **Status**: accepted; the release waits for the evaluation
+
+## D42. The listing chat is checked by CI: an offline replay of recorded criteria, a new eval run, a prompt hash on every call
+- **Date**: 2026-12-01 (branch `feature/phase1-safe-to-change`, off master after D41).
+- **Problem**: D39, D40 and D41 changed the criteria prompt and schema after the phase b eval (D36) ran, and D41 asked
+  for a real re-check before release. Nothing ran the tests on a pull request, so a code change could break routing,
+  filtering or quote checks unseen. The 19 routing cases of D37/D40 were never committed, and no result said which prompt
+  produced it.
+- **Decision**: (1) `.github/workflows/test.yml` runs both test suites on every pull request to master and every master
+  push: Python 3.10 (the Dockerfile's), no secrets, network for pip only. `Werkzeug<3` is pinned in that workflow only:
+  in `requirements.txt` it would move the image from Werkzeug 3.1.9 back to 2.3.8. (2) `llm.prompt_hash`: the first 12
+  hex characters of sha256 over the model, the system prompt and the JSON schema. It is on every call record, on the
+  per-turn line (one per purpose), in eval run and score files, and on judge cache entries and batch records. The user's
+  words are never hashed or logged. (3) The routing cases were rebuilt from D37, D39 and D40 as
+  `search/eval/routing_cases.json` with a runner, `python -m redfin.search.eval.routing` (19 cases: 5 caught by the code
+  screen, 5 off-topic, 2 mixed, 2 new searches, 3 follow-ups, 1 one-home and 1 market question, English and French).
+  This is a reconstruction, so its results are not comparable one for one with D40's. (4) An offline smoke test
+  (`tests/test_eval_replay.py`, 64 tests, about 1.3 s) replays the criteria outputs that real Haiku produced for every
+  eval request and every routing case that reaches the model (`tests/fixtures/eval_replay.json`, written by `python -m
+  redfin.search.eval.replay`). The outputs run through the real engine on an invented corpus (`tests/synthetic.py`) with
+  an independent oracle for the hard filters. Rerank and answer outputs are written by hand and include a foreign
+  position, a paraphrased quote, a quote from another listing, a duplicate, a steering reason, a sixth pick, a number the
+  listing lacks and a steering answer. Assertions are exact: route per turn, criteria against gold, the matched listings
+  equal the oracle's, 0 invented listings, every shown quote in its listing, the exact verifier counts.
+- **Why replay the criteria call only**: its output is the search state filled from the visitor's message, with no
+  listing text (the fixture's strings are area names and wishes or search terms written from the request). Rerank and
+  answer outputs quote listings, so recording them would commit MLS content (D36). Hand-written outputs test the checks
+  more thoroughly than recorded ones, because they contain each failure on purpose.
+- **Checked**: 20 deliberate breakages, each run against the smoke test alone, all caught: the verifier (quote
+  substring, positions, duplicates, steering reasons, 5 picks), routing (D40's empty-search rule, the off-topic flag,
+  the market route, the few-matches boundary both ways), the guard, the answer check (quotes, invented numbers) and
+  retrieval (garage, unknown values per D32, areas, condo fee, price cut). The first version missed the few-matches
+  boundary (no request has 4 or 5 matches with a wish); a test at 4, 5 and 6 matches was added.
+- **Measured (2026-12-01, run `haiku-3`, criteria prompt `758ed8cdd0bb`, rerank `1637427b43c5`, same snapshot as D36)**:
+
+  | Metric | Target | `haiku-2` (D36) | `haiku-3` |
+  |---|---|---|---|
+  | invented listings / filter violations | 0 / 0 | 0 / 0 | 0 / 0 |
+  | quote validity | 100% | 100% (57 quotes) | 100% (58 quotes) |
+  | correct route | 36/36 | 36/36 | 36/36 |
+  | language | 36/36 | 36/36 | 36/36 |
+  | criteria-extraction failures | <= 1 | 0 | **3 (not met)**; held out 1 |
+  | precision@5 / nDCG@5, Haiku rerank (12 wish turns) | >= 0.80 | 0.80 / 0.93 (held out 0.87 / 0.91) | 0.85 / 0.98 (held out 1.0 / 1.0) |
+  | same, BM25 order only | — | 0.67 / 0.84 | 0.67 / 0.86 |
+  | Haiku latency | report | p50 2.2 s, p95 8.8 s (rerank 9.6 s) | p50 2.4 s, p95 8.1 s (rerank 8.8 s) |
+  | spend | — | $0.45 | $0.052 Haiku run + $0.105 judge batch (25 new pairs; 61 cached D36 grades reused, 86 in the pool) |
+
+  Routing cases: 18/19, 14 calls, $0.0022. Total spend for this decision: $0.159.
+- **Regression, not fixed here**: all three criteria failures and the routing failure have the same cause. Given
+  "a house ..." (S4, held out), "Houses under $700k ..." (H1) or "maison" (FR1, routing R14), Haiku now leaves the
+  property type empty, where `haiku-2` (the prompt before D39) returned Single-family. The visitor then sees condos and
+  townhouses among the results. Routes, filters and quotes are unaffected. A likely cause is D39's "fill only what this
+  message itself names", but that is not established: each run was done once. A second miss was found by the smoke test
+  and is not scored by the routing runner: "What was the median sale price in Barrhaven last month?" (R19) returned no
+  area, so the figure would cover all of Ottawa. No prompt was changed in this task. The smoke test lists these five
+  outputs as known misses (`KNOWN_MISSES`), so any other difference still fails.
+- **Alternatives considered**: running the real evals in CI (needs the API key as a secret, costs money on every PR, and
+  depends on model behaviour); recording rerank and answer outputs (would commit listing text); a hash over the whole
+  request (the visitor's words would make every hash different).
+- **Consequences**: a new required check is recommended (branch protection, done by the user). `redfin/src/**` changes,
+  so merging redeploys the Azure app (`deploy_azure.yml`); the web chat behaves the same apart from the hash field on its
+  in-memory ledger records. The daily run and the Pages build are unaffected. After any change to the criteria prompt, the
+  smoke test warns that its recordings describe the old prompt until a new run is recorded. The Q&A held-out set (D41)
+  was not run again.
+- **Status**: accepted. The criteria regression is open: it should be fixed, and the eval re-run, before wish ranking
+  (`CHAT_RERANK`) or answers (`CHAT_ANSWERS`) are switched on.

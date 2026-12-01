@@ -66,7 +66,7 @@ redfin/
 
 ```bash
 pip install -e "./redfin[dev]"        # once; also: playwright install chromium
-python -m pytest redfin               # tests (offline, < 1 s)
+python -m pytest redfin               # tests (offline, a few seconds; CI runs them on every PR: .github/workflows/test.yml)
 
 python -m redfin.run.daily                                  # THE daily run: up to 200 sold + 200 active pages, census, silver rebuilt
 python -m redfin.run.daily --limit-sold 150 --limit-active 150 [--skip-sold | --skip-active]   # how many listings / one block only

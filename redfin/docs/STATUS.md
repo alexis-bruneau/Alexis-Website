@@ -5,6 +5,16 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **CI and an offline eval gate for the listing chat** (D42, branch `feature/phase1-safe-to-change`, 2026-12-01,
+  **not merged**): `.github/workflows/test.yml` runs both test suites on every PR to master and master push (no
+  secrets). `tests/test_eval_replay.py` replays recorded criteria outputs for the 30 eval requests and the 19 routing
+  cases (`search/eval/routing_cases.json`, rebuilt from D37/D40) on an invented corpus, with hand-written rerank and
+  answer outputs; all 20 deliberate breakages were caught. Every API call, turn line and eval score file carries a
+  `prompt_hash`. **Eval re-run on the current prompts** (`haiku-3`): 0 invented, 0 violations, quotes 100%, routes
+  36/36, precision@5 0.85 / nDCG@5 0.98 (`haiku-2`: 0.80 / 0.93), **but criteria failures 3 (target <= 1)**: "house" /
+  "maison" now gives no property type. Routing 18/19 (same miss); a market question also lost its area (R19). Not
+  fixed; spend $0.159. Re-record the fixture after a criteria prompt change:
+  `python -m redfin.search.eval.replay --run RUN --routing ROUTING_RUN`.
 - **Questions about one home** (D41, branch `feature/home-qa`, 2026-11-30, tested offline and with real Haiku through the
   evaluation, not yet tried in the running app, off in the web chat unless `CHAT_ANSWERS=1`): "does it have a fenced yard?" about the selected home gets a yes / partly / no / value /
   not stated answer written from that home's facts, attributes (`silver/active/listing_attributes.parquet`, newly loaded)
@@ -27,7 +37,7 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
   been read. Not released; the flag stays off.
   The instructions were written after all the questions had been read, and one example in them resembles a held-out
   question, so the held-out figures are probably optimistic. The 19 routing cases of D37/D40 pass with the new criteria prompt
-  ($0.003); the phase b eval has not been re-run.
+  ($0.003). The phase b eval was re-run on this prompt on 2026-12-01 (D42; see the CI entry above).
 - **The chat drops old filters on a new search** (D39, branch `fix/chat-new-search`, 2026-11-29, tested offline and with
   18 real Haiku cases, merged into master): "find me ..." starts from empty filters; "cheaper", "what about Kanata?" or
   "only with a garage" still build on the current search.
@@ -40,7 +50,7 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
   cases: new searches, follow-ups, off-topic, mixed, real-estate questions; English and French): 17/19 at first, because
   Haiku took two off-topic messages for new searches and dropped every filter; `route.pre_search_route` now treats an
   off-topic turn with an empty search as off-topic and keeps the previous search, then 19/19 ($0.0062 for both runs).
-  One run per case, so this is not a rate. The phase b eval has not been re-run on the combined prompt.
+  One run per case, so this is not a rate. The phase b eval was re-run on the combined prompt (D42).
 - **Private listing chat on /ottawa_active** (D35, branch `feature/listing-chat`, 2026-11-29, tested offline and in a
   local browser, **not merged**, off in production until its two secrets are set): a Chat tab (desktop) and an Ask tab
   (phones), password-protected, "Work in progress". Answers simple questions (find homes, refine, one home, market
@@ -152,7 +162,8 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
   violations, quotes 100% valid, 36/36 routes, 0 criteria failures after a prompt fix on 4 tuning requests,
   precision@5 0.80 and nDCG@5 0.93 vs BM25 0.67 / 0.84). Opus judge agrees with the user's 50 hand grades 70% exactly,
   100% within one grade (kappa 0.41). Haiku p95 latency 8.8 s (rerank 9.6 s). Sonnet not run (skipped). Spend $0.45.
-  Merged with D39; the eval ran before D39 changed the criteria prompt and has not been re-run.
+  Merged with D39. Re-run on the current prompt on 2026-12-01 (D42, run `haiku-3`): 6 of 7 targets met, criteria
+  failures 3 (target <= 1).
 - `feature/docker` (D24, D25): Docker image and Azure deploy workflow; PR to master not opened yet. Azure/GitHub setup per `docs/AZURE_DEPLOY.md` first.
 - `feature/daily-run` (D14, D15): the daily command, merged with master (which has the restructure). PR to master not merged yet.
 - `feature/active-insights-charts` (insight charts, D13).
@@ -161,8 +172,10 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 ## Next
 
 - **Listing agent** (LISTING_AGENT.md, P12): phase 0 done (D34), phase a merged (P12), a private chat for simple
-   questions merged (D35). Phase b run, targets met (D36, see In progress). Next, after review: switch wish ranking on in
-   the chat (`CHAT_RERANK=1`); weak spots to watch are two-part wishes ("big fenced backyard", "quiet street + garden").
+   questions merged (D35). Phase b run, targets met (D36), then re-run on the current prompt with one target missed
+   (D42). Next: fix the "house" / "maison" property-type miss and R19's dropped market area (D42), re-run the eval and
+   re-record the smoke-test fixture; then switch wish ranking on in the chat (`CHAT_RERANK=1`). Weak spots to watch are
+   two-part wishes ("big fenced backyard", "quiet street + garden").
 0. Merge `feature/daily-pipeline-ci` (D26) and do its one-time setup (the `REFRESH_TOKEN` secret in GitHub and in the Container
    App, docs/AZURE_DEPLOY.md), then watch the first scheduled run. After that, `daily_scrape.yml` runs the whole pipeline and
    reloads the live site by itself.

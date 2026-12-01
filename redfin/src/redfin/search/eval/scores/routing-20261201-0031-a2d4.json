@@ -1,0 +1,22 @@
+{
+ "run_id": "20261201-0031-a2d4",
+ "model": "claude-haiku-5-5",
+ "snapshot": {
+  "as_of": "2026-11-28",
+  "rows": 2171
+ },
+ "prompt_hash": {
+  "criteria": [
+   "758ed8cdd0bb"
+  ]
+ },
+ "cases": 19,
+ "passed": 18,
+ "failed": {
+  "R14": [
+   "ptypes=[] (gold ['Single-family'])"
+  ]
+ },
+ "calls": 14,
+ "usd": 0.002243
+}

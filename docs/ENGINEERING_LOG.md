@@ -72,6 +72,28 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Log
 
+### 2026-12-01 — CI for both test suites and an offline regression gate for the LLM chat
+**Area:** devops
+**Decision / what:** Added a GitHub Actions workflow that runs both test suites on every pull request and master push,
+offline and with no secrets. Added a regression gate for the LLM listing chat: outputs the model produced in a real
+eval run (only the structured search state, never listing text) are replayed through the real router, filters and
+verifiers on an invented corpus, with an independent oracle for which listings should match and hand-written ranking and
+answer outputs that contain every failure the verifiers must catch (foreign listings, paraphrased or borrowed quotes,
+invented numbers, steering language). Every model call, turn log line and eval score now carries a hash of its exact
+prompt, schema and model.
+**Why / trade-offs:** Running the real evals in CI would need an API key on every PR, cost money and fail on model
+variance; replaying recorded outputs makes the gate deterministic and free, at the price of re-recording after a prompt
+change (the test warns when the recordings are older than the prompt). Recording the ranking and answer outputs would
+have committed MLS listing text, so those are synthetic. To check the gate, 20 deliberate breakages of the verifier,
+router, guard, answer check and filters were made one at a time; all failed it (the first version missed one, a
+route boundary, which got its own test). The re-run on the current prompts found a real regression (the model stopped
+mapping "house" to a property type), now recorded and left for its own fix.
+**Tech:** GitHub Actions, pytest, Python 3.10, Claude Haiku 5.5 / Opus 5.5 (Message Batches), sha256 prompt fingerprints.
+**Impact:** smoke test 64 tests in about 1.3 s; Redfin tests 394 -> 468, web tests 155 (unchanged); 20 of 20 injected
+faults caught; eval re-run $0.159 (Haiku $0.054 incl. routing cases, Opus judge $0.105); criteria-extraction failures
+0 -> 3 found before release. CI run time on GitHub: TBD.
+**Refs:** `.github/workflows/test.yml`, `redfin/tests/test_eval_replay.py`, D42 in redfin/docs/DECISIONS.md
+
 ### 2026-11-30 — Grounded question answering about one listing, with citations checked in code
 **Area:** architecture
 **Decision / what:** Added a retrieval-augmented answer step to the listing chat. The router sends a specific question about
