@@ -280,6 +280,8 @@ def test_route_rerank_maps_positions_to_listings(corpus):
     assert out["route"] == "rerank" and [p for p, _ in messages.calls] == ["criteria", "rerank"]
     assert out["counts"]["matched"] == 6 and out["counts"]["shortlist"] == 6
     assert [r["mls"] for r in out["results"]] == ["A6"] and out["issues"]["foreign_position"] == 1
+    assert out["ranked_mls"] == ["A6"] and len(out["matched_mls"]) == 6     # the map shows the ranked home only
+    assert out["headline"].startswith("The best match for “renovated kitchen” among the 6 homes")
     shortlist_user = messages.calls[1][1]["messages"][0]["content"]
     assert '<listing position="1">\nA6 Test St' in shortlist_user          # best BM25 match (shortest text) is 1
     assert "A2 Test St" in shortlist_user and "C1 Test St" not in shortlist_user   # the filters decide the candidates
@@ -291,6 +293,7 @@ def test_route_filters_only_makes_no_rerank_call(corpus):
     out = engine.run_turn(corpus, model, "3 bed under 600k")
     assert out["route"] == "filters_only" and [p for p, _ in messages.calls] == ["criteria"]
     assert [r["mls"] for r in out["results"]] == ["A1", "A2", "A5", "A6", "A7"]      # newest first
+    assert out["ranked_mls"] is None and out["headline"] == "5 homes match; showing 5."      # all shown: no "newest"
     assert all(r["reason_source"] == "columns" for r in out["results"])
 
 
@@ -591,6 +594,7 @@ def test_ranking_off_answers_wishes_with_filters_and_no_call(corpus):
     assert out["route"] == "filters_only" and [p for p, _ in messages.calls] == ["criteria"]
     assert "soft_unchecked" in out["note_keys"] and "renovated kitchen" in " ".join(out["notes"])
     assert len(out["matched_mls"]) == 6 and out["results"][0]["mls"] == "A1"
+    assert out["ranked_mls"] is None and out["headline"] == "6 homes match your other criteria; showing the 5 newest."
 
 
 def test_chips_and_changes(corpus):

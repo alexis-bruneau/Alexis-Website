@@ -180,11 +180,28 @@ def render(note, lang="en"):
                 if fr else f"Searched {p['n']:,} active listings (as of {p['as_of']}).")
     if k == "matches":
         m, shown, widened = p["matched"], p["shown"], p["widened"]
+        newest = p.get("newest") and shown < m          # filters_only: the list is the newest listings, not a ranking
         if fr:
             w = " après avoir élargi la recherche" if widened else ""
-            return f"{m} {plural(m, 'propriété correspond', 'propriétés correspondent')}{w}."
+            verb = (plural(m, "propriété répond", "propriétés répondent") + " à vos autres critères" if p.get("unchecked")
+                    else plural(m, "propriété correspond", "propriétés correspondent"))
+            tail = f" ; voici les {shown} plus récentes" if newest else ""
+            return f"{m} {verb}{w}{tail}."
         w = " after widening the search" if widened else ""
-        return f"{m:,} {plural(m, 'home matches', 'homes match')}{w}; showing {shown}."
+        verb = plural(m, "home matches", "homes match") + (" your other criteria" if p.get("unchecked") else "")
+        tail = f"showing the {shown} newest" if newest else f"showing {shown}"
+        return f"{m:,} {verb}{w}; {tail}."
+    if k == "ranked":
+        # the rerank route with verified picks: these are the best for the wishes, out of the homes the filters kept
+        m, shown, wishes = p["matched"], p["shown"], p["wishes"]
+        if fr:
+            best = "La meilleure" if shown == 1 else f"Les {shown} meilleures"
+            pool = (f"parmi les {m} propriétés qui répondent à vos autres critères" if p.get("filtered")
+                    else f"parmi les {m} propriétés à vendre")
+            return f"{best} pour « {wishes} » {pool}."
+        best = "The best match" if shown == 1 else f"The {shown} best matches"
+        pool = f"among the {m:,} homes that fit your other criteria" if p.get("filtered") else f"among all {m:,} homes for sale"
+        return f"{best} for “{wishes}” {pool}."
     if k == "none_match":
         if fr:
             return "Aucune propriété ne correspond" + (", même en élargissant la recherche." if p["widened"] else ".")

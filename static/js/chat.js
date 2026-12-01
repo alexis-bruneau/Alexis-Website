@@ -218,9 +218,10 @@
         + `<button type="button" class="c-btn alt cm-only" data-go="map">${fr() ? "Voir sur la carte" : "Show on the map"}</button></div>`);
       parts.push(`<p class="small">${fr() ? "Données de l'annonce au" : "Listing data as of"} ${esc(p.home.as_of || "")}.</p>`);
     } else if (p.results && p.results.length) {
-      parts.push(p.results.slice(0, 3).map((r) => card(r)).join(""));
-      const n = p.counts && p.counts.matched;
-      if (n > 3) parts.push(`<button type="button" class="c-link cd-only" data-go="listings">${fr() ? `Les ${n} dans la liste` : `All ${n} in the list`} →</button>`);
+      parts.push(p.results.slice(0, 5).map((r) => card(r)).join(""));
+      // ranked: the map and list hold only the homes checked against the wish; otherwise every filter match
+      const n = p.ranked_mls ? p.ranked_mls.length : p.counts && p.counts.matched;
+      if (n > p.results.length) parts.push(`<button type="button" class="c-link cd-only" data-go="listings">${fr() ? `Les ${n} dans la liste` : `All ${n} in the list`} →</button>`);
       if (n) parts.push(`<button type="button" class="c-btn cm-only" data-go="map">${fr() ? `Voir ${n} sur la carte` : `Show ${n} on the map`}</button>`);
     }
     (p.notes || []).forEach((n) => parts.push(`<p class="small">${esc(n)}</p>`));
@@ -337,7 +338,7 @@
     S.state = p.state;
     S.chips = p.chips;
     const aboutOne = p.route === "one_home" || p.route === "home_answer";
-    if (p.results && p.results.length && !aboutOne) S.shown = p.results.slice(0, 3).map((r) => r.mls);
+    if (p.results && p.results.length && !aboutOne) S.shown = p.results.slice(0, 5).map((r) => r.mls);
     if (aboutOne) S.home = p.select_mls || S.home;
     else if (isSearch) S.home = null;
     if (p.route === "off_topic") S.history.pop();     // a blocked message is not sent back as context next turn
@@ -347,7 +348,7 @@
     renderChips();
     renderSuggestions(p.suggestions);
     $("chatUndo").hidden = !S.stack.length;
-    if (isSearch) await showOnMap(p.state, p.matched_mls);
+    if (isSearch) await showOnMap(p.state, p.ranked_mls || p.matched_mls);
     if (p.select_mls) focusHome(p.select_mls, p.results && p.results[0]);
     save();
   }
