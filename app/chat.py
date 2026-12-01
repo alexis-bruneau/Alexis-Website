@@ -23,6 +23,8 @@ Safety rules (from the build prompt):
   off_topic. Both get a fixed reply (route off_topic), still count against the hourly/daily limits and are logged.
   History turns the guard flags are dropped, so a blocked message never reaches the next turn's prompt.
 - Wish ranking (the rerank call) is off unless CHAT_RERANK=1: its quality is still being measured (phase b).
+- Answers to questions about one home (D41, the answer call) are off unless CHAT_ANSWERS=1: off, such a question gets
+  the home's fact sheet. The verdict (never the question or the answer) is logged.
 """
 import hmac
 import json
@@ -84,7 +86,8 @@ class DailyLedger(llm.Ledger):
 
 class ChatService:
     def __init__(self, password=None, loader=None, client_factory=None, per_hour=30, per_day=100,
-                 actions_per_minute=60, concurrency=2, daily_usd=1.0, allow_rerank=False, log=None):
+                 actions_per_minute=60, concurrency=2, daily_usd=1.0, allow_rerank=False, allow_answers=False,
+                 log=None):
         self.password = password.encode("utf-8") if password and len(password) >= MIN_PASSWORD else None
         self.loader = loader or data.CorpusLoader(data.azure_tables)
         self.client_factory = client_factory
@@ -96,6 +99,7 @@ class ChatService:
         self.ledger = DailyLedger()
         self.daily_usd = daily_usd
         self.allow_rerank = allow_rerank
+        self.allow_answers = allow_answers
         self.cache = engine.ResultCache()
         self.serializer = URLSafeTimedSerializer(secrets.token_bytes(32), salt="qi-chat-session")
         self.log = log or (lambda line: print(line, flush=True))
@@ -110,7 +114,8 @@ class ChatService:
                    actions_per_minute=_env_int("CHAT_ACTIONS_PER_MINUTE", 60),
                    concurrency=_env_int("CHAT_CONCURRENCY", 2),
                    daily_usd=float(os.getenv("CHAT_DAILY_USD", "1.00")),
-                   allow_rerank=os.getenv("CHAT_RERANK", "0") == "1")
+                   allow_rerank=os.getenv("CHAT_RERANK", "0") == "1",
+                   allow_answers=os.getenv("CHAT_ANSWERS", "0") == "1")
 
     @property
     def enabled(self):
@@ -180,6 +185,7 @@ def public_payload(out):
         "route": out.get("route_after_action") or out.get("route"), "language": out.get("language", "en"),
         "headline": headline or summary, "data_note": data_note, "notes": out.get("notes") or [],
         "question": out.get("question"), "results": results, "home": out.get("home"), "stats": out.get("stats"),
+        "answer": out.get("answer"),
         "state": out.get("state"), "chips": out.get("chips") or [], "changes": out.get("changes"),
         "matched_mls": out.get("matched_mls"), "select_mls": out.get("select_mls"),
         "suggestions": out.get("suggestions") or [], "command": out.get("command"), "cached": out.get("cached", False),
@@ -287,7 +293,8 @@ def make_blueprint(service):
             context = _clean_context(body.get("context"))
             if message:
                 out = engine.run_turn(corpus, model, message, state=state, history=_clean_history(body.get("history")),
-                                      context=context, cache=service.cache, allow_rerank=service.allow_rerank)
+                                      context=context, cache=service.cache, allow_rerank=service.allow_rerank,
+                                      allow_answers=service.allow_answers)
             else:
                 out = engine.run_action(corpus, state, action, model_client=model, cache=service.cache,
                                         allow_rerank=service.allow_rerank, context=context)
@@ -305,6 +312,7 @@ def make_blueprint(service):
         usage = out.get("usage") or []
         service.log(json.dumps({"chat": out.get("route"), "kind": "message" if message else "action",
                                 "guard": out.get("guard"),
+                                "verdict": (out.get("answer") or {}).get("verdict"),
                                 "calls": len(usage), "input_tokens": sum(u.get("input_tokens", 0) for u in usage),
                                 "output_tokens": sum(u.get("output_tokens", 0) for u in usage),
                                 "usd": round(sum(u.get("usd", 0.0) for u in usage), 6),

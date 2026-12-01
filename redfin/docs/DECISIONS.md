@@ -813,3 +813,52 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
 - **Consequences**: commands, one-home and market questions are routed before this rule, as before. No workflow change;
   merging redeploys the app (`redfin/` changes).
 - **Status**: accepted
+
+## D41. Questions about one home are answered from its own listing, with quotes checked in code
+- **Date**: 2026-11-30 (branch `feature/home-qa`). Changes the D35 rule that code writes every sentence, for this route only.
+- **Problem**: a question about one home ("does it have a fenced yard?") got the same fact sheet whatever was asked: the
+  question never reached the answer step.
+- **Decision**: (1) the criteria call gains a per-turn `home_question` flag and is told whether a home is selected;
+  `route.pre_search_route` sends such a turn to `home_answer`, which leaves the visitor's search unchanged. (2) Retrieval is
+  a lookup by MLS: the home's card facts, every amenity value (`silver/active/listing_attributes.parquet`, newly loaded)
+  and the cleaned description, all in one prompt. (3) One Haiku call returns verdict (yes / partly / no / value /
+  not_stated / refuse), a sentence and up to 3 quotes. (4) `search/answer.check`: a quote must be an exact substring of the
+  facts, the attributes or the description (25 words or fewer there); an answer verdict with no valid quote becomes "not
+  stated"; "not stated" and "refuse" show fixed sentences; a model sentence with a number the data lacks, a steering term
+  or more than 40 words is replaced. A steering question gets the fixed fair-housing reply with no answer call. (5) Off in
+  the web chat unless `CHAT_ANSWERS=1`. (6) `search/eval/qa.py` scores 105 questions (the user's 52, their 50 ranking
+  grades re-read strictly, 3 refusals), 36 held out; targets: 0 unsupported answers, 0 invalid citations, verdict accuracy
+  and "not stated" accuracy at least 0.9.
+- **Why**: one listing fits in the prompt (about 1,250 tokens), so no ranking, embeddings or vector store is needed. The
+  substring check bounds what can be shown but cannot tell whether a quote supports the answer; the evaluation measures
+  that.
+- **Measured (2026-11-30, offline)**: 394 Redfin tests and 155 web tests pass; every gold quote of the question set passes
+  the check.
+- **Measured (2026-11-30, real Haiku 5.5, tuning split, 69 questions, one run)**: verdict accuracy 0.855 (target 0.9,
+  not met); 0 unsupported answers; 0 invalid citations shown (5 model quotes dropped by the check); "not stated" 7/7;
+  refusals 4/4; $0.0246; latency p50 3.55 s, p95 4.15 s. The 19 routing cases of D37/D40 pass ($0.0030). Held-out
+  questions not run.
+- **Second tuning run (2026-11-30)**, after 4 label changes approved by the user and two added instruction rules (read
+  the whole description; size said in other words counts): verdict accuracy 0.942, 1 unsupported answer, "not stated" 8/9,
+  0 invalid citations, $0.0246, p95 4.29 s. Two targets still missed. Part of the gain comes from the label changes, made
+  after seeing the first answers.
+- **Third tuning run (2026-11-30)**, two further rules: verdict accuracy 0.928, 2 unsupported, "not stated" 7/9, 0 invalid
+  citations, $0.0244. Both unsupported cases are "partly" answers that say what is mentioned and what is not. The question
+  set treats related evidence as "partly" in some cases and "not stated" in others; one rule is needed before more tuning.
+- **Label rule (user's choice, 2026-11-30)**: "partly" also covers something that could be, or points to, the thing
+  asked without settling it; "not stated" means nothing bears on the question. The instructions and 3 tuning labels
+  (H10, H18, W48) follow it; the held-out labels already did.
+- **Fourth tuning run**: accuracy 0.957, 0 unsupported, "not stated" 6/6, 0 invalid citations, $0.0248: all targets met.
+- **Held-out run (2026-11-30, once, 36 questions)**: accuracy 0.944, 1 unsupported, "not stated" 5/6 (0.833), 0 invalid
+  citations, refusals 3/3, $0.0124, latency p50 3.46 s, p95 4.8 s. Two targets missed. The misses have not been read, so
+  the held-out cases stay unused for tuning.
+- **Caveat**: The instructions were written after all the questions had been read, and one example in them resembles a held-out
+  question, so the held-out figures are probably optimistic. A fresh set written
+  after the instructions would be a fairer test.
+- **Alternatives considered**: embeddings over description chunks (nothing to select among in 1,250 tokens); a second model
+  call to check support (cost and latency before a measured need); extracting a fixed list of features offline (cannot
+  answer questions nobody listed).
+- **Consequences**: merging redeploys the app (`deploy_azure.yml`) and loads one more table. The criteria prompt and schema
+  change for every turn even with the flag off, so the criteria cases of D37 / D39 / D40 and the phase b eval should be
+  checked with real calls before merging. No change to the daily run or the Pages build steps.
+- **Status**: accepted; the release waits for the evaluation

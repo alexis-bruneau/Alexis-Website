@@ -6,6 +6,15 @@ eval (`python -m redfin.search.eval`, 30 requests) ran on 2026-11-29 and met eve
 ranking in the chat is not on yet. Section "Phase a as built" below lists where the build
 differs from this 2026-11-23 proposal; the proposal text is kept as written.**
 
+## Questions about one home (2026-11-30, D41)
+
+Not part of the proposal below. A specific question about the selected home ("is the basement finished?") is answered
+from that home's own data: retrieval is a lookup by MLS number (about 1,250 tokens of facts, attributes and description,
+so nothing is ranked or embedded), one Haiku call returns a verdict, a sentence and quotes, and `search/answer.py` shows
+only what the quotes support. Evaluation: `python -m redfin.search.eval.qa`. Off in the web chat (`CHAT_ANSWERS`) until
+it meets its targets. Next, in order: measure recall of the search shortlist, then questions across several homes, then
+streaming.
+
 ## Phase b results (2026-11-29, D36)
 
 30 requests (36 turns, 10 requests held out) on a frozen snapshot of 2,171 active listings (as of 2026-11-28). Code

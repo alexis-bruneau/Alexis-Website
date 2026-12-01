@@ -101,10 +101,27 @@ OFF_TOPIC_NOTE = (
     "Je réponds seulement aux questions sur les propriétés à Ottawa ; j'ai ignoré le reste de votre message.")
 
 
+# Answers about one home (answer.py). "not_stated" and "refuse" always show these; the others only replace a model
+# sentence that failed a check.
+ANSWERS = {
+    "yes": ("Yes, according to the listing.", "Oui, selon l'annonce."),
+    "partly": ("Partly: the listing supports only some of that.", "En partie : l'annonce n'en confirme qu'une partie."),
+    "no": ("No, according to the listing.", "Non, selon l'annonce."),
+    "value": ("Here is what the listing says.", "Voici ce que dit l'annonce."),
+    "not_stated": ("The listing doesn't say.", "L'annonce ne l'indique pas."),
+    "refuse": ("I can't answer that. I only answer from what this home's listing says, and I don't judge safety, who "
+               "lives in an area or school quality.",
+               "Je ne peux pas répondre à cela. Je réponds seulement à partir de l'annonce de cette propriété, et je ne "
+               "juge pas la sécurité, les gens d'un quartier ou la qualité des écoles."),
+}
+
+
 def render(note, lang="en"):
     """One note dict -> text in `lang`."""
     fr = lang == "fr"
     k, p = note["key"], note
+    if k.startswith("answer_"):
+        return ANSWERS[k.removeprefix("answer_")][fr]
     if k == "fair_housing":
         return FAIR_HOUSING[fr]
     if k == "unanswerable":
@@ -196,6 +213,8 @@ def render(note, lang="en"):
                 "Sold data isn't loaded, so I can't answer that right now.")
     if k == "market_none":
         return f"Aucune vente ne correspond pour {p['label']}." if fr else f"No sales match that in {p['label']}."
+    if k == "listing_as_of":
+        return f"Données de l'annonce au {p['day']}." if fr else f"Listing data as of {p['day']}."
     if k == "home_not_found":
         return ("Je ne sais pas de quelle propriété vous parlez. Touchez une épingle sur la carte ou un résultat." if fr
                 else "I'm not sure which home you mean. Tap a pin on the map or one of the results.")

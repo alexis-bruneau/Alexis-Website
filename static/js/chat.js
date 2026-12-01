@@ -15,14 +15,14 @@
   const STORE = "qi-chat-v1";
   const thread = $("chatThread"), chipsEl = $("chatChips"), sugEl = $("chatSug"), box = $("chatBox");
 
-  const S = { state: null, history: [], msgs: [], stack: [], shown: [], busy: false, lang: "en", controller: null };
+  const S = { state: null, history: [], msgs: [], stack: [], shown: [], home: null, busy: false, lang: "en", controller: null };
   const chatMap = { active: false, mls: [], panel: null, suppressEnd: false };
 
   // ───────── storage (per tab; the page works without it) ─────────
   function save() {
     try {
       sessionStorage.setItem(STORE, JSON.stringify({ state: S.state, history: S.history, msgs: S.msgs.slice(-40),
-        stack: S.stack.slice(-10), shown: S.shown, lang: S.lang, chips: S.chips || [] }));
+        stack: S.stack.slice(-10), shown: S.shown, home: S.home, lang: S.lang, chips: S.chips || [] }));
     } catch (e) { /* private window or storage off */ }
   }
   function load() {
@@ -31,7 +31,7 @@
       if (!raw) return;
       const d = JSON.parse(raw);
       Object.assign(S, { state: d.state || null, history: d.history || [], msgs: d.msgs || [], stack: d.stack || [],
-        shown: d.shown || [], lang: d.lang || "en", chips: d.chips || [] });
+        shown: d.shown || [], home: d.home || null, lang: d.lang || "en", chips: d.chips || [] });
     } catch (e) { /* ignore */ }
   }
 
@@ -201,6 +201,12 @@
     const parts = [];
     if (p.question) parts.push(`<p class="ans">${esc(p.question)}</p>`);
     else if (p.headline) parts.push(`<p class="ans">${esc(p.headline)}</p>`);
+    // an answer about one home: the words of the listing it rests on, checked on the server
+    const quotes = (p.answer && p.answer.quotes) || [];
+    if (quotes.length) {
+      parts.push(`<div class="quotes"><span class="small">${fr() ? "Selon l'annonce" : "From the listing"}</span>`
+        + `${quotes.map((q) => `<blockquote>${esc(q.text)}</blockquote>`).join("")}</div>`);
+    }
     const ch = p.changes || {};
     const chg = [...(ch.added || []).map((x) => `+ ${esc(x)}`), ...(ch.removed || []).map((x) => `− ${esc(x)}`)];
     if (chg.length && p.route !== "one_home") parts.push(`<div class="chg">${chg.join(" · ")}</div>`);
@@ -276,8 +282,9 @@
   }
 
   // ───────── one turn ─────────
+  // "it" is the home picked on the page, else the home the last answer was about (kept in S.home)
   function context() {
-    return { selected_mls: typeof focusedMls !== "undefined" ? focusedMls : null, shown_mls: S.shown };
+    return { selected_mls: (typeof focusedMls !== "undefined" && focusedMls) || S.home || null, shown_mls: S.shown };
   }
   async function send(body, { echo } = {}) {
     if (S.busy) return;
@@ -329,7 +336,10 @@
     }
     S.state = p.state;
     S.chips = p.chips;
-    if (p.results && p.results.length && p.route !== "one_home") S.shown = p.results.slice(0, 3).map((r) => r.mls);
+    const aboutOne = p.route === "one_home" || p.route === "home_answer";
+    if (p.results && p.results.length && !aboutOne) S.shown = p.results.slice(0, 3).map((r) => r.mls);
+    if (aboutOne) S.home = p.select_mls || S.home;
+    else if (isSearch) S.home = null;
     if (p.route === "off_topic") S.history.pop();     // a blocked message is not sent back as context next turn
     else S.history.push({ role: "assistant", content: p.question || p.headline || "" });
     S.history = S.history.slice(-8);
@@ -500,7 +510,7 @@
     send({ action: { type: "restore" }, undo: true });
   }
   function startOver() {
-    S.state = null; S.history = []; S.msgs = []; S.stack = []; S.shown = []; S.chips = [];
+    S.state = null; S.history = []; S.msgs = []; S.stack = []; S.shown = []; S.chips = []; S.home = null;
     endChatMap();
     chatMap.panel = null;
     $("clearFilters").click();   // back to the page's default filters, as the reset of the filter panel does

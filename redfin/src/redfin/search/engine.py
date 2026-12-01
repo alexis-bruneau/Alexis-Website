@@ -1,8 +1,10 @@
 """One chat turn, end to end: criteria -> route -> filters (+ relax) -> shortlist -> rerank -> verify -> answer.
 
-`run_turn` is a typed message (one criteria call, maybe one rerank call); `run_action` is a button (no criteria call).
-Both return a JSON-friendly dict. Every sentence (`summary`, `notes`, `question`) is written in code from counts and
-columns (text.py), in the visitor's language, so it never states a fact the data does not hold.
+`run_turn` is a typed message (one criteria call, maybe one rerank or answer call); `run_action` is a button (no
+criteria call). Both return a JSON-friendly dict. Every sentence (`summary`, `notes`, `question`) is written in code
+from counts and columns (text.py), in the visitor's language, so it never states a fact the data does not hold. The one
+exception is the answer to a question about one home (route home_answer, D41): a model writes that sentence from the
+home's listing, and answer.check shows it only with a quote the listing really holds.
 
 What the page needs comes with every answer (the chat drives the map):
     state           the search state to send back next turn (per-turn fields cleared)
@@ -18,7 +20,7 @@ import json
 import time
 from collections import OrderedDict
 
-from redfin.search import cards, criteria, guard, llm as llm_mod, route as routes, stats, text
+from redfin.search import answer as answers, cards, criteria, guard, llm as llm_mod, route as routes, stats, text
 from redfin.search.criteria import carried, has_anchor
 from redfin.search.relax import relax
 from redfin.search.rerank import SHORTLIST_SIZE, rerank
@@ -174,7 +176,7 @@ def suggestions(route, state, results, corpus, lang="en"):
         word = ("propriété", "propriétés") if lang == "fr" else ("home", "homes")
         return [{"label": L["without"].format(label=c["label"], n=n, homes=text.plural(n, *word)),
                  "action": {"type": "remove", "key": c["key"]}} for n, c in options[:3]]
-    if route == "one_home":
+    if route in ("one_home", "home_answer"):
         return [{"label": L["back"], "action": {"type": "restore"}}] if has_anchor(state) else []
     if route == "market_stats":
         out = [{"label": L["six_months"], "message": L["six_months"]}]
@@ -328,6 +330,37 @@ def one_home(corpus, state, focus, context=None):
             "suggestions": suggestions("one_home", kept, [item], corpus, lang)}
 
 
+def home_answer(corpus, model_client, message, previous, new_state, history=None, context=None):
+    """A specific question about one home (D41). The search the visitor built stays as it was. A steering question
+    (safety, "family-friendly"...) gets the fixed refusal with no answer call; anything else makes one call whose
+    quotes are checked in code (answer.check)."""
+    lang = new_state.get("language") or "en"
+    resolve_state = {**previous, "language": lang}
+    row, question, buttons = resolve_home(corpus, resolve_state, new_state["focus"], context)
+    base = {"cached": False, "state": previous, "effective_state": previous, "relaxed": [], "issues": {},
+            "as_of": corpus.as_of, "counts": {"searched": corpus.size, "matched": 0}, "usage": [], "cost_usd": 0.0,
+            "notes": [n for n in routes.fixed_notes(new_state) if n["key"] == "off_topic_note"], "summary": "",
+            "matched_mls": None}
+    if row is None:
+        return _finish({**base, "route": "clarify", "results": [], "question": question, "select_mls": None,
+                        "suggestions": buttons}, lang)
+    if new_state.get("steering") or criteria.STEERING_RE.search(message):
+        reply, issues, records = answers.fixed("refuse", lang), {}, []
+        reply["text"] = text.render({"key": "fair_housing"}, lang)
+    else:
+        earlier = [t.get("content", "") for t in history or [] if t.get("role") == "user"]
+        if earlier and earlier[-1].strip() == message.strip():     # the page's history already holds this message
+            earlier = earlier[:-1]
+        reply, issues, record = answers.ask(model_client, corpus, row, message, earlier, lang)
+        records = [record]
+    item = _result_item(1, row, reply["text"])
+    day = row.get("page_day") or row.get("as_of")
+    return _finish({**base, "route": "home_answer", "answer": reply, "issues": issues, "results": [item],
+                    "question": None, "select_mls": item["mls"], "headline": reply["text"], "summary": reply["text"],
+                    "data_note": text.render({"key": "listing_as_of", "day": day}, lang), "usage": records,
+                    "suggestions": suggestions("home_answer", previous, [item], corpus, lang)}, lang)
+
+
 # ---------------- search ---------------------------------------------------------------------------------------------
 
 def _result_item(rank, row, reason, quote="", reason_source="columns", wishes=None):
@@ -462,9 +495,10 @@ def off_topic_turn(corpus, previous, lang="en", guard_reason="model", started=No
 
 
 def run_turn(corpus, model_client, message, state=None, history=None, context=None, cache=None,
-             rerank_model=llm_mod.HAIKU, allow_rerank=True):
+             rerank_model=llm_mod.HAIKU, allow_rerank=True, allow_answers=True):
     """A typed message: the code guard, then one criteria call, then the route the new state calls for. A message the
-    guard catches (prompt injection, "write me a poem") gets the off-topic reply with no model call at all."""
+    guard catches (prompt injection, "write me a poem") gets the off-topic reply with no model call at all.
+    `allow_answers` False: a question about one home gets its fact sheet instead of an answer (D41)."""
     started = time.perf_counter()
     previous = carried(criteria.normalise(state or {}))
     blocked = guard.screen(message)
@@ -473,9 +507,12 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
         out = _decorate(off_topic_turn(corpus, previous, lang, blocked, started), previous, lang)
         _log(model_client, out)
         return out
-    new_state, record = criteria.extract(model_client, message, previous, history)
+    new_state, record = criteria.extract(model_client, message, previous, history,
+                                         selected=bool((context or {}).get("selected_mls")))
     lang = new_state.get("language") or "en"
     pre = routes.pre_search_route(new_state, previous)
+    if pre == "home_answer" and not allow_answers:
+        pre = "one_home"
     kept = carried(new_state)
     base = {"cached": False, "state": kept, "effective_state": new_state, "results": [], "question": None,
             "summary": "", "notes": [], "relaxed": [], "issues": {}, "as_of": corpus.as_of,
@@ -488,6 +525,8 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
         home = one_home(corpus, new_state, new_state["focus"], context)
         home["notes"] = [n for n in routes.fixed_notes(new_state) if n["key"] == "off_topic_note"]
         out = _finish(home, lang)
+    elif pre == "home_answer":
+        out = home_answer(corpus, model_client, message, previous, new_state, history, context)
     elif pre == "market_stats":
         answer = stats.compute(corpus, new_state)
         route = "market_stats" if not answer["question"] else "clarify"
