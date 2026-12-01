@@ -187,7 +187,7 @@ def public_payload(out):
         "question": out.get("question"), "results": results, "home": out.get("home"), "stats": out.get("stats"),
         "answer": out.get("answer"),
         "state": out.get("state"), "chips": out.get("chips") or [], "changes": out.get("changes"),
-        "matched_mls": out.get("matched_mls"), "select_mls": out.get("select_mls"),
+        "matched_mls": out.get("matched_mls"), "ranked_mls": out.get("ranked_mls"), "select_mls": out.get("select_mls"),
         "suggestions": out.get("suggestions") or [], "command": out.get("command"), "cached": out.get("cached", False),
         "counts": {"matched": (out.get("counts") or {}).get("matched"),
                    "searched": (out.get("counts") or {}).get("searched")},

@@ -10,7 +10,10 @@ What the page needs comes with every answer (the chat drives the map):
     state           the search state to send back next turn (per-turn fields cleared)
     chips           the "Searching" strip: [{key, label[, index]}]; a chip's x sends {"type": "remove", "key", "index"}
     changes         {"added": [labels], "removed": [labels]} compared with the previous state
-    matched_mls     every listing that matches (up to MAX_MAP), so the map and list show exactly the chat's results
+    matched_mls     every listing that matches the filters (up to MAX_MAP)
+    ranked_mls      the homes the rerank picked for the wishes (route rerank with at least one verified pick), else
+                    None. The page shows these on the map and list instead of matched_mls: a wish was asked, and
+                    only these were checked against it
     select_mls      the home to highlight (one_home)
     suggestions     buttons: [{label, action}] (free, no API call) or [{label, message}] (a new typed turn)
 Results are cached per (state, snapshot, rerank model, ranking on/off).
@@ -411,12 +414,12 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
     notes += [{"key": "unknown_dropped", "filter": k, "n": n} for k, n in found.unknown_dropped.items() if n]
     route = routes.search_route(effective, found.matched)
     rows = _rows(corpus, found.positions)
-    results, shortlist_size = [], 0
+    results, shortlist_size, ranked, unchecked = [], 0, False, False
     wishes = ", ".join(w["text"] for w in effective.get("soft") or [])
 
     if route == "rerank" and not allow_rerank:
         notes.append({"key": "soft_unchecked", "wishes": wishes})
-        route = "filters_only"
+        route, unchecked = "filters_only", True
     if route == "rerank":
         query = [w["text"] for w in effective["soft"]] + [t for w in effective["soft"] for t in w["terms"]]
         scores = corpus.bm25.scores(query, found.positions)
@@ -436,6 +439,7 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
             verified, issues = verify(picks, shortlist, found.positions, effective)
             results = [_result_item(i, p["row"], p["reason"], p["quote"], p["reason_source"], p["wishes_met"])
                        for i, p in enumerate(verified, start=1)]
+            ranked = bool(results)
             if not results:
                 notes.append({"key": "no_clear_match"})
                 results = [_result_item(i, r, cards.column_reason(r, effective))
@@ -453,15 +457,20 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
     searched = text.render({"key": "searched", "n": corpus.size, "as_of": corpus.as_of}, lang)
     if route == "no_match":
         tail = text.render({"key": "none_match", "widened": bool(real_relax)}, lang)
+    elif ranked:
+        tail = text.render({"key": "ranked", "matched": found.matched, "shown": len(results), "wishes": wishes,
+                            "filtered": found.matched < corpus.size}, lang)
     else:
         tail = text.render({"key": "matches", "matched": found.matched, "shown": len(results),
-                            "widened": bool(real_relax)}, lang)
+                            "widened": bool(real_relax), "newest": route == "filters_only",
+                            "unchecked": unchecked}, lang)
     out = {"route": route, "cached": False, "state": state, "effective_state": effective, "results": results,
            "question": None, "summary": f"{searched} {tail}", "headline": tail, "data_note": searched, "notes": notes,
            "relaxed": [text.render(r, lang) for r in relaxed], "issues": issues, "as_of": corpus.as_of,
            "counts": {"searched": corpus.size, "with_text": corpus.stats.get("with_text"), "matched": found.matched,
                       "shortlist": shortlist_size, "unknown_dropped": found.unknown_dropped},
            "matched_mls": [r["mls"] for r in rows[:MAX_MAP]], "select_mls": None,
+           "ranked_mls": [r["mls"] for r in results] if ranked else None,
            "suggestions": suggestions(route, effective if route != "no_match" else state, results, corpus, lang),
            "usage": records, "cost_usd": round(sum(r["usd"] for r in records), 6),
            "seconds": round(time.perf_counter() - started, 3)}
@@ -479,6 +488,7 @@ def _decorate(out, previous, lang):
     out["language"] = lang
     out.setdefault("suggestions", [])
     out.setdefault("matched_mls", None)
+    out.setdefault("ranked_mls", None)
     out.setdefault("select_mls", None)
     return out
 

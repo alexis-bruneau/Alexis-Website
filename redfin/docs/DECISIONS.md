@@ -862,3 +862,27 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   change for every turn even with the flag off, so the criteria cases of D37 / D39 / D40 and the phase b eval should be
   checked with real calls before merging. No change to the daily run or the Pages build steps.
 - **Status**: accepted; the release waits for the evaluation
+
+## D43. A ranked search shows only the ranked homes; the headline says what was checked
+- **Date**: 2026-12-01 (branch `fix/chat-wish-results`, off master; D42 is taken on `feature/phase1-safe-to-change`).
+- **Problem**: seen on the live chat. "Show me listings with high ceilings" answered "2,500 homes match; showing 5":
+  there is no ceiling column, ranking (`CHAT_RERANK`) was off, so no filter applied, the 5 newest listings were shown and
+  the only hint was a small note. "Houses with pools" said "showing 5" while the chat bubble drew 3 cards
+  (`slice(0, 3)` in `chat.js`). With ranking on, the map and list would still have shown every filter match, not the
+  homes checked against the wish.
+- **Decision**: (1) `engine.search` returns `ranked_mls`, the verified rerank picks, when the rerank route has at least
+  one verified pick (else None). `matched_mls` keeps every filter match, unchanged. The page shows `ranked_mls` on the map
+  and list when present. (2) The headline of a ranked answer names the wish and the pool: "The 5 best matches for “high
+  ceilings” among all 2,171 homes for sale" (or "among the N homes that fit your other criteria"). Without ranking it
+  says the list is the newest ("showing the 5 newest") and, when a wish went unchecked, that the homes match "your other
+  criteria". English and French. (3) The chat bubble draws up to 5 cards, and "the fourth/fifth one" can refer to them
+  (the server already accepted 5 shown homes).
+- **Why**: a wish-only question with ranking on now filters on the wish in effect (40 BM25 candidates, 5 verified picks)
+  and the map agrees with the answer. A new field rather than a new meaning for `matched_mls` keeps the eval replay test
+  on `feature/phase1-safe-to-change` valid.
+- **Consequences**: no prompt, schema, model or cost change; ranking itself still needs `CHAT_RERANK=1` (local `.env`,
+  and the Container App, docs/AZURE_DEPLOY.md Part 8). Merging redeploys the Azure app (`deploy_azure.yml`); no change to
+  the daily run or the Pages build. Not fixed here: yes/no filters (pool, garage, fireplace) drop listings whose field is
+  empty even when the description states it (about 84 of 914 empty pool fields describe a private pool, 2026-11-28
+  snapshot, rough regex); the note says "don't mention a pool" when it means "don't state it in the field".
+- **Status**: accepted

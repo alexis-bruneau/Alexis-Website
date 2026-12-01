@@ -163,6 +163,8 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 - **Listing agent** (LISTING_AGENT.md, P12): phase 0 done (D34), phase a merged (P12), a private chat for simple
    questions merged (D35). Phase b run, targets met (D36, see In progress). Next, after review: switch wish ranking on in
    the chat (`CHAT_RERANK=1`); weak spots to watch are two-part wishes ("big fenced backyard", "quiet street + garden").
+   With D43 a ranked answer shows only the ranked homes on the map. Then: yes/no filters (pool, garage, fireplace) should
+   fall back to the description when the field is empty (D43, "not fixed here").
 0. Merge `feature/daily-pipeline-ci` (D26) and do its one-time setup (the `REFRESH_TOKEN` secret in GitHub and in the Container
    App, docs/AZURE_DEPLOY.md), then watch the first scheduled run. After that, `daily_scrape.yml` runs the whole pipeline and
    reloads the live site by itself.
@@ -205,6 +207,7 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 | No sold sales collected for 2026-03 to 2026-07, and 2026-08 is thin (187) | sold silver | the scraper did not run then; sales before 2025-06 are stray records. Market answers name the gap months (`search/stats.py`), and any "this year" figure leans on the other months |
 | Search cards are ~850 tokens, not the ~500 planned | `search/cards.py` | the full cleaned description plus the facts lines; a rerank call reads ~35k tokens ($0.0038 on Haiku). Trimming would cut cost but could hide evidence: decide with the phase b eval |
 | Chat limits and spend are counted in memory | `app/chat.py` | right for one worker and one replica (D24/D28); a restart resets the hourly, daily and $ counters and logs everyone out. The Anthropic Console spend limit is the hard cap |
+| Yes/no filters drop listings whose field is empty, even when the description states it | `search/retrieve.py` | "houses with pools": about 84 of 914 empty pool fields describe a private pool (2026-11-28 snapshot, rough regex). The note says "don't mention a pool" when it means the field is empty (D43) |
 | "Chat results" mode ends when the area is moved by hand | `static/js/chat.js` | the chat's filters stay in its strip; the next question searches all of Ottawa again. Neighbourhood mode switches to Circle while the chat owns the map |
 | An area name can match a listing in a neighbouring City neighbourhood | `search/retrieve.py` | names match the City neighbourhood, Redfin's neighbourhood or the city; Redfin files some homes under a wider name (a "Barrhaven" home the City places in Rideaucrest - Davidson Heights, seen 2026-11-29) |
 | Manual backups under `silver_backup/<timestamp>/` contain `listed_properties` files | Azure | harmless (the map only reads `silver/`), but nothing documents or cleans them |

@@ -248,6 +248,7 @@ def test_a_message_turn_loads_once_and_answers_with_page_actions():
     assert first.status_code == 200
     body = first.get_json()
     assert body["route"] == "filters_only" and set(body["matched_mls"]) == {"A1", "A2", "B1"}
+    assert body["ranked_mls"] is None                                                  # nothing ranked: the map shows every match
     assert {r["mls"] for r in body["results"]} <= {"A1", "A2", "A3", "B1"}           # MLS within the snapshot
     assert body["results"][0]["photo"].endswith("images/A1_1.jpg") and body["chips"][0]["key"] == "price"
     assert "usage" not in body and "cost_usd" not in body                             # no costs or tokens sent out
