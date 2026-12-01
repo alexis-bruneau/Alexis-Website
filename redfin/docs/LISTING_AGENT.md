@@ -2,8 +2,8 @@
 
 **Status: phase 0 (the data) is built as D32/D34; phase a (the `redfin.search` package and CLI, P12) is built
 (2026-11-29); a private web chat for simple questions, without wish ranking, is built (D35, 2026-11-29); the phase b
-eval (`python -m redfin.search.eval`, 30 requests) ran on 2026-11-29 and met every target with Haiku (D36); wish
-ranking in the chat is not on yet. Section "Phase a as built" below lists where the build
+eval (`python -m redfin.search.eval`, 30 requests) ran on 2026-11-29 and met every target with Haiku (D36), and again
+on the current prompts on 2026-12-01 (D46); wish ranking in the chat is not on yet (recommended in D46). Section "Phase a as built" below lists where the build
 differs from this 2026-11-23 proposal; the proposal text is kept as written.**
 
 ## Questions about one home (2026-11-30, D41)
@@ -35,9 +35,8 @@ streaming.
 - **Cost**: estimate $0.0165 per run, $0.033 worst case (every request retried); measured $0.015 to $0.021 (3 runs).
   Cap $0.10 (`--max-usd`): the estimate is checked first, and the run stops before a turn that would pass the cap (it can
   go over by at most one turn's cost, about $0.005).
-- **Baseline** (2026-12-01, master's prompts): 0 invented, 0 violations, 0 route, language, quote or model errors;
-  **2 criteria failures, C3.3 and H1.1**. They failed on every attempt (6 of 6 each, over 3 runs) and have been on master
-  since prompt changes after D36. Not investigated here.
+- **Baseline** (refreshed 2026-12-01 with D46's criteria prompt): every metric 0, no request retried. The first
+  baseline (D45) had 2 criteria failures, C3.3 and H1.1, both prompt bugs fixed in D46.
 
 ### Setup (once, by hand)
 
@@ -74,27 +73,31 @@ secrets).
 - **Switch it off**: Actions > "Chat eval (prompt change)" > Disable workflow, or delete
   `.github/workflows/eval_prompts.yml`.
 
-## Phase b results (2026-11-29, D36)
+## Phase b results (2026-11-29, D36; re-run 2026-12-01, D46)
 
 30 requests (36 turns, 10 requests held out) on a frozen snapshot of 2,171 active listings (as of 2026-11-28). Code
 checks every column-decided criterion; an Opus 5.5 judge (batch) grades only the soft wishes, on the pooled top 5 of
 Haiku rerank and the BM25 order; the user hand-graded 50 judged pairs.
 
-| Metric (run `haiku-2`) | Target | Result |
-|---|---|---|
-| invented listings / filter violations | 0 / 0 | 0 / 0 |
-| quote validity | 100% | 100% |
-| correct route | 36/36 | 36/36 |
-| criteria-extraction failures | <= 1 | 0 (4 on the first run: 2 prompt fixes, 2 over-strict gold answers relaxed; all tuning requests) |
-| precision@5 / nDCG@5, Haiku rerank (12 wish turns) | >= 0.80 | 0.80 / 0.93 (held out 0.87 / 0.91) |
-| same, BM25 order only | — | 0.67 / 0.84 |
-| judge vs user (50 pairs) | report | 70% exact, 100% within 1, kappa 0.41; the judge was the stricter grader in 13 of 15 disagreements |
-| Haiku latency | report | p50 2.2 s, p95 8.8 s (rerank p95 9.6 s) |
-| spend | ~$3 budget | $0.45 (Haiku runs $0.05, judge batch $0.40) |
+| Metric | Target | `haiku-2` (D36, 2026-11-29) | `haiku-3` (D46, 2026-12-01, current prompts) |
+|---|---|---|---|
+| invented listings / filter violations | 0 / 0 | 0 / 0 | 0 / 0 |
+| quote validity | 100% | 100% | 100% (57 quotes) |
+| correct route | 36/36 | 36/36 | 36/36 |
+| criteria-extraction failures | <= 1 | 0 (4 on the first run: 2 prompt fixes, 2 over-strict gold answers relaxed; all tuning requests) | 0 (held out 0); no tuning in this run |
+| precision@5 / nDCG@5, Haiku rerank (12 wish turns) | >= 0.80 | 0.80 / 0.93 (held out 0.87 / 0.91) | 0.87 / 0.94 (held out 1.0 / 1.0, n = 3) |
+| same, BM25 order only | — | 0.67 / 0.84 | 0.73 / 0.87 |
+| judge vs user (50 pairs) | report | 70% exact, 100% within 1, kappa 0.41; the judge was the stricter grader in 13 of 15 disagreements | not re-checked (same judge) |
+| Haiku latency | report | p50 2.2 s, p95 8.8 s (rerank p95 9.6 s) | p50 2.0 s, p95 10.1 s (rerank p95 10.7 s) |
+| spend | ~$3 budget | $0.45 (Haiku runs $0.05, judge batch $0.40) | $0.148 (Haiku $0.052, judge batch $0.096 for 22 new pairs) |
+
+The `haiku-3` differences are within run-to-run noise: one request is 1/12 of the mean, four requests moved by 0.2 to
+0.6 in both directions, BM25 (which depends only on the extracted wishes) moved by the same +0.067, and the Haiku-BM25
+gap is 0.133 in both runs.
 
 Sonnet was not run: Haiku met the precision target, and Sonnet would cost about 20 times more per ranked search.
-Weakest requests: two-part wishes ("big fenced backyard" 0.2, "quiet street + garden" 0.2 with nDCG 1.0, few listings
-state both). Aggregates: `redfin/src/redfin/search/eval/scores/`.
+Weakest requests: two-part wishes ("big fenced backyard" 0.2 in both runs, "quiet street + garden" 0.2 in `haiku-2`
+and 0.8 in `haiku-3`; few listings state both). Aggregates: `redfin/src/redfin/search/eval/scores/`.
 
 ## Phase a as built (2026-11-29, P12)
 

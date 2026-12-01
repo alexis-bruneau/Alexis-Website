@@ -5,13 +5,19 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Criteria fixes and phase b re-run** (D46, branch `fix/eval-drift`, 2026-12-01, real Haiku, not merged): a question
+  about one home ("tell me about the cheapest one") no longer empties the search (it showed the cheapest home in all of
+  Ottawa and cleared the filters), and "houses" means Single-family. Full phase b re-run on the current prompts (`haiku-3`):
+  **all 7 targets met** (0 invented, 0 violations, quotes 100%, routes 36/36, 0 criteria failures, precision@5 0.87 /
+  nDCG@5 0.94 vs BM25 0.73 / 0.87; p95 10.1 s, rerank p95 10.7 s). Recommendation: switch `CHAT_RERANK=1` on (the user
+  decides). CI baseline refreshed: every metric 0. Spend $0.17.
 - **Eval in CI and chat triage** (D45, branch `feature/eval-ci`, 2026-12-01, tested offline and with 3 real Haiku runs
-  of the CI subset, not merged): `.github/workflows/eval_prompts.yml` re-runs 10 phase b requests (code checks only,
+  of the CI subset, merged into master): `.github/workflows/eval_prompts.yml` re-runs 10 phase b requests (code checks only,
   capped at $0.10, about $0.02 measured) on a PR to master that changes a prompt, and fails when it does worse than
   `search/eval/scores/ci-baseline.json`. The corpus is the D36 snapshot in the private container `redfin-eval`, read
   with a read-only SAS. **Not active until the one-time setup** (LISTING_AGENT.md, "Eval in CI": `publish-snapshot`,
   `make-sas`, secrets `ANTHROPIC_API_KEY` and `EVAL_SNAPSHOT_SAS_URL`, label `run-evals`). Baseline on master's prompts:
-  2 criteria failures (C3.3, H1.1, stable across 3 runs), everything else 0. `python scripts/chat_triage.py [--days 14]
+  2 criteria failures (C3.3, H1.1, stable across 3 runs), everything else 0; fixed in D46 (baseline now all 0). `python scripts/chat_triage.py [--days 14]
   [--sample]` turns 👎 / errored turns into candidate cases (gitignored); `--promote` moves labelled ones into
   requests.json. Doc: docs/CHAT_TELEMETRY.md, "Triage".
 - **Chat telemetry** (D44, branch `feature/chat-telemetry`, 2026-12-01, tested offline and on a local run without
@@ -43,7 +49,7 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
   been read. Not released; the flag stays off.
   The instructions were written after all the questions had been read, and one example in them resembles a held-out
   question, so the held-out figures are probably optimistic. The 19 routing cases of D37/D40 pass with the new criteria prompt
-  ($0.003); the phase b eval has not been re-run.
+  ($0.003); the phase b eval was re-run on 2026-12-01 (D46, all targets met).
 - **The chat drops old filters on a new search** (D39, branch `fix/chat-new-search`, 2026-11-29, tested offline and with
   18 real Haiku cases, merged into master): "find me ..." starts from empty filters; "cheaper", "what about Kanata?" or
   "only with a garage" still build on the current search.
@@ -56,7 +62,7 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
   cases: new searches, follow-ups, off-topic, mixed, real-estate questions; English and French): 17/19 at first, because
   Haiku took two off-topic messages for new searches and dropped every filter; `route.pre_search_route` now treats an
   off-topic turn with an empty search as off-topic and keeps the previous search, then 19/19 ($0.0062 for both runs).
-  One run per case, so this is not a rate. The phase b eval has not been re-run on the combined prompt.
+  One run per case, so this is not a rate. The phase b eval was re-run on the combined prompt on 2026-12-01 (D46).
 - **Private listing chat on /ottawa_active** (D35, branch `feature/listing-chat`, 2026-11-29, tested offline and in a
   local browser, **not merged**, off in production until its two secrets are set): a Chat tab (desktop) and an Ask tab
   (phones), password-protected, "Work in progress". Answers simple questions (find homes, refine, one home, market
@@ -168,7 +174,8 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
   violations, quotes 100% valid, 36/36 routes, 0 criteria failures after a prompt fix on 4 tuning requests,
   precision@5 0.80 and nDCG@5 0.93 vs BM25 0.67 / 0.84). Opus judge agrees with the user's 50 hand grades 70% exactly,
   100% within one grade (kappa 0.41). Haiku p95 latency 8.8 s (rerank 9.6 s). Sonnet not run (skipped). Spend $0.45.
-  Merged with D39; the eval ran before D39 changed the criteria prompt and has not been re-run.
+  Merged with D39. Re-run on 2026-12-01 on the current prompts (D46, run `haiku-3`): all 7 targets met, precision@5
+  0.87 / nDCG@5 0.94 vs BM25 0.73 / 0.87.
 - `feature/docker` (D24, D25): Docker image and Azure deploy workflow; PR to master not opened yet. Azure/GitHub setup per `docs/AZURE_DEPLOY.md` first.
 - `feature/daily-run` (D14, D15): the daily command, merged with master (which has the restructure). PR to master not merged yet.
 - `feature/active-insights-charts` (insight charts, D13).
@@ -177,8 +184,10 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 ## Next
 
 - **Listing agent** (LISTING_AGENT.md, P12): phase 0 done (D34), phase a merged (P12), a private chat for simple
-   questions merged (D35). Phase b run, targets met (D36, see In progress). Next, after review: switch wish ranking on in
-   the chat (`CHAT_RERANK=1`); weak spots to watch are two-part wishes ("big fenced backyard", "quiet street + garden").
+   questions merged (D35). Phase b run, targets met (D36), and again on the current prompts (D46). Next: the user switches wish
+   ranking on in the chat (`CHAT_RERANK=1`, docs/AZURE_DEPLOY.md Part 8; recommended in D46); weak spots to watch are
+   two-part wishes ("big fenced backyard" 0.2) and rerank p95 near 11 s. Follow-ups from D46: keep the previous search in
+   code on a one-home turn, and make the eval's "cheapest" check use the previous state.
    With D43 a ranked answer shows only the ranked homes on the map. Then: yes/no filters (pool, garage, fireplace) should
    fall back to the description when the field is empty (D43, "not fixed here").
 0. Merge `feature/daily-pipeline-ci` (D26) and do its one-time setup (the `REFRESH_TOKEN` secret in GitHub and in the Container

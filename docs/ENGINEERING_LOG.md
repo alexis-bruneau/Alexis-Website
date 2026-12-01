@@ -60,8 +60,8 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
   ranking), hard filters match the map's exactly, and every quote the model cites is verified against the listing text; measured
   $0.0038 per ranked search on Claude Haiku 5.5.
 - Evaluated it with a 30-request held-out eval: code checks for everything verifiable and a batched Opus judge (checked against
-  50 hand grades, 100% within one grade) for subjective wishes; 0 invented listings or filter violations, precision@5 0.80 vs
-  0.67 for BM25 alone, for $0.45, which kept the 20x cheaper model.
+  50 hand grades, 100% within one grade) for subjective wishes; 0 invented listings or filter violations, precision@5 0.80 and
+  0.87 over two runs vs 0.67 and 0.73 for BM25 alone, for $0.45, which kept the 20x cheaper model.
 - Built grounded question answering over a home listing (lookup by key, structured verdict, every shown citation checked
   in code) behind a feature flag, with a 105-question evaluation: 94% verdict accuracy on 36 held-out questions and no
   invalid citations; kept switched off because one unsupported answer missed the release bar.
@@ -159,8 +159,9 @@ kept the cheaper model: Sonnet was not run because Haiku met the target and woul
 **Tech:** Python, Anthropic Message Batches (50% discount), structured outputs, BM25, nDCG, Cohen's kappa, pytest.
 **Impact:** all 7 targets met: 0 invented listings, 0 filter violations, 100% valid quotes, 36/36 routes, 0 criteria
 failures; precision@5 0.80 / nDCG@5 0.93 vs 0.67 / 0.84 for BM25 alone; judge vs human 70% exact, 100% within one grade
-(kappa 0.41); Haiku p95 latency 8.8 s; whole eval $0.45.
-**Refs:** redfin/docs/DECISIONS.md D36, `redfin/src/redfin/search/eval/`, branch `feature/phase-b-eval`
+(kappa 0.41); Haiku p95 latency 8.8 s; whole eval $0.45. Re-run 2026-12-01 on later prompts (D46): all targets met
+again, precision@5 0.87 / nDCG@5 0.94 vs 0.73 / 0.87 for BM25, p95 10.1 s, $0.15 (judge cache reused).
+**Refs:** redfin/docs/DECISIONS.md D36, D46, `redfin/src/redfin/search/eval/`, branch `feature/phase-b-eval`
 
 ### 2026-11-29 — LLM chat guardrails: topic restriction and prompt-injection defence at zero extra calls
 **Area:** security
