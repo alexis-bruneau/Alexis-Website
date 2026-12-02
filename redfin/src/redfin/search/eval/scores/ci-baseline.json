@@ -15,7 +15,7 @@
   "H3"
  ],
  "prompt_versions": {
-  "criteria": "88356a283f27",
+  "criteria": "50ba0fe5fd6b",
   "answer": "c49644004557",
   "rerank": "a8026d76296e"
  },
@@ -32,7 +32,7 @@
   }
  },
  "metrics": {
-  "criteria_failures": 2,
+  "criteria_failures": 0,
   "route_mismatches": 0,
   "language_errors": 0,
   "invented": 0,
@@ -41,18 +41,11 @@
   "errors": 0,
   "requests": 10,
   "turns": 14,
-  "retried": 3,
+  "retried": 0,
   "retry_skipped": 0,
-  "flaky_requests": 1,
-  "flaky_checks": 1
+  "flaky_requests": 0,
+  "flaky_checks": 0
  },
- "failures": {
-  "C3.3": [
-   "criteria"
-  ],
-  "H1.1": [
-   "criteria"
-  ]
- },
- "spend_usd": 0.02052
+ "failures": {},
+ "spend_usd": 0.01482
 }

@@ -977,3 +977,50 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   `run-evals` label. The upload to `redfin-eval` was not done in this change (the owner runs it). Each prompt-changing
   PR costs at most $0.10 (about $0.02 measured).
 - **Status**: accepted; CI waits for the one-time setup
+
+## D46. A one-home question keeps the search; "house" means Single-family; phase b re-run on the current prompts
+- **Date**: 2026-12-01 (branch `fix/eval-drift`, off master after D45 merged; D42 is on `feature/phase1-safe-to-change`).
+- **Problem**: the D45 CI baseline had 2 criteria failures on master's prompts, C3.3 and H1.1 (both tuning requests),
+  failing on every attempt. The phase b eval (D36) had not been re-run since D37, D39 and D41 changed the criteria
+  prompt, and wish ranking (`CHAT_RERANK`) waits for it.
+- **What they were** (both prompt bugs, the model not following the prompt; no gold answer changed):
+  - C3.3, "tell me about the cheapest one" after "townhouses in Kanata with a finished basement" / "at least 3
+    bedrooms": Haiku set focus `cheapest` but returned an **empty** search in about 9 of 10 attempts (gold: the search
+    unchanged). Not only an eval miss: `engine.one_home` resolves "cheapest" on the model's state and keeps it, so the
+    chat showed the cheapest home in all of Ottawa (a $55,000 listing in Orleans, not a Kanata townhouse) and cleared
+    the visitor's filters. The eval's "is it the cheapest" check compares against that turn's own state, so it passed.
+  - H1.1, "Houses under $700k in a safe neighbourhood with low crime": `ptypes` came back empty (gold Single-family).
+    All 14 "house/maison" requests use Single-family as gold and Haiku met this one in D36 (`haiku-2`); the prompt only
+    stated it for "bungalow".
+- **Decision**: two clauses in `criteria.SYSTEM`: the focus rule now says to copy every criterion of previous_state as
+  it is and never empty them; "house(s)" / "maison(s)" as the kind of home wanted -> Single-family. No schema or code
+  change.
+- **Measured (2026-12-01, real Haiku 5.5, frozen 2026-11-28 snapshot)**: C3 and H1 through the CI path 6/6 pass after
+  (C3.3 0/3 before). The 19 routing cases of D37/D39/D40 (`routing_cases.json` on `feature/phase1-safe-to-change`, run
+  from a scratch copy): 19/19, $0.0023. CI subset with `--write-baseline`: every metric 0, no request retried, $0.0148.
+- **Full re-run (`haiku-3`, all 30 requests, no tuning)**: all 7 targets met. 0 invented, 0 filter violations, quote
+  validity 1.0 (57 quotes), routes 36/36, criteria failures 0 (held out 0), languages 36/36. Precision@5 / nDCG@5:
+  Haiku rerank 0.867 / 0.941 vs BM25 0.733 / 0.867 (12 wish turns; held out, n = 3: 1.0 / 1.0 vs 0.933 / 0.971).
+  `haiku-2` was 0.80 / 0.932 vs 0.667 / 0.84. Latency p50 2.0 s, p95 10.1 s, rerank p95 10.7 s (haiku-2: 2.2 / 8.8 /
+  9.6). Mean cost per turn: rerank $0.00402, filters_only $0.00016, one_home $0.00017, no_match $0.00016, unanswerable
+  $0.0002, fair_housing $0.00032. Spend: Haiku run $0.0523, judge batch $0.0959 (22 new pairs; the cache held the rest).
+- **Noise**: the code checks are identical to `haiku-2`. Ranking moves are within run-to-run noise: one request is 1/12
+  of the mean, four requests moved by 0.2 to 0.6 in both directions (S9 0.2 -> 0.8, S8 0.6 -> 1.0, C1.3 1.0 -> 0.8, FR1
+  0.8 -> 0.6), and BM25, which depends only on the extracted wishes, moved by the same +0.067 as Haiku. The Haiku-BM25
+  gap is 0.133 in both runs. The p95 latency rise (12 rerank turns, one run) is not separable from noise either.
+- **Ranking recommendation**: switch `CHAT_RERANK=1` on. Every D36 target is met on the prompts that are live, by a
+  margin on precision@5, and the ranked list beats BM25 alone by the same gap as before. Weak spots to watch: two-part
+  wishes, S3 "big fenced backyard" still 0.2 for both methods (few listings state both), S9 "quiet street + garden"
+  recovered to 0.8; rerank p95 near 11 s; each ranked search costs about $0.004 (25 times a filter turn), so the $1/day
+  cap allows about 250. D43 coverage: `ranked_mls` is built from the same verified picks the eval scores, so the eval
+  measures the homes the map shows; that the page draws only those is covered by unit tests (tests/test_search.py,
+  tests/test_chat.py), not by the eval.
+- **Not fixed here**: `engine.one_home` still trusts the model's state; a code rule keeping the previous search on a
+  focus turn (like `market_stats` does) would not depend on the prompt. The eval's cheapest check should use the
+  previous turn's state. Both are follow-ups.
+- **Consequences**: merging changes `redfin/src/**` (criteria prompt), so `deploy_azure.yml` redeploys the web app and
+  the first criteria call writes the prompt cache again. The prompt version changes, so `eval_prompts.yml` runs on this
+  PR (once its one-time setup is done) and should pass with every metric 0 against the refreshed baseline. No change to
+  `daily_scrape.yml` or `deploy_pages.yml`. `CHAT_RERANK` stays as it is until the user sets it. Spend for all of this:
+  $0.170 (ledger $0.684 -> $0.854 of $5).
+- **Status**: accepted (the prompt fix); the ranking switch is the user's
