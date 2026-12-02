@@ -5,6 +5,12 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **A ranked chat answer in two steps** (D47, branch `feature/chat-progress`, 2026-12-02, tested offline, with real Haiku
+  on the eval snapshot through the dev server and gunicorn, and in a browser; not merged): the page asks `/ask` with
+  `"stream": true`; on a ranked search the server sends a progress line (chips, match count, "Checking 40 of them for
+  “hot tub”…") as soon as the filters are done, then the answer. First line median 2.2 s instead of the whole turn
+  (final median 5.3 s, max 8.7 s; 5 ranked searches). The map changes once, on the answer. Without `"stream"` `/ask` is
+  unchanged. Whether Azure's ingress buffers the stream is not checked yet (docs/AZURE_DEPLOY.md, Part 8, step 6).
 - **Criteria fixes and phase b re-run** (D46, branch `fix/eval-drift`, 2026-12-01, real Haiku, not merged): a question
   about one home ("tell me about the cheapest one") no longer empties the search (it showed the cheapest home in all of
   Ottawa and cleared the filters), and "houses" means Single-family. Full phase b re-run on the current prompts (`haiku-3`):

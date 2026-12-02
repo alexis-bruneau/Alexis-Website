@@ -5,6 +5,8 @@
 eval (`python -m redfin.search.eval`, 30 requests) ran on 2026-11-29 and met every target with Haiku (D36), and again
 on the current prompts on 2026-12-01 (D46); wish ranking in the chat is not on yet (recommended in D46). Section "Phase a as built" below lists where the build
 differs from this 2026-11-23 proposal; the proposal text is kept as written.**
+Streaming, as built (D47): not SSE and not the model's tokens; `/ask` with `"stream": true` sends one NDJSON progress
+line (chips, counts, "Checking N homes…") before the rerank call, then the checked answer.
 
 ## Questions about one home (2026-11-30, D41)
 

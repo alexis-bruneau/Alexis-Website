@@ -8,6 +8,11 @@ Routes (all under /ask, so the session cookie is never sent anywhere else):
                        {"state", "history", "context", "session_id"}. Checks the cookie FIRST: without it nothing loads,
                        nothing is called and no budget is used (401). The answer, and the error of a turn that did
                        work, carries a server-made `turn_id`.
+                       With "stream": true (D47) a turn that passed every check answers application/x-ndjson, one
+                       JSON object per line: {"type": "progress", ...} once, only on a ranked search, as soon as the
+                       filters are done (before the rerank call); then {"type": "final", ...the usual answer...} or
+                       {"type": "error", "error", "turn_id"}. Refusals, and a turn that fails before its first line,
+                       answer the usual JSON and status code. Without "stream", nothing changed.
     POST /ask/feedback {"turn_id", "rating": "up"|"down", "reasons"?, "comment"?} -> 204. Only turn ids this process
                        issued in the last 24 h; FEEDBACK_PER_MINUTE per visitor.
 
@@ -37,6 +42,7 @@ Safety rules (from the build prompt):
 import hmac
 import json
 import os
+import queue
 import secrets
 import sys
 import threading
@@ -44,7 +50,7 @@ import time
 from collections import OrderedDict
 from datetime import datetime, timezone
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request, stream_with_context
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 try:
@@ -300,6 +306,17 @@ def _error(turn_id, message, status, retry_after=None):
     return response
 
 
+NDJSON = "application/x-ndjson"
+# The progress line must reach the browser when it is written: no cache, and no proxy buffering (nginx-style proxies
+# honour X-Accel-Buffering). Flask-Compress (app/main.py) leaves the stream alone: NDJSON is not in its mimetype list.
+STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+GENERIC_ERROR = "I couldn't answer that. Your filters didn't change."
+
+
+def _line(obj):
+    return json.dumps(obj, separators=(",", ":")) + "\n"
+
+
 def _clean_reasons(reasons):
     """The reason chips without duplicates, or None when the field is not a valid list of them."""
     if reasons is None:
@@ -396,52 +413,114 @@ def make_blueprint(service):
         records = []
         if model is not None:
             model = service.turn_model(records)
+        stream = body.get("stream") is True
         turn = {"session_id": body.get("session_id"), "kind": "message" if message else "action",
                 "message": message, "action": None if message else action, "records": records}
+        progress_at = []                               # seconds from the start to the progress line (streamed turns)
 
         def logged(out=None, error_type="", http_status=200):
             service.issued.add(turn_id)                # feedback is accepted for this turn from now on
             telemetry.write_turn(turn_id, out=out, error_type=error_type, http_status=http_status,
-                                 seconds=time.perf_counter() - started, **turn)
+                                 seconds=time.perf_counter() - started, streamed=stream,
+                                 progress_seconds=progress_at[0] if progress_at else None, **turn)
 
-        try:
-            service.seed_spend()
-            corpus = service.loader.get()
-            state = body.get("state") if isinstance(body.get("state"), dict) else {}
-            context = _clean_context(body.get("context"))
-            if message:
-                out = engine.run_turn(corpus, model, message, state=state, history=_clean_history(body.get("history")),
-                                      context=context, cache=service.cache, allow_rerank=service.allow_rerank,
-                                      allow_answers=service.allow_answers)
+        def failed(error_type, status, text, retry_after=None):
+            logged(error_type=error_type, http_status=status)
+            return "error", status, text, retry_after
+
+        def execute(on_progress=None):
+            """Runs the turn, releases the concurrency slot and logs the turn once, whatever happens. Returns
+            ("final", 200, payload, None), ("error", status, text, retry_after) or ("refused", 400, text, None)."""
+            def progress(event):
+                progress_at.append(round(time.perf_counter() - started, 3))
+                on_progress(event)
+
+            hook = progress if on_progress is not None else None
+            try:
+                service.seed_spend()
+                corpus = service.loader.get()
+                state = body.get("state") if isinstance(body.get("state"), dict) else {}
+                context = _clean_context(body.get("context"))
+                if message:
+                    out = engine.run_turn(corpus, model, message, state=state, history=_clean_history(body.get("history")),
+                                          context=context, cache=service.cache, allow_rerank=service.allow_rerank,
+                                          allow_answers=service.allow_answers, on_progress=hook)
+                else:
+                    out = engine.run_action(corpus, state, action, model_client=model, cache=service.cache,
+                                            allow_rerank=service.allow_rerank, context=context, on_progress=hook)
+            except llm.BudgetExceeded:
+                return failed("BudgetExceeded", 429, "Today's chat budget is used up. The map and filters still work.",
+                              3600)
+            except ValueError as exc:
+                if not progress_at:                    # a refused action: nothing ran, nothing is written
+                    return "refused", 400, "That action isn't valid.", None
+                sys.stderr.write(f"ERROR in /ask: {type(exc).__name__}\n")
+                return failed(type(exc).__name__, 500, GENERIC_ERROR)
+            except llm.ModelOutputError:
+                return failed("ModelOutputError", 502, GENERIC_ERROR)
+            except Exception as exc:  # the map must keep working whatever the chat does
+                sys.stderr.write(f"ERROR in /ask: {type(exc).__name__}\n")
+                return failed(type(exc).__name__, 500, GENERIC_ERROR)
+            finally:
+                service.slots.release()
+            logged(out)
+            usage = out.get("usage") or []
+            service.log(json.dumps({"turn_id": turn_id, "chat": out.get("route"),
+                                    "kind": "message" if message else "action",
+                                    "guard": out.get("guard"),
+                                    "verdict": (out.get("answer") or {}).get("verdict"),
+                                    "calls": len(usage), "input_tokens": sum(u.get("input_tokens", 0) for u in usage),
+                                    "output_tokens": sum(u.get("output_tokens", 0) for u in usage),
+                                    "usd": round(sum(u.get("usd", 0.0) for u in usage), 6),
+                                    "today_usd": service.ledger.total(),
+                                    "seconds": round(time.perf_counter() - started, 2),
+                                    **({"progress_seconds": progress_at[0]} if progress_at else {}),
+                                    "mls": [r.get("mls") for r in out.get("results") or []][:5]}))
+            return "final", 200, {**public_payload(out), "turn_id": turn_id}, None
+
+        def respond(result):
+            """The plain JSON answer of a result, exactly as before streaming existed."""
+            kind, status, value, retry_after = result
+            if kind == "final":
+                return jsonify(value)
+            if kind == "refused":
+                return jsonify({"error": value}), status
+            return _error(turn_id, value, status, retry_after)
+
+        if not stream:
+            return respond(execute())
+
+        # Streamed (D47): the turn runs on its own thread, so this request can send the progress line while the rerank
+        # call is still running. That thread holds the slot and logs the turn until the turn is over, also when the
+        # visitor has gone (a closed tab cannot cancel a model call that is already running).
+        events = queue.Queue()
+
+        def work():
+            result = ("error", 500, GENERIC_ERROR, None)
+            try:
+                result = execute(on_progress=lambda event: events.put(("progress", event)))
+            finally:
+                events.put(("done", result))
+
+        threading.Thread(target=work, name=f"ask-{turn_id}", daemon=True).start()
+        first_kind, first = events.get()               # waits like a plain turn until there is something to send
+        if first_kind == "done" and first[0] != "final":
+            return respond(first)                      # nothing sent yet: the usual JSON error and status code
+
+        def lines():
+            if first_kind == "done":                   # not a ranked search: no progress line, the answer only
+                yield _line({"type": "final", **first[2]})
+                return
+            yield _line({"type": "progress", "turn_id": turn_id, **first})
+            kind, result = events.get()
+            while kind != "done":
+                kind, result = events.get()
+            if result[0] == "final":
+                yield _line({"type": "final", **result[2]})
             else:
-                out = engine.run_action(corpus, state, action, model_client=model, cache=service.cache,
-                                        allow_rerank=service.allow_rerank, context=context)
-        except llm.BudgetExceeded:
-            logged(error_type="BudgetExceeded", http_status=429)
-            return _error(turn_id, "Today's chat budget is used up. The map and filters still work.", 429, 3600)
-        except ValueError:                             # a refused action: nothing ran, nothing is written
-            return jsonify({"error": "That action isn't valid."}), 400
-        except llm.ModelOutputError:
-            logged(error_type="ModelOutputError", http_status=502)
-            return _error(turn_id, "I couldn't answer that. Your filters didn't change.", 502)
-        except Exception as exc:  # the map must keep working whatever the chat does
-            sys.stderr.write(f"ERROR in /ask: {type(exc).__name__}\n")
-            logged(error_type=type(exc).__name__, http_status=500)
-            return _error(turn_id, "I couldn't answer that. Your filters didn't change.", 500)
-        finally:
-            service.slots.release()
-        logged(out)
-        usage = out.get("usage") or []
-        service.log(json.dumps({"turn_id": turn_id, "chat": out.get("route"), "kind": "message" if message else "action",
-                                "guard": out.get("guard"),
-                                "verdict": (out.get("answer") or {}).get("verdict"),
-                                "calls": len(usage), "input_tokens": sum(u.get("input_tokens", 0) for u in usage),
-                                "output_tokens": sum(u.get("output_tokens", 0) for u in usage),
-                                "usd": round(sum(u.get("usd", 0.0) for u in usage), 6),
-                                "today_usd": service.ledger.total(),
-                                "seconds": round(time.perf_counter() - started, 2),
-                                "mls": [r.get("mls") for r in out.get("results") or []][:5]}))
-        return jsonify({**public_payload(out), "turn_id": turn_id})
+                yield _line({"type": "error", "error": result[2], "turn_id": turn_id})
+
+        return Response(stream_with_context(lines()), mimetype=NDJSON, headers=STREAM_HEADERS)
 
     @bp.route("/ask/feedback", methods=["POST"])
     def feedback():

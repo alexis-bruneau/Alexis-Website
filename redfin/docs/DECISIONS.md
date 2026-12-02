@@ -1024,3 +1024,65 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   `daily_scrape.yml` or `deploy_pages.yml`. `CHAT_RERANK` stays as it is until the user sets it. Spend for all of this:
   $0.170 (ledger $0.684 -> $0.854 of $5).
 - **Status**: accepted (the prompt fix); the ranking switch is the user's
+
+## D47. A ranked chat answer in two steps: a progress line, then the answer
+- **Date**: 2026-12-02 (branch `feature/chat-progress`, off master after D46 merged).
+- **Problem**: with `CHAT_RERANK=1` a ranked search waits for two model calls, about 2 s for the criteria call and
+  about 5.5 s for the rerank call (D46 `haiku-3`: ranked turn p50 7.6 s, max 11.3 s), and the page showed nothing but
+  "Searching…" until both were done. Filter-only turns (about 1.9 s) were fine.
+- **Decision**: `/ask` can answer in two steps, opt-in with `"stream": true` in the request body.
+  - **Format**: newline-delimited JSON (`application/x-ndjson`), one object per line:
+    `{"type": "progress", "turn_id", "state", "chips", "changes", "counts": {"matched", "searched", "checking"},
+    "headline", "language"}` once, then `{"type": "final", ...the plain /ask payload...}` or
+    `{"type": "error", "error", "turn_id"}`. The progress line is sent only when the turn is about to call the rerank
+    (the rerank route, not a cache hit); every other turn sends the final line alone.
+  - **Engine**: `run_turn`, `run_action` and `search` take an optional `on_progress` callback, called once after the
+    criteria call and the filters, just before the rerank call, with `engine.progress_event` (chips, changes, counts and
+    a headline written in code, `text.render("checking")`: "120 homes match. Checking 40 of them for “hot tub”…", in
+    French too). Nothing from the rerank goes into it, so the page never shows an unverified pick or quote (D35, D43).
+    Default `None`: the turn is unchanged (tested: identical output with and without it).
+  - **Server**: without `"stream": true` nothing changed (same JSON, same status codes): the eval harness, the existing
+    tests and a page with an old cached chat.js keep working. With it, every check (cookie, JSON, message, limits,
+    busy) still runs first and refuses with plain JSON and its 4xx/503 code. The turn then runs on its own thread: the
+    callback fires inside `run_turn`, so the request cannot yield a line before `run_turn` returns unless the turn runs
+    elsewhere. The request waits for the first event. A turn that fails **before** sending anything (budget,
+    model output, 500, a refused button) answers the usual JSON with its status code and `turn_id`, because no line has
+    gone out yet; only a failure **after** the progress line becomes an `error` line (the 200 is already sent). The
+    turn's thread, not the response generator, releases the concurrency slot and writes telemetry in its `finally`, so
+    a turn holds its slot until its last model call returns and is logged exactly once, also when the visitor closes the
+    tab mid-turn (a closed tab cannot cancel a call that is already running). The generator is wrapped in
+    `stream_with_context`. Headers `Cache-Control: no-cache`, `X-Accel-Buffering: no`. Flask-Compress (which compresses
+    streams by default) leaves the stream alone because NDJSON is not in `COMPRESS_MIMETYPES`; a test keeps it out.
+  - **Page** (desktop Chat tab and phone Ask tab, same code): on `progress`, the chips strip shows the new filters and
+    the answer's place shows a quiet "checking" bubble (the headline, the chip changes, "Reading the listing
+    descriptions…"). The state, undo stack, history, shown homes and the map are committed only on `final`; an error or
+    an abort puts the old chips back. 👍/👎 attaches to the final answer's `turn_id`, as before.
+  - **The map changes once, on `final`** (D43: `ranked_mls`, else `matched_mls`). Drawing every match on `progress`
+    and then the ranked 5 would make the pins jump twice in a few seconds, from the old result to every match to 5, and
+    refit the map twice. The chips and the count already tell the visitor what the filters found.
+  - **Telemetry**: `chatturns` gets `streamed` and `progress_seconds` (time from the start of the turn to the progress
+    line; 0 when there was none), and the stdout line gets `progress_seconds`, so production time-to-first-line can be
+    measured later.
+- **Alternatives**: SSE (`EventSource` only does GET; the turn is a POST with a JSON body, and NDJSON over `fetch` is
+  simpler to parse and to test); streaming the rerank's tokens (the picks are checked in code after the whole answer,
+  so nothing from that call can be shown early); splitting the engine into two calls that the view runs in turn (a
+  larger engine change than one callback).
+- **Measured (2026-12-02, real Haiku 5.5, frozen 2026-11-28 eval snapshot, `CHAT_RERANK=1`, Werkzeug dev server on
+  localhost, times read off the socket as the bytes arrive)**: 5 ranked searches: first line median **2.22 s** (max
+  2.60 s), final line median 5.32 s (max 8.72 s). 3 filter searches: one line, median 1.85 s (max 1.86 s). Two
+  requested wishes did not rank ("pool" and "fireplace" are structured filters, so no wish was left) and were
+  replaced by two others, one in French. **Through gunicorn** (the branch's Docker image, the Dockerfile's flags: 1
+  worker, gthread, 4 threads): 2 ranked searches, progress at 2.21 s and 2.02 s, final at 4.03 s and 9.27 s, so the
+  progress line arrived up to 7 s before the final one: nothing buffers in gunicorn or Flask. Content-Encoding stayed
+  empty with `Accept-Encoding: gzip`. Browser (Playwright, the real page and `/ask` over the snapshot with a fake model
+  whose rerank sleeps 5 s, desktop 1366 px and phone 390 px): the checking bubble shows, the chat's map pins stay
+  unchanged until the final answer, then change once. Spend $0.034 (ledger $0.854 -> $0.888). Production (Azure
+  ingress): TBD; how to check it: docs/AZURE_DEPLOY.md, Part 8, step 6.
+- **Noticed, not changed**: for a French wish the criteria call writes the wish text in English (« home office »), so the
+  progress and final headlines quote it in English. This predates D47.
+- **Consequences**: changes `app/`, `static/` and `redfin/src/**`, so `deploy_azure.yml` redeploys the web app on merge.
+  `eval_prompts.yml` matches the path but no prompt or schema changed, so it passes with "prompts unchanged" and no API
+  call. `daily_scrape.yml` and `deploy_pages.yml` are unaffected (the Redfin pages are not in the Pages build). Each
+  streamed turn uses one extra thread in the gunicorn worker, at most `CHAT_CONCURRENCY` (2) at once. The progress line
+  is only seen when `CHAT_RERANK=1`.
+- **Status**: accepted

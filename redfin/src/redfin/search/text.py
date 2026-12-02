@@ -202,6 +202,14 @@ def render(note, lang="en"):
         best = "The best match" if shown == 1 else f"The {shown} best matches"
         pool = f"among the {m:,} homes that fit your other criteria" if p.get("filtered") else f"among all {m:,} homes for sale"
         return f"{best} for “{wishes}” {pool}."
+    if k == "checking":
+        # the progress line of a ranked search (D47): the filters are done, the rerank call is running
+        m, n, wishes = p["matched"], p["shortlist"], p["wishes"]
+        if fr:
+            them = "Je les vérifie" if n == m else f"J'en vérifie {n}"
+            return f"{m} {plural(m, 'propriété correspond', 'propriétés correspondent')}. {them} pour « {wishes} »…"
+        them = "Checking them" if n == m else f"Checking {n} of them"
+        return f"{m:,} {plural(m, 'home matches', 'homes match')}. {them} for “{wishes}”…"
     if k == "none_match":
         if fr:
             return "Aucune propriété ne correspond" + (", même en élargissant la recherche." if p["widened"] else ".")

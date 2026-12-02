@@ -61,6 +61,39 @@
     return { status: res.status, data };
   }
 
+  // One turn in two steps (D47): with "stream": true a ranked search answers one JSON object per line, a "progress"
+  // line as soon as the filters are done (chips, counts, "Checking 40 homes…"), then the "final" answer or an "error".
+  // Every other turn sends the final line only; a refusal answers plain JSON with its status code, as before.
+  async function askTurn(body, onProgress) {
+    const res = await fetch("/ask", {
+      method: "POST", credentials: "same-origin", signal: S.controller ? S.controller.signal : undefined,
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, stream: true }),
+    });
+    if (!(res.headers.get("Content-Type") || "").includes("application/x-ndjson") || !res.body) {
+      let data = {};
+      try { data = await res.json(); } catch (e) { /* not JSON */ }
+      return { status: res.status, data };
+    }
+    const reader = res.body.getReader(), decoder = new TextDecoder();
+    let buffer = "", end = null;
+    const take = (line) => {
+      if (!line.trim()) return;
+      const { type, ...event } = JSON.parse(line);
+      if (type === "progress") onProgress(event);
+      else if (type === "final") end = { status: 200, data: event };
+      else if (type === "error") end = { status: 500, data: event };
+    };
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let i;
+      while ((i = buffer.indexOf("\n")) >= 0) { take(buffer.slice(0, i)); buffer = buffer.slice(i + 1); }
+    }
+    take(buffer + decoder.decode());
+    return end || { status: 0, data: {} };   // the stream broke before the answer
+  }
+
   // ───────── panels: desktop side panel, phone Ask tab ─────────
   const isOpen = () => (PHONE.matches ? document.body.dataset.mtab === "ask" : !panel.classList.contains("hidden"));
   function openDesktop() {
@@ -330,8 +363,8 @@
     scrollEnd();
   }
 
-  function renderChips() {
-    const chips = (S.chips || []);
+  function renderChips(list) {
+    const chips = list || S.chips || [];
     chipsEl.innerHTML = chips.length
       ? chips.map((c) => `<button type="button" class="chip" data-key="${esc(c.key)}"${c.index != null ? ` data-index="${c.index}"` : ""} title="${fr() ? "Retirer" : "Remove"}">${esc(c.label)} <span aria-hidden="true">×</span></button>`).join("")
       : `<span class="none">${fr() ? "Tout Ottawa, à vendre" : "All of Ottawa, for sale"}</span>`;
@@ -373,26 +406,46 @@
     if (echo) push({ who: "me", text: echo });
     const work = document.createElement("div");
     work.className = "sys working";
+    work.setAttribute("role", "status");
     work.textContent = body.message ? (fr() ? "Je cherche…" : "Searching homes for sale…") : (fr() ? "Mise à jour…" : "Updating…");
     thread.appendChild(work);
     scrollEnd();
     $("chatSend").disabled = true;
     S.controller = new AbortController();
     try {
-      const { status, data } = await api("/ask", { ...body, state: S.state || {}, history: S.history.slice(-4), context: context(),
-        session_id: sessionId() });
+      const { status, data } = await askTurn({ ...body, state: S.state || {}, history: S.history.slice(-4), context: context(),
+        session_id: sessionId() }, (event) => showProgress(work, event));
       work.remove();
       if (status === 401) { started = false; showGate("login", "Your session ended. Enter the password again."); return; }
-      if (status !== 200) { push({ who: "sys", text: data.error || "I couldn't answer that. Your filters didn't change." }); renderSuggestions(S.sugs); return; }
+      if (status !== 200) {
+        renderChips();      // a progress line may have shown the new filters: back to the ones in use
+        push({ who: "sys", text: data.error || "I couldn't answer that. Your filters didn't change." });
+        renderSuggestions(S.sugs);
+        return;
+      }
       await applyAnswer(data, body);
     } catch (e) {
       work.remove();
+      renderChips();
       if (e.name !== "AbortError") push({ who: "sys", text: "I couldn't answer that. Your filters didn't change." });
     } finally {
       S.busy = false;
       S.controller = null;
       $("chatSend").disabled = false;
     }
+  }
+  // The filters are done and the slow ranking call is running: show the new chips and "Checking N homes for …" in the
+  // answer's place. Nothing is committed yet (state, undo, history, the map): that happens on the final answer, so the
+  // pins change once, from the old result straight to the ranked homes (D43).
+  function showProgress(work, event) {
+    renderChips(event.chips);
+    const ch = event.changes || {};
+    const chg = [...(ch.added || []).map((x) => `+ ${esc(x)}`), ...(ch.removed || []).map((x) => `− ${esc(x)}`)];
+    work.className = "bot checking";
+    work.innerHTML = `<p class="ans working">${esc(event.headline || "")}</p>`
+      + (chg.length ? `<div class="chg">${chg.join(" · ")}</div>` : "")
+      + `<p class="small">${event.language === "fr" ? "Je lis les descriptions des annonces…" : "Reading the listing descriptions…"}</p>`;
+    scrollEnd();
   }
   function sendMessage(text) {
     text = (text || "").trim();

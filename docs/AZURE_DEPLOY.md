@@ -209,6 +209,36 @@ page shows the Chat tab and answers "The chat is switched off" (503); the map is
    named revision), so run that workflow afterwards.
 5. To switch the chat off: `az containerapp update -n ca-alexis-web -g rg-alexis-web --remove-env-vars CHAT_PASSWORD`.
    To change the password: `secret set` again, then restart the active revision (everyone is logged out).
+6. **After a deploy with `CHAT_RERANK=1`: check that the answer still arrives in two steps** (D47). On a ranked search the
+   server sends a progress line about 2 s in and the answer a few seconds later. If anything between the app and the
+   browser (Azure's ingress, a proxy, compression) holds the response back, both lines arrive together at the end and
+   the page looks as slow as before, without any error. Check from a bash terminal (Git Bash, WSL, macOS, Cloud
+   Shell). It makes one ranked search (about $0.004) and counts against the hourly limit:
+
+   ```bash
+   BASE=https://quartierinsights.ca
+   read -rs PW    # type the chat password, then Enter: it is not shown and not saved in the shell history
+   curl -s -c qi-cookie.txt -H 'Content-Type: application/json' --data "{\"password\": \"$PW\"}" "$BASE/ask/login"; unset PW
+   curl -sS --no-buffer -b qi-cookie.txt -H 'Content-Type: application/json' -H 'Accept-Encoding: gzip' \
+     --data '{"message": "homes with a hot tub", "stream": true}' "$BASE/ask" \
+     | while IFS= read -r line; do echo "$(date +%T)  ${line:0:110}"; done
+   rm qi-cookie.txt
+   ```
+
+   The login prints `{"ok":true}` (a password with a `"` or `\` in it must be escaped in that JSON). Good, the two
+   lines a few seconds apart:
+
+   ```
+   14:02:11  {"type":"progress","turn_id":"20261202T190209...","state":{...
+   14:02:16  {"type":"final","route":"rerank","language":"en","headline":"The 5 best matches for “hot tub”...
+   ```
+
+   Bad: both lines with the **same** time, after the whole wait: something buffers the stream. Check the response
+   headers (`curl -sS -D - -o /dev/null ...` with the same request): `Content-Type: application/x-ndjson`, no
+   `Content-Encoding`, no `Content-Length`. Other outcomes: one line `{"type":"final",...}` only means the turn did not
+   rank (`CHAT_RERANK` is off, the wish matched no description, or the same question was asked before and came from the
+   cache; ask about another wish); `{"error": "Log in to use the chat."}` means the login line failed. Nothing here
+   changes the Container App.
 
 ## Reading the Actions log
 

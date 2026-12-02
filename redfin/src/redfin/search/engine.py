@@ -19,6 +19,11 @@ What the page needs comes with every answer (the chat drives the map):
     timings         seconds of the non-model steps that ran ({"filters", "bm25", "verify"}); each model call's own
                     seconds are in its usage record. For the chat telemetry (D44); never shown to the visitor
 Results are cached per (state, snapshot, rerank model, ranking on/off).
+
+`on_progress` (D47, optional on run_turn, run_action and search): called once, after the criteria call and the filters
+and just before the rerank call, with `progress_event`'s dict (state, chips, changes, counts, a "Checking N homes"
+headline written in code). Never on another route or a cache hit, and nothing from the rerank goes into it: the page
+can show the filters while the slow call runs, never an unverified pick or quote.
 """
 import copy
 import json
@@ -394,8 +399,10 @@ def _finish(out, lang):
     return out
 
 
-def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HAIKU, allow_rerank=True):
-    """The search half of a turn (everything after the criteria call). Uses the API only on the rerank route."""
+def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HAIKU, allow_rerank=True,
+           on_progress=None):
+    """The search half of a turn (everything after the criteria call). Uses the API only on the rerank route.
+    `on_progress(info)` is called just before the rerank call with what the filters found (no picks exist yet)."""
     started = time.perf_counter()
     state = carried(state)
     lang = state.get("language") or "en"
@@ -445,6 +452,9 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
             shortlist_size = len(shortlist)
             if model_client is None:
                 raise RuntimeError("the rerank route needs a model client")
+            if on_progress is not None:
+                on_progress({"state": state, "matched": found.matched, "searched": corpus.size,
+                             "shortlist": shortlist_size, "wishes": wishes})
             picks, record = rerank(model_client, effective, [corpus.cards[r["_position"]] for r in shortlist],
                                    model=rerank_model)
             records.append(record)
@@ -496,6 +506,22 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
 
 # ---------------- turns ----------------------------------------------------------------------------------------------
 
+def progress_event(info, previous, lang):
+    """What the page may show while the rerank runs (D47): the filters and counts, and a sentence written in code.
+    Built only from the state and the filters' counts, never from the rerank."""
+    return {"state": info["state"], "chips": chips(info["state"], lang), "changes": changes(previous, info["state"], lang),
+            "counts": {"matched": info["matched"], "searched": info["searched"], "checking": info["shortlist"]},
+            "headline": text.render({"key": "checking", "matched": info["matched"], "shortlist": info["shortlist"],
+                                     "wishes": info["wishes"]}, lang),
+            "language": lang}
+
+
+def _progress(on_progress, previous, lang):
+    if on_progress is None:
+        return None
+    return lambda info: on_progress(progress_event(info, previous, lang))
+
+
 def _decorate(out, previous, lang):
     out["chips"] = chips(out["state"], lang)
     out["changes"] = changes(previous, out["state"], lang)
@@ -520,10 +546,11 @@ def off_topic_turn(corpus, previous, lang="en", guard_reason="model", started=No
 
 
 def run_turn(corpus, model_client, message, state=None, history=None, context=None, cache=None,
-             rerank_model=llm_mod.HAIKU, allow_rerank=True, allow_answers=True):
+             rerank_model=llm_mod.HAIKU, allow_rerank=True, allow_answers=True, on_progress=None):
     """A typed message: the code guard, then one criteria call, then the route the new state calls for. A message the
     guard catches (prompt injection, "write me a poem") gets the off-topic reply with no model call at all.
-    `allow_answers` False: a question about one home gets its fact sheet instead of an answer (D41)."""
+    `allow_answers` False: a question about one home gets its fact sheet instead of an answer (D41).
+    `on_progress`: see the module docstring (rerank route only)."""
     started = time.perf_counter()
     previous = carried(criteria.normalise(state or {}))
     blocked = guard.screen(message)
@@ -568,7 +595,8 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
         out = _finish({**base, "route": pre, "question": question, "notes": routes.fixed_notes(new_state),
                        "suggestions": suggestions(pre, kept, [], corpus, lang)}, lang)
     else:
-        out = search(corpus, new_state, model_client, cache, rerank_model, allow_rerank)
+        out = search(corpus, new_state, model_client, cache, rerank_model, allow_rerank,
+                     on_progress=_progress(on_progress, previous, lang))
         if new_state.get("off_topic"):      # a mixed message: search() drops per-turn fields (and caches without them)
             out["notes"] = [*out["notes"], text.render({"key": "off_topic_note"}, lang)]
             out["note_keys"] = [*out.get("note_keys", []), "off_topic_note"]
@@ -582,7 +610,7 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
 
 
 def run_action(corpus, state, action, reference_price=None, model_client=None, cache=None,
-               rerank_model=llm_mod.HAIKU, allow_rerank=True, context=None):
+               rerank_model=llm_mod.HAIKU, allow_rerank=True, context=None, on_progress=None):
     """A button: the state changes in code (no criteria call). Searches again; reranks only if the route needs it and
     ranking is allowed. {"type": "focus", "mls"|"rank"} answers about one home."""
     previous = carried(criteria.normalise(state or {}))
@@ -593,7 +621,8 @@ def run_action(corpus, state, action, reference_price=None, model_client=None, c
     else:
         reference = reference_price or (action or {}).get("reference_price")
         new_state = criteria.apply_action(previous, action, reference)
-        out = search(corpus, new_state, model_client, cache, rerank_model, allow_rerank)
+        out = search(corpus, new_state, model_client, cache, rerank_model, allow_rerank,
+                     on_progress=_progress(on_progress, previous, lang))
     out["action"] = action
     out["route_after_action"] = out["route"]
     out["route"] = "ui_action" if not out["usage"] else out["route"]
