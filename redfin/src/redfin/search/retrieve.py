@@ -5,18 +5,24 @@ D32 tri-state: a filter on a field that can be None ("not stated or unclear": ga
 distance, scores, tax, parking, storeys) keeps only rows where the value is known and passes. The rows it drops ONLY
 because the value is unknown are counted per filter, so the answer can say "12 listings don't state a garage".
 
+A sold corpus (D48) goes through the sold map's filters instead (analytics.sale_filters: sold price, sold date, property
+type), then the fields only a sale has: days to sell, sold vs the asking price, sold below the first asking price. The
+home's own fields (beds, baths, garage, areas...) work the same on both.
+
 Areas are names the visitor typed, matched (accent- and case-insensitive substring) against the City of Ottawa
 neighbourhood (ONS), Redfin's neighbourhood and the city of each listing. `area_buffer_deg` > 0 widens a matched area to
 the listings within that distance of its neighbourhoods' polygons (relax.py).
 """
 import unicodedata
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
 import shapely
 
 from redfin.analytics.active_filters import apply_active_filters
+from redfin.analytics.sale_filters import apply_sale_filters
 
 AREA_BUFFER_DEG = 0.02     # about 2 km in latitude (1.6 km in longitude) at Ottawa
 
@@ -44,6 +50,52 @@ def map_filters(state):
         out["ptypes"] = list(state["ptypes"])
     if state.get("price_cut") is True:          # the map's "▼ Price cut" button
         out["changes"] = ["down"]
+    return out
+
+
+def months_back(day, months):
+    y, m = divmod(day.year * 12 + day.month - 1 - months, 12)
+    return date(y, m + 1, min(day.day, 28))
+
+
+def sold_window(state, as_of):
+    """(start, end) ISO dates of the period a sold search asks for, None for an open end. "The last N months" counts
+    back from `as_of`, the latest sale in the data (never the clock), like the sold map's period buttons."""
+    months = state.get("sold_within_months")
+    if months:
+        end = date.fromisoformat(str(as_of)[:10])
+        return (months_back(end, months) + timedelta(days=1)).isoformat(), end.isoformat()
+    return state.get("sold_after"), state.get("sold_before")
+
+
+def sold_map_filters(state, as_of):
+    """The subset of a sold state the sold map's filter function understands, in its own format. Bedrooms are not here:
+    the sold map's "5+" button means exactly 5, and the chat's "5 bedrooms or more" must not."""
+    out = {}
+    if state.get("min_price") is not None:
+        out["min_price"] = state["min_price"]
+    if state.get("max_price") is not None:
+        out["max_price"] = state["max_price"]
+    start, end = sold_window(state, as_of)
+    if start:
+        out["sold_start"] = start
+    if end:
+        out["sold_end"] = end
+    if state.get("ptypes"):
+        out["ptypes"] = list(state["ptypes"])
+    return out
+
+
+def _sold_checks(state):
+    """(state key, column, test) of the filters only sales have; an unknown value is counted, never passed."""
+    out = []
+    if state.get("max_dom") is not None:
+        out.append(("max_dom", "days_on_market", lambda v, x=state["max_dom"]: v <= x))
+    if state.get("sold_vs_ask"):
+        test = {"over": lambda v: v > 0, "under": lambda v: v < 0, "at": lambda v: v == 0}[state["sold_vs_ask"]]
+        out.append(("sold_vs_ask", "diff_last", test))
+    if state.get("price_cut") is True:
+        out.append(("price_cut", "diff_original", lambda v: v < 0))
     return out
 
 
@@ -92,7 +144,11 @@ def _known_filter(frame, mask, column, test, name, unknown):
 
 def retrieve(corpus, state, area_buffer_deg=0.0):
     frame = corpus.frame
-    passed = apply_active_filters(frame, map_filters(state))
+    sold = corpus.map == "sold"
+    if sold:
+        passed = apply_sale_filters(frame, sold_map_filters(state, corpus.as_of))
+    else:
+        passed = apply_active_filters(frame, map_filters(state))
     mask = pd.Series(False, index=frame.index)
     mask[passed.index] = True
     if state.get("beds_min") is not None:                  # the map's "5" is 5+: exact bounds beyond it
@@ -143,6 +199,10 @@ def retrieve(corpus, state, area_buffer_deg=0.0):
             mask &= known & (fee <= want)
             continue
         mask = _known_filter(frame, mask, column, make_test(want), key, unknown)
+
+    if sold:
+        for key, column, test in _sold_checks(state):
+            mask = _known_filter(frame, mask, column, test, key, unknown)
 
     if state.get("school"):
         key = fold(state["school"])

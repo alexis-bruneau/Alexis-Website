@@ -43,7 +43,7 @@ def build_user(state, candidate_cards):
                       "</hard_criteria>", "<wishes>", wishes, "</wishes>"])
 
 
-def rerank(model_client, state, candidate_cards, model=llm.HAIKU, route="rerank"):
+def rerank(model_client, state, candidate_cards, model=llm.HAIKU, route="rerank", map="active"):
     """(raw picks list, ledger record). One API call."""
     raw, record = model_client.call(model=model, purpose="rerank", system=SYSTEM,
                                     user=build_user(state, candidate_cards), schema=SCHEMA, max_tokens=4000,

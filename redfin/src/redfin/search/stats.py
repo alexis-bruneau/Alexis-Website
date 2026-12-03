@@ -17,7 +17,7 @@ import pandas as pd
 
 from redfin.analytics.property_types import property_group
 from redfin.search import text
-from redfin.search.retrieve import fold
+from redfin.search.retrieve import fold, months_back, sold_window
 
 METRICS = ["average_price", "median_price", "count", "median_days_on_market", "sold_vs_asking"]
 PERIODS = ["this_year", "last_year", "last_12_months", "last_6_months", "last_3_months", "this_month", "last_month",
@@ -43,11 +43,6 @@ def coverage_gaps(sold, start, end):
     return [m for m in months if not enough(m)]
 
 
-def _months_back(day, months):
-    y, m = divmod(day.year * 12 + day.month - 1 - months, 12)
-    return date(y, m + 1, min(day.day, 28))
-
-
 def resolve_period(period, as_of):
     """(start, end, label) as dates, inclusive. `as_of` is the snapshot day (YYYY-MM-DD)."""
     end = date.fromisoformat(str(as_of)[:10])
@@ -62,7 +57,7 @@ def resolve_period(period, as_of):
         return last.replace(day=1), last, f"{last:%B %Y}"
     for months in (12, 6, 3):
         if period == f"last_{months}_months":
-            return _months_back(end, months) + timedelta(days=1), end, f"the last {months} months"
+            return months_back(end, months) + timedelta(days=1), end, f"the last {months} months"
     return None, end, "all the sales collected"
 
 
@@ -122,6 +117,13 @@ def period_label(period, start, end, lang="en"):
     return f"toutes les ventes recueillies depuis {since}" if fr else f"all the sales collected since {since}"
 
 
+def dates_label(start, end, lang="en"):
+    """A period given as dates, in words."""
+    if lang == "fr":
+        return f"du {text.day(start, lang)} au {text.day(end, lang)}" if start else f"jusqu'au {text.day(end, lang)}"
+    return f"{text.day(start, lang)} to {text.day(end, lang)}" if start else f"up to {text.day(end, lang)}"
+
+
 def month_ranges(months, lang="en"):
     """Consecutive months joined: 'March 2026 to August 2026, October 2026' (or in French)."""
     out, run = [], []
@@ -150,6 +152,13 @@ def compute(corpus, state):
         return {"stats": None, "summary": text.render({"key": "market_unavailable"}, lang), "notes": [],
                 "question": None}
     start, end, _ = resolve_period(period, corpus.as_of)
+    # a sold-map question can name its own dates ("median price in June 2025"): those are the period (D48)
+    dates = state.get("sold_after") or state.get("sold_before")
+    if dates:
+        after, before = sold_window(state, corpus.as_of)
+        start = date.fromisoformat(after) if after else None
+        end = date.fromisoformat(before) if before else end
+        period = "dates"
     mask = sold["sold_date"].notna() & (sold["sold_date"] <= pd.Timestamp(end))
     if start:
         mask &= sold["sold_date"] >= pd.Timestamp(start)
@@ -160,7 +169,7 @@ def compute(corpus, state):
         if full:
             start = full[0].to_timestamp().date()
             mask &= sold["sold_date"] >= pd.Timestamp(start)
-    label = period_label(period, start, end, lang)
+    label = dates_label(start, end, lang) if period == "dates" else period_label(period, start, end, lang)
     if gaps:
         notes.append({"key": "market_gaps", "ranges": month_ranges(gaps, lang), "single": len(gaps) == 1})
     if state.get("ptypes"):
@@ -173,6 +182,9 @@ def compute(corpus, state):
         mask &= sold["price"] >= state["min_price"]
     if state.get("max_price") is not None:
         mask &= sold["price"] <= state["max_price"]
+    if state.get("sold_vs_ask"):
+        sign = {"over": 1, "under": -1, "at": 0}[state["sold_vs_ask"]]
+        mask &= sold["diff_last"].notna() & (sold["diff_last"].apply(lambda v: (v > 0) - (v < 0)) == sign)
     where = "Ottawa"
     if state.get("areas"):
         ids, unresolved = area_ids(corpus, state["areas"])

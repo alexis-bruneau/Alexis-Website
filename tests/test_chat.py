@@ -495,7 +495,9 @@ def test_stream_on_a_ranked_search_sends_progress_then_final(turns):
     assert progress["turn_id"] == final["turn_id"]
     assert progress["headline"] == "8 homes match. Checking them for “hot tub”…"
     assert progress["counts"]["matched"] == 8 and progress["chips"] == final["chips"]
-    assert "results" not in progress and "ranked_mls" not in progress and "T0" not in json.dumps(progress)
+    # (the turn_id is left out of the search for listing ids: it is a timestamp, "...T0..." before 10:00 UTC)
+    assert "results" not in progress and "ranked_mls" not in progress
+    assert "T0" not in json.dumps({k: v for k, v in progress.items() if k != "turn_id"})
     assert final["route"] == "rerank" and final["ranked_mls"] and "usage" not in final
     assert counting.messages.calls == ["criteria", "rerank"]
     assert len(turns) == 1 and turns[0]["streamed"] is True and turns[0]["progress_seconds"] >= 0

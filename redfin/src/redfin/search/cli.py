@@ -69,6 +69,12 @@ def cmd_pull(args):
         path = data.LOCAL_DIR / data.SOLD_LOCAL
         tables["sold"].to_parquet(path, index=False)
         print(f"silver/*listed_properties.parquet: {len(tables['sold'])} rows -> {path}")
+    from redfin.storage import azure_store
+    for key, blob in data.SOLD_BLOBS.items():                 # the sold chat's detail tables (D48)
+        table = azure_store.read_parquet(blob)
+        path = data.LOCAL_DIR / data.local_name(blob)
+        table.to_parquet(path, index=False)
+        print(f"{blob}: {len(table)} rows -> {path}")
 
 
 def cmd_filters(args):

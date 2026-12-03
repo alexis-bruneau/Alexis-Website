@@ -8,6 +8,7 @@ the soft list. UI actions (`apply_action`) change the state in code, with no API
 import copy
 import json
 import re
+from datetime import date
 
 from redfin.search import llm
 from redfin.search.stats import METRICS, PERIODS
@@ -29,8 +30,21 @@ TURN_KEYS = ("market", "focus", "command", "clarify", "off_topic", "home_questio
 LIST_KEYS = ("ptypes", "sub_types", "areas", "steering", "unanswerable")
 TEXT_KEYS = ("school", "clarify")
 
+# The sold map's chat (D48) has its own fields. They exist only in a sold state, so the active state, schema and prompt
+# are untouched: an active search can never be filtered by one, and normalise() drops them from an active state.
+MAPS = ("active", "sold")
+SOLD_DATE_KEYS = ("sold_after", "sold_before")          # ISO dates, inclusive
+SOLD_KEYS = (*SOLD_DATE_KEYS, "sold_within_months", "sold_vs_ask")
+SOLD_VS_ASK = ["over", "under", "at"]                   # sold price vs the asking price when it sold
+MAX_SOLD_MONTHS = 120
+# The sold chat's one-home picks: "newest" means the latest sale; "biggest_drop_from_ask" sold furthest below asking
+SOLD_FOCUS_KINDS = ["none", "selected", "shown_rank", "cheapest", "most_expensive", "most_recent", "longest_listed",
+                    "biggest_drop_from_ask", "address"]
+# In a sold state min/max_price are the SOLD price, max_dom the days it took to sell and price_cut "sold below the
+# first asking price"; every other field means what it means for a home for sale.
 
-def empty_state():
+
+def empty_state(map="active"):
     state = {k: None for k in NUMBER_KEYS}
     state.update({k: None for k in BOOL_KEYS})
     state.update({k: [] for k in LIST_KEYS})
@@ -42,6 +56,8 @@ def empty_state():
     state["off_topic"] = None      # True: the message (or part of it) is not about Ottawa homes (D37)
     state["home_question"] = None  # True: a specific question about the focus home, answered from its listing (D41)
     state["language"] = "en"
+    if map == "sold":
+        state.update({k: None for k in SOLD_KEYS})
     return state
 
 
@@ -212,12 +228,13 @@ def build_user(message, state=None, history=None, selected=False):
     return "\n".join(lines)
 
 
-def extract(model_client, message, state=None, history=None, model=llm.HAIKU, route=None, selected=False):
+def extract(model_client, message, state=None, history=None, model=llm.HAIKU, route=None, selected=False,
+            map="active"):
     """(normalised new state, ledger record). One API call. `selected`: the buyer has a home picked on the page."""
     raw, record = model_client.call(model=model, purpose="criteria", system=SYSTEM,
                                     user=build_user(message, state, history, selected), schema=schema(),
                                     max_tokens=3000, effort="low", route=route)
-    return normalise(from_wire(raw)), record
+    return normalise(from_wire(raw), map), record
 
 
 # ---------------- normalisation (pure) -----------------------------------------------------------------------------
@@ -238,10 +255,31 @@ def _number(value, kind):
     return out if out >= 0 else None
 
 
-def normalise(raw):
-    """Any dict -> a well-formed state. Pure and idempotent."""
+def _iso_date(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value.strip()[:10]).isoformat()
+    except ValueError:
+        return None
+
+
+def _normalise_sold(state, raw):
+    """The sold-only fields. Explicit dates and "the last N months" are two ways to say the period: dates win."""
+    for key in SOLD_DATE_KEYS:
+        state[key] = _iso_date(raw.get(key))
+    after, before = state["sold_after"], state["sold_before"]
+    if after and before and after > before:
+        state["sold_after"], state["sold_before"] = before, after
+    months = _number(raw.get("sold_within_months"), int)
+    state["sold_within_months"] = None if not months or after or before else min(months, MAX_SOLD_MONTHS)
+    state["sold_vs_ask"] = raw.get("sold_vs_ask") if raw.get("sold_vs_ask") in SOLD_VS_ASK else None
+
+
+def normalise(raw, map="active"):
+    """Any dict -> a well-formed state of that map. Pure and idempotent."""
     raw = raw if isinstance(raw, dict) else {}
-    state = empty_state()
+    state = empty_state(map)
     for key, kind in NUMBER_KEYS.items():
         state[key] = _number(raw.get(key), kind)
     for key in BOOL_KEYS:
@@ -280,7 +318,10 @@ def normalise(raw):
         period = market.get("period") if market.get("period") in PERIODS else "this_year"
         state["market"] = {"metrics": metrics or ["average_price", "median_price"], "period": period}
     focus = raw.get("focus")
-    if isinstance(focus, dict) and focus.get("kind") in FOCUS_KINDS and focus["kind"] != "none":
+    kinds = SOLD_FOCUS_KINDS if map == "sold" else FOCUS_KINDS
+    if map == "sold" and isinstance(focus, dict) and focus.get("kind") == "newest":
+        focus = {**focus, "kind": "most_recent"}
+    if isinstance(focus, dict) and focus.get("kind") in kinds and focus["kind"] != "none":
         rank = focus.get("rank") if isinstance(focus.get("rank"), int) and not isinstance(focus.get("rank"), bool) else 0
         address = focus.get("address") if isinstance(focus.get("address"), str) else ""
         state["focus"] = {"kind": focus["kind"], "rank": max(rank, 0), "address": address.strip()[:120]}
@@ -291,6 +332,8 @@ def normalise(raw):
     for key in ("min_walk_score", "min_transit_score"):
         if state[key] is not None:
             state[key] = min(state[key], 100)
+    if map == "sold":
+        _normalise_sold(state, raw)
     return state
 
 
@@ -304,21 +347,23 @@ def carried(state):
 
 def has_anchor(state):
     """True when the state has anything to search on (a hard criterion or a soft wish)."""
-    return any(state.get(k) is not None for k in (*NUMBER_KEYS, *BOOL_KEYS, "school")) or any(
+    return any(state.get(k) is not None for k in (*NUMBER_KEYS, *BOOL_KEYS, "school", *SOLD_KEYS)) or any(
         state.get(k) for k in ("ptypes", "sub_types", "areas", "soft"))
 
 
 # ---------------- UI actions: no API call ---------------------------------------------------------------------------
 
-def apply_action(state, action, reference_price=None):
+def apply_action(state, action, reference_price=None, map="active"):
     """New state after a button press. action: {"type": "cheaper"} or {"type": "remove", "key": k[, "index": i]}.
 
     "cheaper" lowers max_price by 10% (rounded to $5,000); with no max_price it uses `reference_price` (the highest
     asking price in the last answer). Also:
         {"type": "set", "values": {...}}   set filters (the map's filter panel, or a clarify button)
         {"type": "restore"}                search the given state again (undo: the client sends the old state)
-    Raises ValueError for an unknown action."""
-    state = carried(normalise(copy.deepcopy(state)))
+    On the sold map the sold-only fields can be set and removed too ({"type": "remove", "key": "sold_dates"} drops
+    the period). Raises ValueError for an unknown action."""
+    state = carried(normalise(copy.deepcopy(state), map))
+    sold_keys = SOLD_KEYS if map == "sold" else ()
     kind = (action or {}).get("type")
     if kind == "restore":
         return state
@@ -326,11 +371,16 @@ def apply_action(state, action, reference_price=None):
         values = action.get("values")
         if not isinstance(values, dict):
             raise ValueError("set needs values")
-        allowed = set(NUMBER_KEYS) | set(BOOL_KEYS) | {"ptypes", "sub_types", "areas"}
+        allowed = set(NUMBER_KEYS) | set(BOOL_KEYS) | {"ptypes", "sub_types", "areas"} | set(sold_keys)
         unknown = set(values) - allowed
         if unknown:
             raise ValueError(f"unknown filter {sorted(unknown)[0]!r}")
-        return carried(normalise({**state, **values}))
+        # a period given one way replaces a period given the other way
+        if values.get("sold_within_months") is not None:
+            values = {**values, **{k: None for k in SOLD_DATE_KEYS}}
+        elif any(values.get(k) for k in SOLD_DATE_KEYS):
+            values = {**values, "sold_within_months": None}
+        return carried(normalise({**state, **values}, map))
     if kind == "cheaper":
         base = state["max_price"] or reference_price
         if not base:
@@ -344,8 +394,10 @@ def apply_action(state, action, reference_price=None):
         if key == "soft" and "index" in action:
             idx = int(action["index"])
             state["soft"] = [s for i, s in enumerate(state["soft"]) if i != idx]
-        elif key in NUMBER_KEYS or key in BOOL_KEYS or key in TEXT_KEYS:
+        elif key in NUMBER_KEYS or key in BOOL_KEYS or key in TEXT_KEYS or key in sold_keys:
             state[key] = None
+        elif key == "sold_dates" and sold_keys:
+            state.update({k: None for k in (*SOLD_DATE_KEYS, "sold_within_months")})
         elif key in LIST_KEYS or key == "soft":
             state[key] = []
         elif key == "price":
