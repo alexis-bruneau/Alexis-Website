@@ -240,6 +240,44 @@ page shows the Chat tab and answers "The chat is switched off" (503); the map is
    cache; ask about another wish); `{"error": "Log in to use the chat."}` means the login line failed. Nothing here
    changes the Container App.
 
+7. **The sold map's chat (D48).** It uses the same two secrets and settings: nothing to configure. After the deploy,
+   from the same kind of terminal, check that the sold route answers with sales (one typed search, about $0.0003, or
+   $0.004 if `CHAT_RERANK=1` and the wish ranks; it counts against the hourly limit). The first sold request after a
+   deploy or a data reload takes about 15-20 s while the sold data is prepared:
+
+   ```bash
+   BASE=https://quartierinsights.ca
+   read -rs PW    # type the chat password, then Enter
+   curl -s -c qi-cookie.txt -H 'Content-Type: application/json' --data "{\"password\": \"$PW\"}" "$BASE/ask/login"; unset PW
+   curl -sS -b qi-cookie.txt -H 'Content-Type: application/json' -w '\n%{http_code} in %{time_total}s\n' \
+     --data '{"map": "sold", "message": "townhouses sold in Orleans in the last 6 months"}' "$BASE/ask" | cut -c1-600
+   rm qi-cookie.txt
+   ```
+
+   Good: `200`, and the JSON has `"sold_price"` and `"sold_date"` in `results` and "homes sold" in `headline`.
+   `list_price` in the results instead means the old version is still serving.
+
+## Memory (the Container App has 0.5 CPU and 1 GiB)
+
+Each chat builds its own data in memory on its first question, and keeps it until the data reloads. Measured in Docker
+with the Dockerfile's gunicorn flags, `--memory=1g --memory-swap=1g --cpus=0.5` and the live data of 2026-12-02 (D48).
+`anon` is memory the system cannot take back; the cgroup total also counts file cache, which it can.
+
+| State | `anon` | cgroup |
+|---|---|---|
+| Started, both maps used | 267 MiB | 276 (warm) to 572 (cold image) |
+| + active chat data | 376-391 | 426-724 |
+| + sold chat data (both loaded) | 513-528 | 565-861 |
+| After 3 reloads in a row, both rebuilt | up to 595 | up to 752 (warm), 1,024 peak (cold) |
+| After 10 reloads in a row | 675 | 776, peak 839 |
+| Production | TBD | TBD |
+
+No run had an out-of-memory kill. Reloads grow the process a little each time, with or without the sold chat (the
+version before it went from 457 to 630 MiB over 10 reloads). **After this deploy, watch** Container App >
+**Monitoring** > **Metrics** > **Memory Working Set Bytes** for a few days, including after the daily scrape's reload.
+If it stays near 1 GiB, or **Revisions and replicas** shows restarts, raise the app to 1 CPU / 2 GiB (more cost), or
+turn the chat off (step 5 above): with no chat question, neither corpus is ever built.
+
 ## Reading the Actions log
 
 1. **Actions** → click the run → click **deploy** (left) → click a step to expand its output.

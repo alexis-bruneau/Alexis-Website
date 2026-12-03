@@ -36,6 +36,9 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Resume bullets
 
+- Extended an LLM search agent to a corpus four times larger inside the same 1 GiB container by replacing per-document
+  term counts with an inverted index (identical BM25 scores) and rendering model context on demand, halving that corpus's
+  memory; a code-graded eval on 36 turns showed 0 invented listings and 0 filter violations.
 - Cut a web map's first data request from 5.6 MB to 81 KB over the wire (measured locally on a copy of production data) by sending only
   what the page draws and compressing responses, and capped listed results at 5,000 while keeping every statistic server-side over all
   matches.
@@ -80,6 +83,25 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 ---
 
 ## Log
+
+### 2026-12-02 — The same LLM search agent over a second corpus, inside a 1 GiB container
+**Area:** architecture | data | algorithm | devops
+**Decision / what:** Extended the listing chat from homes for sale to 10,556 past sales: one engine with a `map` switch,
+a sold corpus joined from four silver tables, a separate sold prompt and schema, its own eval set and CI baseline, and
+the same limits, budget and streaming behind one route. Made it fit: an inverted-index BM25 with identical scores, cards
+rendered on demand, freed pages returned to the OS after each build, two glibc arenas, and row dictionaries built only
+for the homes a search reads.
+**Why / trade-offs:** A second prompt instead of one shared one, so a sold change cannot move the active chat or its eval
+(verified byte for byte with golden tests on the corpus, prompts and HTTP responses). Corpora stay lazy: a deploy is not
+slower, but the first sold question waits for the build. Alternatives: a separate route or service (duplicated limits and
+budget), a bigger container (monthly cost for a private beta).
+**Tech:** Python, pandas, BM25, Claude Haiku 5.5 structured outputs, Flask NDJSON streaming, glibc `malloc_trim`,
+Docker, GitHub Actions.
+**Impact:** Sold eval (36 turns): routes 36/36, 0 invented listings, 0 filter violations, quotes 100%, 1 criteria failure;
+ranking precision TBD. BM25 plus cards for 10,556 homes: sold corpus memory cut from about 350 MB to 170 MB (local RSS);
+a search's own work from 1.15 s to 23 ms unfiltered (laptop). Container with both corpora: about 525 MiB of 1 GiB.
+Spend for build and eval $0.079. Production latency and memory TBD.
+**Refs:** branch `feature/sold-chat`; [redfin/docs/DECISIONS.md](../redfin/docs/DECISIONS.md) D48.
 
 ### 2026-12-02 — Two-step streamed answer for the LLM chat: show the filters while the ranking call runs
 **Area:** architecture

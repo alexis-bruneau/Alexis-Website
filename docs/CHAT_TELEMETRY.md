@@ -27,6 +27,12 @@ sends them to Azure. A request never waits on Azure and never fails because of i
 calls, tokens, cost, seconds, MLS numbers) is unchanged except that it now starts with `turn_id`, and a turn that sent
 a progress line also has `progress_seconds` (D47).
 
+Both maps' chats write to the same tables (D48). `chatturns.map` says which: `active` (homes for sale) or `sold`. Rows
+written before the column existed have none and are active turns. The dashboard has a "Per map" table and shows the map
+of each flagged turn; the other groups (route, step, prompt version) mix both, and the sold prompts have their own
+versions, so "Per prompt version" separates them. `chat_triage.py` does not look at `map` yet: a flagged sold turn would
+be proposed as an active eval case, so check the turn's map on the dashboard before promoting it.
+
 ## Tables
 
 All three live in the storage account of `AZURE_STORAGE_CONNECTION_STRING` and are created on first use.
