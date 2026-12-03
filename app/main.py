@@ -376,7 +376,6 @@ DEFAULT_RADIUS_KM = 5
 # The most sales one /filtered-points answer lists, so a single request cannot copy the whole data set (the page says
 # when it hits this). A radius limit would not do that: 30 km around downtown already holds nearly every sale.
 MAX_SOLD_POINTS = 5000
-MAX_MLS_IN = 3000   # the most listings the chat can hand to a map (redfin.search.engine.MAX_MAP)
 
 SOLD_SELECT = """
     SELECT latitude, longitude, "Sold Price" AS price, "Sold Date" AS sold_date, "Address" AS address, MLS AS mls,
@@ -645,6 +644,9 @@ def comparable_sales(area, filters):
     if filters.get("ptypes"):
         df = df[df["ptype"].map(property_group).isin(filters["ptypes"])]
     return df["dom"].dropna().tolist(), window_start.date().isoformat(), window_end.date().isoformat()
+
+
+MAX_MLS_IN = 3000   # the most listings the chat can hand to the map (redfin.search.engine.MAX_MAP)
 
 
 @app.route("/active-points", methods=["POST"])
