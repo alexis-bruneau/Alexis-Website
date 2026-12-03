@@ -178,17 +178,20 @@ def cmd_freeze_sold(args):
 # ---------------- the Haiku run ------------------------------------------------------------------------------------
 
 class Recorder:
-    """Wraps llm.LLM: keeps the criteria the model produced this turn (before routing changes the state)."""
+    """Wraps llm.LLM: keeps the criteria the model produced this turn (before routing changes the state), cleaned the
+    way the engine cleans them. `previous` is the state the turn started from (settle_diff compares with it)."""
 
     def __init__(self, inner):
         self.inner = inner
         self.criteria = None
+        self.previous = None
 
     def call(self, **kwargs):
         raw, record = self.inner.call(**kwargs)
         if kwargs.get("purpose") == "criteria":
-            map = "sold" if kwargs.get("system") is criteria.SOLD_SYSTEM else "active"
-            self.criteria = criteria.normalise(criteria.from_wire(raw, map), map)
+            map = "sold" if kwargs.get("system") in (criteria.SOLD_SYSTEM, criteria.SOLD_SYSTEM_PCT) else "active"
+            self.criteria = criteria.settle_diff(criteria.normalise(criteria.from_wire(raw, map), map),
+                                                 self.previous, map)
         return raw, record
 
     def log_turn(self, out):
@@ -253,7 +256,7 @@ def run_request(corpus, rec, r, spent_before=0.0, max_usd=float("inf"), turn_usd
         if spent_before + spent + turn_usd >= max_usd:
             raise llm.BudgetExceeded(f"this run spent ${spent_before + spent:.4f}; another turn would pass "
                                      f"--max-usd {max_usd}")
-        rec.criteria = None
+        rec.criteria, rec.previous = None, state
         try:
             out = engine.run_turn(corpus, rec, t["message"], state=state, history=history, rerank_model=llm.HAIKU,
                                   map=corpus.map)

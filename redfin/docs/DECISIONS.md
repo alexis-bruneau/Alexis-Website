@@ -1147,3 +1147,61 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   `daily_scrape.yml` and `deploy_pages.yml` are unaffected. The sold map's public page gains a Chat button and an Ask
   tab; its title, description and social tags are unchanged.
 - **Status**: accepted
+
+## D50. The chat filters on how much a price differs, on two bases, with a size the model only reads
+- **Date**: 2026-12-02 and 03 (branch `feature/chat-price-pct`, off master after D48). D49 is the cap-rate work on
+  `feature/chat-cap-rate`, not merged when this was written.
+- **Problem**: "sold for 10% under asking in Orleans, that had a pool" applied Orleans, pool and "under asking" and
+  silently dropped the 10%; "a listing with a 20% drop" applied only the price-cut flag. No field held a percentage:
+  `sold_vs_ask` is over / under / at and `price_cut` is yes / no.
+- **Decision**: four state fields on both maps (`search/percent.py`): `diff_min_pct`, `diff_max_pct` (positive),
+  `diff_direction` (down / up / either) and `diff_basis` (`original` / `last`). The model only extracts them, as one
+  `percent` object (min, max, direction, basis); all arithmetic and filtering is in code. Sold: `diff_pct_original` / `diff_pct_last` from `analytics.sale_filters` (the sold map's
+  columns, blank beyond 50%). Active: `analytics.active_filters.active_change`: today's asking price against the first,
+  or the most recent change. The map's data-error rule (a factor of 10) moved there as `MAX_ACTIVE_PRICE_RATIO`.
+- **A prompt of its own, picked by code** (`criteria.wants_percent`): a turn is sent the percentage prompt and schema
+  only when the search already holds a percentage or the visitor wrote one ("%", "percent", "pour cent") in this message
+  or one still in the history. Every other turn is sent master's prompt, schema and message wrapper **byte for byte**
+  (checked; `criteria` and `criteria_sold` keep their versions). The percentage prompt is the plain one plus one block.
+- **Why** (all Haiku 5.5, measured): the first build added the rules to the one prompt, and `eval_prompts.yml` caught
+  two sold requests with no percentage in them getting worse: a market question lost "Kanata", and "more recent" also
+  lowered the price. The first came from where the new schema fields sat, the second from the added text; moving and
+  rewording only moved the breakage. Separately, the model left the size out of the optional `numbers` list: 12 of 22
+  percentage extractions wrong, including both reported sentences. As a **required** object last in the schema, 0 = no
+  bound, rules beside the other number rules: 0 of 33 on the same turns.
+- **Rules**: "10%" is at least 10%; "around 10%" is 8 to 12; both bounds inclusive, compared to 6 decimals; a direction
+  is strict (0% is neither under nor over). "Under / over asking" is the final ask; a "drop" with no basis named is
+  since the first ask. A home whose percentage cannot be computed never matches and is counted in a note; a listing that
+  never changed price simply has no last change (not counted as unknown). `relax.py` never loosens a percentage.
+- **One wording, one filter**: the model often returns the old flag beside the percentage. `criteria.settle_diff` drops
+  the flag that restates it ("20% drop" no longer also requires the last change to be a cut), keeps the pairs that say
+  different things ("sold over asking, 10% under the first price"), and lets "over asking instead" replace a carried
+  percentage. Buttons and the map's filter panel are not cleaned: what they add narrows the search further.
+- **Same percentage everywhere**: chips, column reasons, result cards (`change` in the payload, only when asked), the
+  one-home sheet, "the biggest drop" pick (that basis, in percent), market questions and their sentence. The two
+  buttons that would replace or contradict a percentage ("Only sold over asking", "Only price cuts") are not offered
+  beside one. The sold map's "vs final / vs original" switch follows the basis asked.
+- **Fixed on the way**: market questions ignored `price_cut` ("how many sold after a price cut?" counted every sale).
+- **Alternatives considered**: one prompt for every turn (above: any addition changed unrelated answers, and only 20
+  turns are checked in CI); size, direction and basis as separate optional fields (left out by the model); widening `sold_vs_ask` into a signed number (the schema allows no nullable fields, and
+  `_number` rejects negatives; direction and size stay separate); letting the model compute a dollar threshold (it
+  cannot: the threshold differs per home); rounding to one decimal before comparing (a "≥10%" filter would then pass
+  9.95%); defaulting an active "10% under asking" to the last change (no final price exists for a home still for sale).
+- **Consequences**: two more prompts to maintain (`criteria_pct`, `criteria_sold_pct`, about 460 to 500 more tokens
+  each than the plain ones, cached). They are new, so `eval_prompts.yml` runs on the PR, but its subsets hold no
+  percentage, so **CI does not test the percentage prompts**: a change to them needs a local run of the `percent`
+  requests. The CI baselines should be refreshed after the merge. States carry four new keys (null without a
+  percentage); the two byte-identical golden hashes were updated, and match the old ones with those keys removed.
+  Merging redeploys the web app (`deploy_azure.yml`). `daily_scrape.yml` and `deploy_pages.yml` are unaffected; no
+  scrape, transform or silver change.
+- **Real data** (local copy, sales to 2026-12-02): Orleans + pool + at least 10% under the final ask matches **no** sale
+  (nearest: 9.994%), also after widening the area; against the first ask it matches 4; 12 Orleans sales without the
+  pool filter went 10% or more under the final ask. Percentages of 6 homes checked by hand against
+  `sale_history.parquet`: all equal the columns. No active listing (2,614) is down 20% or more (largest 17%).
+- **Eval** (2026-12-03, Haiku 5.5, snapshot of 2026-11-28, code checks only): every `percent` request on both maps (8
+  active, 11 sold, 27 turns), twice: 0 criteria, route, language, invented-listing or filter problems. CI subsets (27
+  turns, no percentage): 0 criteria or route problems. A percentage not to invent or keep (down payment, mortgage rate,
+  a new search, "forget the percentage", and two follow-ups that keep it): 36 of 36 right. Both reported sentences
+  extract correctly. The other eval requests were not re-run (they are sent unchanged). Ranking not judged (no change to
+  ranking). Spend $0.125.
+- **Status**: accepted

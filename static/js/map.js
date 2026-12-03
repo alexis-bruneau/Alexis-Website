@@ -1506,6 +1506,8 @@ window.soldChatPage = (function () {
 
   /** The filter panel shows the chat's search: period, price, bedrooms and property type. */
   function applyPanel(state, beds) {
+    // a percentage search says which asking price it measures from: the page's own figures follow it
+    if (state.diff_basis && state.diff_basis !== diffBasis) window.setDiffBasis(state.diff_basis);
     let from = 0, to = totalDays;
     if (state.sold_within_months) {
       const start = new Date(dateOrigin.getTime() + totalDays * msPerDay);

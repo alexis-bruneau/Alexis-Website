@@ -11,7 +11,9 @@ twins for a sold home (D48): sold price and date, the asking price when it sold 
 import numpy as np
 import pandas as pd
 
+from redfin.analytics.active_filters import active_change
 from redfin.search import text as words
+from redfin.search.percent import has_diff
 
 
 def finite(value):
@@ -181,6 +183,34 @@ def facts_sold(row):
     }
 
 
+def price_change(row, basis, map="active"):
+    """{"basis", "amount", "pct"}: the signed dollars and percent a percentage search compares, for one home, from the
+    same columns and rules as the filter (retrieve.diff_percent); None when they cannot be computed."""
+    if map == "sold":
+        amount, pct = finite(row.get(f"diff_{basis}")), finite(row.get(f"diff_pct_{basis}"))
+    else:
+        columns = ("list_price", "original_price", "last_change_amount", "last_change_pct", "price_changes")
+        amounts, pcts, _ = active_change(pd.DataFrame([{c: row.get(c) for c in columns}]), basis)
+        amount, pct = finite(amounts.iloc[0]), finite(pcts.iloc[0])
+    return None if amount is None or pct is None else {"basis": basis, "amount": amount, "pct": round(pct, 2)}
+
+
+def change_words(change, map="active"):
+    """"$60,000 (10.0%) under asking", "$20,000 (3.8%) below the first asking price"."""
+    amount, pct, last = change["amount"], abs(change["pct"]), change["basis"] == "last"
+    size = f"{_money(abs(amount))} ({pct:.1f}%)"
+    if map == "sold":
+        against = "asking" if last else "the first asking price"
+        if not amount:
+            return f"at {'the asking price' if last else against} (0.0%)"
+        return f"{size} {'over' if amount > 0 else 'under'} {against}"
+    if last:
+        return f"{size} {'up' if amount > 0 else 'down'} at the last price change"
+    if not amount:
+        return "still at the first asking price (0.0%)"
+    return f"{size} {'above' if amount > 0 else 'below'} the first asking price"
+
+
 def _asked_for(row, state):
     """The parts of a column reason that name the home-attribute criteria the listing meets."""
     parts = []
@@ -206,6 +236,8 @@ def column_reason(row, state):
     checked, or when the model's reason was dropped."""
     parts = [f"{_money(row.get('list_price'))}, {_num(row.get('beds'))} bed, {_num(row.get('baths'))} bath "
              f"{property_label(row).lower()}", *_asked_for(row, state)]
+    if has_diff(state) and (change := price_change(row, state["diff_basis"], "active")):
+        parts.append(change_words(change, "active"))
     dom = finite(row.get("days_on_market"))
     if dom is not None:
         parts.append("listed today" if dom == 0 else f"listed {dom:.0f} day{'s' if dom != 1 else ''} ago")
@@ -217,7 +249,10 @@ def column_reason_sold(row, state):
     parts = [f"{_money(row.get('price'))}, {_num(row.get('beds'))} bed, {_num(row.get('baths'))} bath "
              f"{property_label(row).lower()}", f"sold {sold_day(row)}"]
     diff = finite(row.get("diff_last"))
-    if diff is not None:
+    change = price_change(row, state["diff_basis"], "sold") if has_diff(state) else None
+    if change:                             # the basis the visitor asked about, with its percentage
+        parts.append(change_words(change, "sold"))
+    elif diff is not None:
         parts.append("at the asking price" if not diff else
                      f"{_money(abs(diff))} {'over' if diff > 0 else 'under'} asking")
     dom = finite(row.get("days_on_market"))

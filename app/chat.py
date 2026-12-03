@@ -292,7 +292,9 @@ MAPS = ("active", "sold")
 def public_payload(out, map="active"):
     """What the browser gets: the answer and the page actions. No costs, tokens or internal state."""
     fields = SOLD_RESULT_FIELDS if map == "sold" else RESULT_FIELDS
-    results = [{**{k: r.get(k) for k in fields}, "photo": _photo(r.get("photo_blob"))}
+    # "change": the dollars and percent of a percentage search (D50), sent only when there is one
+    results = [{**{k: r.get(k) for k in fields}, **({"change": r["change"]} if r.get("change") else {}),
+                "photo": _photo(r.get("photo_blob"))}
                for r in out.get("results") or []]
     summary, headline, data_note = out.get("summary") or "", out.get("headline"), out.get("data_note")
     return {

@@ -48,6 +48,67 @@ def plural(n, one, many):
     return one if n == 1 else many
 
 
+def _decimal(value, lang="en", decimals=None):
+    s = f"{value:.{decimals}f}" if decimals is not None else f"{value:g}"
+    return s.replace(".", ",") if lang == "fr" else s
+
+
+def percent(value, lang="en", decimals=None):
+    """"10%" / "10 %"; "2.5%" / "2,5 %". Without `decimals`, as many as the number needs."""
+    return f"{_decimal(value, lang, decimals)} %" if lang == "fr" else f"{_decimal(value, lang, decimals)}%"
+
+
+def diff_size(state, lang="en"):
+    """The size asked for, short: "≥10%", "≤10%", "8–12%", "10%"."""
+    low, high = state.get("diff_min_pct"), state.get("diff_max_pct")
+    if low is not None and high is not None:
+        return percent(low, lang) if low == high else f"{_decimal(low, lang)}–{percent(high, lang)}"
+    return f"≥{percent(low, lang)}" if low is not None else f"≤{percent(high, lang)}"
+
+
+# {(map, basis, direction): (en, fr)}: the chip of a percentage; {size} is diff_size()
+DIFF_CHIPS = {
+    ("sold", "last", "down"): ("{size} under final ask", "{size} sous le dernier prix demandé"),
+    ("sold", "last", "up"): ("{size} over final ask", "{size} au-dessus du dernier prix demandé"),
+    ("sold", "last", None): ("{size} from final ask", "{size} d'écart avec le dernier prix demandé"),
+    ("sold", "original", "down"): ("{size} under first ask", "{size} sous le premier prix demandé"),
+    ("sold", "original", "up"): ("{size} over first ask", "{size} au-dessus du premier prix demandé"),
+    ("sold", "original", None): ("{size} from first ask", "{size} d'écart avec le premier prix demandé"),
+    ("active", "original", "down"): ("{size} down since first ask", "Baisse {size} depuis le premier prix"),
+    ("active", "original", "up"): ("{size} up since first ask", "Hausse {size} depuis le premier prix"),
+    ("active", "original", None): ("{size} change since first ask", "Écart {size} depuis le premier prix"),
+    ("active", "last", "down"): ("{size} down at last change", "Baisse {size} au dernier changement"),
+    ("active", "last", "up"): ("{size} up at last change", "Hausse {size} au dernier changement"),
+    ("active", "last", None): ("{size} last change", "Dernier changement {size}"),
+}
+
+
+def diff_chip(state, map="active", lang="en"):
+    """The percentage and its basis as a chip: "≥10% under final ask"."""
+    key = (map, state.get("diff_basis") or "original", state.get("diff_direction"))
+    return DIFF_CHIPS[key][lang == "fr"].format(size=diff_size(state, lang))
+
+
+def diff_phrase(state, lang="en"):
+    """The percentage as words about what homes sold for: "at least 10% under the final asking price"."""
+    fr = lang == "fr"
+    low, high = state.get("diff_min_pct"), state.get("diff_max_pct")
+    pct = (lambda v: percent(v, lang))
+    if low is not None and high is not None:
+        size = (pct(low) if low == high else
+                f"entre {pct(low)} et {pct(high)}" if fr else f"between {pct(low)} and {pct(high)}")
+    elif low is not None:
+        size = f"au moins {pct(low)}" if fr else f"at least {pct(low)}"
+    else:
+        size = f"au plus {pct(high)}" if fr else f"at most {pct(high)}"
+    way = {"down": ("under", "sous le"), "up": ("over", "au-dessus du")}.get(
+        state.get("diff_direction"), ("from", "d'écart avec le"))
+    first = state.get("diff_basis") == "original"
+    if fr:
+        return f"{size} {way[1]} {'premier' if first else 'dernier'} prix demandé"
+    return f"{size} {way[0]} the {'first' if first else 'final'} asking price"
+
+
 UNKNOWN = {  # filter key -> (en, fr) "listings that ..."
     "garage": ("don't state a garage", "n'indiquent pas de garage"),
     "basement_finished": ("don't say whether the basement is finished", "n'indiquent pas si le sous-sol est fini"),
@@ -66,6 +127,17 @@ UNKNOWN = {  # filter key -> (en, fr) "listings that ..."
     "max_dom": ("don't state the days to sell", "n'indiquent pas le délai de vente"),
     "sold_vs_ask": ("have no asking price to compare with", "n'ont pas de prix demandé à comparer"),
     "price_cut": ("have no first asking price to compare with", "n'ont pas de premier prix demandé à comparer"),
+    # a percentage (D50): no earlier price, or one so far off that it is a data error
+    "sold_diff_pct": ("have no usable asking price for that percentage",
+                      "n'ont pas de prix demandé utilisable pour ce pourcentage"),
+    "diff_pct": ("have no usable earlier asking price for that percentage",
+                 "n'ont pas d'ancien prix demandé utilisable pour ce pourcentage"),
+}
+UNKNOWN_ONE = {  # the same for exactly one listing
+    "sold_diff_pct": ("has no usable asking price for that percentage",
+                      "n'a pas de prix demandé utilisable pour ce pourcentage"),
+    "diff_pct": ("has no usable earlier asking price for that percentage",
+                 "n'a pas d'ancien prix demandé utilisable pour ce pourcentage"),
 }
 
 FAIR_HOUSING = (
@@ -238,7 +310,8 @@ def render(note, lang="en"):
                 f"I couldn't find {p['names']}; searched the other areas.")
     if k == "unknown_dropped":
         n = p["n"]
-        text = UNKNOWN.get(p["filter"], ("lack that field", "n'ont pas ce champ"))[fr]
+        one = UNKNOWN_ONE.get(p["filter"]) if n == 1 else None
+        text = (one or UNKNOWN.get(p["filter"], ("lack that field", "n'ont pas ce champ")))[fr]
         return (f"{n} {plural(n, 'annonce', 'annonces')} {text} et {plural(n, 'a été écartée', 'ont été écartées')}."
                 if fr else f"{n} {plural(n, 'listing', 'listings')} {text} and {plural(n, 'was', 'were')} left out.")
     if k == "widened":

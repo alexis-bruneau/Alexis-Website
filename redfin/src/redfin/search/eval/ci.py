@@ -6,7 +6,8 @@
     python -m redfin.search.eval.ci run [--maps active,sold] [--max-usd 0.10] [--write-baseline]   # code checks vs baseline
 
 Two chats, two subsets and two baselines (D48): a changed active prompt (criteria, rerank, answer) runs the active
-subset against scores/ci-baseline.json, a changed sold prompt (criteria_sold, rerank_sold) the sold subset against
+subset against scores/ci-baseline.json, a changed sold prompt (criteria_sold, criteria_sold_pct, rerank_sold) the sold
+subset against
 scores/ci-baseline-sold.json; both when both changed or the label forces a run. One cap covers the whole run.
 
 Owner-only, once (needs AZURE_STORAGE_CONNECTION_STRING; see LISTING_AGENT.md, "Eval in CI"):
@@ -40,7 +41,7 @@ CI_IDS = ("F1", "F5", "S1", "C1", "C3", "FR1", "FR2", "N1", "H1", "H3")
 # The sold chat's subset (D48): 10 requests, 14 turns: filters, a period with a data gap, over asking, a soft wish (a
 # rerank), a 3-turn chain with "more recent", a one-home follow-up, a market figure, French and "cannot be visited".
 CI_SOLD_IDS = ("SF1", "SD2", "SD3", "SA1", "SW2", "SC1", "SH1", "SM1", "SFR1", "SU3")
-SOLD_PURPOSES = ("criteria_sold", "rerank_sold")
+SOLD_PURPOSES = ("criteria_sold", "criteria_sold_pct", "rerank_sold")
 
 BASELINE = harness.SCORES_DIR / "ci-baseline.json"
 BASELINE_SOLD = harness.SCORES_DIR / "ci-baseline-sold.json"

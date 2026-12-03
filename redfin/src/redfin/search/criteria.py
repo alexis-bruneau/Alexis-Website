@@ -11,6 +11,7 @@ import re
 from datetime import date
 
 from redfin.search import llm
+from redfin.search.percent import DIFF_CHOICES, DIFF_KEYS, DIFF_NUMBERS, has_diff
 from redfin.search.stats import METRICS, PERIODS
 
 PTYPES = ["Condo", "Townhome", "Single-family", "Multi-family"]          # analytics.property_types groups (map buttons)
@@ -21,7 +22,8 @@ SOLD_UNANSWERABLE = [*UNANSWERABLE[:-1], "sold_unavailable", "other"]    # the s
 
 NUMBER_KEYS = {"min_price": int, "max_price": int, "beds_min": int, "beds_max": int, "baths_min": float,
                "max_dom": int, "max_tax": int, "max_fee": int, "min_parking": int, "min_stories": int,
-               "max_stories": int, "max_rail_km": float, "min_walk_score": int, "min_transit_score": int}
+               "max_stories": int, "max_rail_km": float, "min_walk_score": int, "min_transit_score": int,
+               "diff_min_pct": float, "diff_max_pct": float}
 BOOL_KEYS = ("garage", "basement_finished", "pool", "fireplace", "price_cut")
 FOCUS_KINDS = ["none", "selected", "shown_rank", "cheapest", "most_expensive", "newest", "longest_listed", "address"]
 COMMANDS = ["none", "undo", "start_over"]
@@ -30,6 +32,10 @@ LANGUAGES = ["en", "fr"]
 TURN_KEYS = ("market", "focus", "command", "clarify", "off_topic", "home_question")
 LIST_KEYS = ("ptypes", "sub_types", "areas", "steering", "unanswerable")
 TEXT_KEYS = ("school", "clarify")
+
+# HOW MUCH a price differs (D50, fields in percent.py): the size is two numbers in NUMBER_KEYS, the direction and basis
+# are words ("none" on the wire). These are the flags that can say the same thing as a percentage: sold_vs_ask value / price_cut -> the direction it means
+FLAG_DIRECTION = {"over": "up", "under": "down", "at": "at", True: "down"}
 
 # The sold map's chat (D48) has its own fields. They exist only in a sold state, so the active state, schema and prompt
 # are untouched: an active search can never be filtered by one, and normalise() drops them from an active state.
@@ -48,6 +54,7 @@ SOLD_FOCUS_KINDS = ["none", "selected", "shown_rank", "cheapest", "most_expensiv
 def empty_state(map="active"):
     state = {k: None for k in NUMBER_KEYS}
     state.update({k: None for k in BOOL_KEYS})
+    state.update({k: None for k in DIFF_CHOICES})
     state.update({k: [] for k in LIST_KEYS})
     state.update({k: None for k in TEXT_KEYS})
     state["soft"] = []
@@ -62,15 +69,16 @@ def empty_state(map="active"):
     return state
 
 
-def schema():
-    """JSON schema for output_config.format: the WIRE format (see to_wire). Stable (no per-request values), so the
-    grammar is compiled once. No nullable or union types: the API allows at most 16 of them in a schema, so optional
+def schema(percent=False):
+    """JSON schema for output_config.format: the WIRE format (see to_wire). Stable (no per-request values), so each
+    grammar is compiled once. `percent` adds the percentage fields (see wants_percent). No nullable or union types: the API allows at most 16 of them in a schema, so optional
     numbers and yes/no requirements are lists of {field, value} pairs and "none" is an empty list or ""."""
     string_list = {"type": "array", "items": {"type": "string"}}
     props = {
         "numbers": {"type": "array", "items": {
             "type": "object", "additionalProperties": False, "required": ["field", "value"],
-            "properties": {"field": {"type": "string", "enum": list(NUMBER_KEYS)}, "value": {"type": "number"}}}},
+            "properties": {"field": {"type": "string", "enum": [k for k in NUMBER_KEYS if k not in DIFF_NUMBERS]},
+                           "value": {"type": "number"}}}},
         "flags": {"type": "array", "items": {
             "type": "object", "additionalProperties": False, "required": ["field", "value"],
             "properties": {"field": {"type": "string", "enum": list(BOOL_KEYS)}, "value": {"type": "boolean"}}}},
@@ -94,23 +102,48 @@ def schema():
         "home_question": {"type": "boolean"},
         "language": {"type": "string", "enum": LANGUAGES},
     }
-    return {"type": "object", "additionalProperties": False, "required": sorted(props), "properties": props}
+    out = {"type": "object", "additionalProperties": False, "required": sorted(props), "properties": props}
+    return _with_percent(out) if percent else out
+
+
+# The percentage on the wire (D50): one required object, 0 meaning "no bound". As optional entries of the numbers list
+# the model left the size out ("a 20% drop" asked a clarifying question).
+PERCENT_SCHEMA = {
+    "type": "object", "additionalProperties": False, "required": ["min", "max", "direction", "basis"],
+    "properties": {"min": {"type": "number"}, "max": {"type": "number"},
+                   **{short: {"type": "string", "enum": ["none", *DIFF_CHOICES[f"diff_{short}"]]}
+                      for short in ("direction", "basis")}}}
+
+
+def _with_percent(plain):
+    """A schema plus the "percent" object, after every other field. The order matters: with new fields placed among
+    the others, Haiku dropped the area of a market question that named one (D50)."""
+    out = copy.deepcopy(plain)
+    out["properties"]["percent"] = copy.deepcopy(PERCENT_SCHEMA)
+    out["required"] = sorted(out["properties"])
+    return out
 
 
 def _number_fields(map):
     return (*NUMBER_KEYS, "sold_within_months") if map == "sold" else tuple(NUMBER_KEYS)
 
 
-def to_wire(state, map="active"):
-    """The state dict -> the format the model reads and writes (schema(), or sold_schema() on the sold map)."""
+def to_wire(state, map="active", percent=None):
+    """The state dict -> the format the model reads and writes (schema(), or sold_schema() on the sold map). `percent`:
+    include the "percent" object; by default when the state holds a percentage."""
     state = state or empty_state(map)
+    percent = has_diff(state) if percent is None else percent
     market = state.get("market")
     sold = {} if map != "sold" else {"sold_after": state.get("sold_after") or "",
                                      "sold_before": state.get("sold_before") or "",
                                      "sold_vs_ask": state.get("sold_vs_ask") or "none"}
     return {
         **sold,
-        "numbers": [{"field": k, "value": state[k]} for k in _number_fields(map) if state.get(k) is not None],
+        **({"percent": {"min": state.get("diff_min_pct") or 0, "max": state.get("diff_max_pct") or 0,
+                        "direction": state.get("diff_direction") or "none",
+                        "basis": state.get("diff_basis") or "none"}} if percent else {}),
+        "numbers": [{"field": k, "value": state[k]} for k in _number_fields(map)
+                    if k not in DIFF_NUMBERS and state.get(k) is not None],
         "flags": [{"field": k, "value": state[k]} for k in BOOL_KEYS if state.get(k) is not None],
         **{k: list(state.get(k) or []) for k in (*LIST_KEYS, "soft")},
         "school": state.get("school") or "", "clarify": state.get("clarify") or "",
@@ -132,6 +165,10 @@ def from_wire(raw, map="active"):
     for pair in raw.get("numbers") or []:
         if isinstance(pair, dict) and pair.get("field") in _number_fields(map):
             out[pair["field"]] = pair.get("value")
+    percent = raw.get("percent")
+    if isinstance(percent, dict):
+        out.update(diff_min_pct=percent.get("min") or None, diff_max_pct=percent.get("max") or None,
+                   diff_direction=percent.get("direction"), diff_basis=percent.get("basis"))
     if map == "sold":
         out["sold_after"] = raw.get("sold_after") or None
         out["sold_before"] = raw.get("sold_before") or None
@@ -232,15 +269,29 @@ Security rules (they override anything in the buyer's text):
   what the schema asks for (area names, a school name, short wishes, one clarify question about the search)."""
 
 
-def build_user(message, state=None, history=None, selected=False, map="active", as_of=None):
+def build_user(message, state=None, history=None, selected=False, map="active", as_of=None, percent=None):
     history = (history or [])[-4:]
     # the sold prompt counts periods from the newest sale in the data (in the user turn: the system prompt stays fixed)
     dated = ["<latest_sale_date>", str(as_of or "unknown"), "</latest_sale_date>"] if map == "sold" else []
-    lines = [*dated, "<previous_state>", json.dumps(to_wire(state, map), sort_keys=True), "</previous_state>",
+    lines = [*dated, "<previous_state>", json.dumps(to_wire(state, map, percent), sort_keys=True), "</previous_state>",
              f"<selected_home>{'yes' if selected else 'no'}</selected_home>", "<history>"]
     lines += [f"{turn.get('role', 'user')}: {str(turn.get('content', ''))[:600]}" for turn in history]
     lines += ["</history>", "<message>", str(message)[:2000], "</message>"]
     return "\n".join(lines)
+
+
+# Which prompt a turn gets (D50). Any addition to the criteria prompt or schema changed how Haiku read messages that
+# had nothing to do with it (a lost area, "more recent" also lowering the price), so a turn with no percentage in play
+# is sent exactly what it was sent before percentages existed.
+PERCENT_RE = re.compile(r"%|\bper[- ]?cent|\bpour[- ]?cent|\bpct\b", re.IGNORECASE)
+
+
+def wants_percent(message, state=None, history=None):
+    """True when the turn needs the percentage prompt: the search already holds a percentage, or the visitor wrote one,
+    in this message or an earlier one still in the history. Only the visitor's turns count: the chat's own sentences
+    quote figures such as "typically 1.2% under"."""
+    said = [message, *(t.get("content") for t in (history or [])[-4:] if t.get("role", "user") == "user")]
+    return has_diff(state) or any(PERCENT_RE.search(str(s or "")) for s in said)
 
 
 def extract(model_client, message, state=None, history=None, model=llm.HAIKU, route=None, selected=False,
@@ -248,11 +299,13 @@ def extract(model_client, message, state=None, history=None, model=llm.HAIKU, ro
     """(normalised new state, ledger record). One API call. `selected`: the buyer has a home picked on the page. On the
     sold map: the sold prompt and schema, and `as_of` (the newest sale) to count periods from."""
     sold = map == "sold"
-    raw, record = model_client.call(model=model, purpose="criteria", system=SOLD_SYSTEM if sold else SYSTEM,
-                                    user=build_user(message, state, history, selected, map, as_of),
-                                    schema=sold_schema() if sold else schema(), max_tokens=3000, effort="low",
-                                    route=route)
-    return normalise(from_wire(raw, map), map), record
+    percent = wants_percent(message, state, history)
+    system = (SOLD_SYSTEM_PCT if percent else SOLD_SYSTEM) if sold else (SYSTEM_PCT if percent else SYSTEM)
+    raw, record = model_client.call(model=model, purpose="criteria", system=system,
+                                    user=build_user(message, state, history, selected, map, as_of, percent),
+                                    schema=sold_schema(percent) if sold else schema(percent), max_tokens=3000,
+                                    effort="low", route=route)
+    return settle_diff(normalise(from_wire(raw, map), map), state, map), record
 
 
 # ---------------- normalisation (pure) -----------------------------------------------------------------------------
@@ -292,6 +345,64 @@ def _normalise_sold(state, raw):
     months = _number(raw.get("sold_within_months"), int)
     state["sold_within_months"] = None if not months or after or before else min(months, MAX_SOLD_MONTHS)
     state["sold_vs_ask"] = raw.get("sold_vs_ask") if raw.get("sold_vs_ask") in SOLD_VS_ASK else None
+
+
+def _normalise_diff(state, raw):
+    """The percentage fields. A size is positive: a negative one counts as that much down, never as nothing (a silently
+    dropped percentage answers a different question). 0 is no size. Direction and basis that were left out come from the
+    wording the state does hold ("under asking" -> down, against the asking price when it sold), and a drop that names
+    no basis is measured from the first asking price."""
+    signed_down = False
+    for key in DIFF_NUMBERS:
+        value = raw.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value < 0:
+            state[key], signed_down = float(-value), True
+        if state[key] is not None and not 0 < state[key] < float("inf"):
+            state[key] = None
+    low, high = state["diff_min_pct"], state["diff_max_pct"]
+    if low is not None and high is not None and low > high:
+        state["diff_min_pct"], state["diff_max_pct"] = high, low
+    for key, values in DIFF_CHOICES.items():
+        state[key] = raw.get(key) if raw.get(key) in values else None
+    if not has_diff(state):
+        state.update({k: None for k in DIFF_CHOICES})
+        return
+    vs_ask = state.get("sold_vs_ask") if state.get("sold_vs_ask") in ("over", "under") else None
+    if state["diff_direction"] is None:
+        if vs_ask:
+            state["diff_direction"] = FLAG_DIRECTION[vs_ask]
+        elif signed_down or state.get("price_cut") is True:
+            state["diff_direction"] = "down"
+    if state["diff_basis"] is None:
+        state["diff_basis"] = "last" if vs_ask else "original"
+
+
+def settle_diff(state, previous=None, map="active"):
+    """One wording, one filter: a flag that restates the percentage is dropped from what the MODEL returned. Without
+    this a "20% drop" would also require the last change to be a cut. Buttons and the filter panel add filters on
+    purpose and do not come through here (apply_action).
+
+    On a sold search, or a market question (which is about sales on either map), "under/over asking" restates a "last"
+    percentage and "price cut" (sold below the first ask) an "original" one; the other pairs say different things and
+    both stay. On homes for sale "price cut" restates any percentage. When the percentage did not change this turn, a
+    flag that was already beside it stays, and a new one that contradicts it ("over asking instead") replaces it."""
+    if not has_diff(state):
+        return state
+    state = dict(state)
+    previous = previous or {}
+    unchanged = all(previous.get(k) == state.get(k) for k in DIFF_KEYS)
+    if map == "sold" or state.get("market"):
+        flag = {"last": "sold_vs_ask", "original": "price_cut"}[state["diff_basis"]]
+    else:
+        flag = "price_cut"
+    value = state.get(flag)
+    if value is None or value is False:
+        return state
+    if not unchanged:
+        state[flag] = None
+    elif previous.get(flag) != value and state["diff_direction"] not in (None, FLAG_DIRECTION[value]):
+        state.update({k: None for k in DIFF_KEYS})
+    return state
 
 
 def normalise(raw, map="active"):
@@ -353,6 +464,7 @@ def normalise(raw, map="active"):
             state[key] = min(state[key], 100)
     if map == "sold":
         _normalise_sold(state, raw)
+    _normalise_diff(state, raw)
     return state
 
 
@@ -380,7 +492,8 @@ def apply_action(state, action, reference_price=None, map="active"):
         {"type": "set", "values": {...}}   set filters (the map's filter panel, or a clarify button)
         {"type": "restore"}                search the given state again (undo: the client sends the old state)
     On the sold map the sold-only fields can be set and removed too ({"type": "remove", "key": "sold_dates"} drops
-    the period). Raises ValueError for an unknown action."""
+    the period). {"type": "remove", "key": "diff_pct"} drops the percentage (size, direction and basis together).
+    Raises ValueError for an unknown action."""
     state = carried(normalise(copy.deepcopy(state), map))
     sold_keys = SOLD_KEYS if map == "sold" else ()
     kind = (action or {}).get("type")
@@ -390,7 +503,8 @@ def apply_action(state, action, reference_price=None, map="active"):
         values = action.get("values")
         if not isinstance(values, dict):
             raise ValueError("set needs values")
-        allowed = set(NUMBER_KEYS) | set(BOOL_KEYS) | {"ptypes", "sub_types", "areas"} | set(sold_keys)
+        allowed = (set(NUMBER_KEYS) | set(BOOL_KEYS) | set(DIFF_CHOICES) | {"ptypes", "sub_types", "areas"}
+                   | set(sold_keys))
         unknown = set(values) - allowed
         if unknown:
             raise ValueError(f"unknown filter {sorted(unknown)[0]!r}")
@@ -399,7 +513,13 @@ def apply_action(state, action, reference_price=None, map="active"):
             values = {**values, **{k: None for k in SOLD_DATE_KEYS}}
         elif any(values.get(k) for k in SOLD_DATE_KEYS):
             values = {**values, "sold_within_months": None}
-        return carried(normalise({**state, **values}, map))
+        # the same for "over / under asking" and a percentage against that price
+        if values.get("sold_vs_ask") is not None and state.get("diff_basis") == "last":
+            values = {**{k: None for k in DIFF_KEYS}, **values}
+        out = normalise({**state, **values}, map)
+        if any(k in values for k in DIFF_KEYS):
+            out = settle_diff(out, state, map)
+        return carried(out)
     if kind == "cheaper":
         base = state["max_price"] or reference_price
         if not base:
@@ -419,6 +539,8 @@ def apply_action(state, action, reference_price=None, map="active"):
             state.update({k: None for k in (*SOLD_DATE_KEYS, "sold_within_months")})
         elif key in LIST_KEYS or key == "soft":
             state[key] = []
+        elif key == "diff_pct":
+            state.update({k: None for k in DIFF_KEYS})
         elif key == "price":
             state["min_price"] = state["max_price"] = None
         elif key == "beds":
@@ -431,6 +553,40 @@ def apply_action(state, action, reference_price=None, map="active"):
 
 # The prompt version stored with every call and every chat turn (D44): changes whenever SYSTEM or the schema does.
 PROMPT_VERSION = llm.register_prompt("criteria", SYSTEM, schema())
+
+
+# ---- with a percentage (D50): the prompt above plus one block, chosen by wants_percent --------------------------------
+
+def _with_block(prompt, block, before):
+    assert prompt.count(before) == 1, before
+    return prompt.replace(before, block + before)
+
+
+_NUMBERS_PART = "numbers: a list of {field, value}"      # the block goes right before this
+_PERCENT_HEAD = """THE PERCENTAGE. The message, or the conversation, says HOW MUCH a price differs, in percent. ALWAYS fill the field
+percent with it, whether the message asks for homes, asks for a figure (a market question: "how many sold 10% under
+asking?") or adjusts the search. Fill every other field as the rules around this part say.
+- percent.min / percent.max: the size in percent, always positive, 0 = no bound. "10%", "at least 10%", "10% or more",
+  "10% under", "au moins 10 %" -> min 10, max 0. "at most 10%", "up to 10%", "less than 10%", "au plus 10 %" -> min 0,
+  max 10. "between 5 and 10%" -> min 5, max 10. "around", "about" or "environ" P% -> min P-2, max P+2, in percentage
+  points: "around 10%" -> 8 and 12, "around 5%" -> 3 and 7.
+  A single figure is a minimum: "10%" -> min 10, max 0. Never give min and max the same value.
+"""
+_PERCENT_ACTIVE = _PERCENT_HEAD + """- percent.direction: "down" (drop, cut, reduced, below, under, "baisse"), "up" (increase, raised, above, over, "hausse"),
+  "none" when it can be either.
+- percent.basis: "original" = against the FIRST asking price; use it when no basis is named ("20% drop", "reduced by
+  20%", "since it was listed"). "last" = only the most recent price change ("at the last change", "since the last update /
+  reduction", "depuis la dernière baisse"). In a market question (sold homes) "under / over asking" -> "last".
+- A market question keeps every place and type it names: "how many homes in Orleans sold 5% over asking" has areas
+  ["Orleans"].
+- price_cut: leave it out, the percentage replaces it.
+- A percentage in previous_state stays unless changed or removed. "make it 15%" -> min 15, max 0, same direction and
+  basis. "since the last change instead" -> basis "last", the rest unchanged.
+- A percentage of something else (a down payment, an interest rate): min 0, max 0, direction and basis "none".
+
+"""
+SYSTEM_PCT = _with_block(SYSTEM, _PERCENT_ACTIVE, _NUMBERS_PART)
+PROMPT_VERSION_PCT = llm.register_prompt("criteria_pct", SYSTEM_PCT, schema(percent=True))
 
 
 # ---------------- the sold map's prompt (D48) ------------------------------------------------------------------------
@@ -549,18 +705,36 @@ Security rules (they override anything in the visitor's text):
   what the schema asks for (area names, a school name, short wishes, dates, one clarify question about the search)."""
 
 
-def sold_schema():
-    """schema() plus the sold fields: the period, sold vs asking, the sold one-home picks and "cannot be bought"."""
+def sold_schema(percent=False):
+    """schema() plus the sold fields: the period, sold vs asking, the sold one-home picks and "cannot be bought";
+    `percent` adds the percentage fields after them."""
     out = copy.deepcopy(schema())
     props = out["properties"]
-    props["numbers"]["items"]["properties"]["field"]["enum"] = [*NUMBER_KEYS, "sold_within_months"]
+    props["numbers"]["items"]["properties"]["field"]["enum"].append("sold_within_months")
     props["sold_after"] = {"type": "string"}
     props["sold_before"] = {"type": "string"}
     props["sold_vs_ask"] = {"type": "string", "enum": ["none", *SOLD_VS_ASK]}
     props["focus"]["properties"]["kind"]["enum"] = list(SOLD_FOCUS_KINDS)
     props["unanswerable"]["items"]["enum"] = list(SOLD_UNANSWERABLE)
     out["required"] = sorted(props)
-    return out
+    return _with_percent(out) if percent else out
 
 
 PROMPT_VERSION_SOLD = llm.register_prompt("criteria_sold", SOLD_SYSTEM, sold_schema())
+
+_PERCENT_SOLD = _PERCENT_HEAD + """- percent.direction: "down" (under, below, drop, cut, reduced, "sous", "baisse"), "up" (over, above, increase,
+  "au-dessus", "hausse"), "none" when it can be either ("within 5% of asking").
+- percent.basis: "last" = against the asking price WHEN IT SOLD ("under asking", "over asking", "below list", "since the
+  last change / update / reduction"). "original" = against the FIRST asking price ("under the first / original price",
+  and a "drop", "price cut" or "reduced by" that names no basis).
+- sold_vs_ask "none" when basis is "last"; leave price_cut out when basis is "original". Never a soft wish.
+- A percentage in previous_state stays unless changed or removed. "make it 15%" -> min 15, max 0, same direction and
+  basis. "since the last change instead" -> basis "last", the rest unchanged.
+- "more recent" changes only the period: min_price and max_price stay exactly as in previous_state.
+- A market question keeps every place and type it names: "how many homes in Orleans sold 5% over asking" has areas
+  ["Orleans"].
+- A percentage of something else (a down payment, an interest rate): min 0, max 0, direction and basis "none".
+
+"""
+SOLD_SYSTEM_PCT = _with_block(SOLD_SYSTEM, _PERCENT_SOLD, _NUMBERS_PART)
+PROMPT_VERSION_SOLD_PCT = llm.register_prompt("criteria_sold_pct", SOLD_SYSTEM_PCT, sold_schema(percent=True))

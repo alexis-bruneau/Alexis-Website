@@ -391,7 +391,8 @@ const CUT_BUCKETS = [
 /** A first asking price this far from the current one is a data error, not a price change: a placeholder $1 first ask
  *  makes an $8M listing "+800,000,000%" and flattens the scatter. Only a factor no real price change reaches counts
  *  (10x up or down: +900% / -90%), so every plausible change, however large, is kept. Such listings get no difference:
- *  they stay on the map and in the list but are left off the scatter and the cut buckets. Same rule as app/main.py. */
+ *  they stay on the map and in the list but are left off the scatter and the cut buckets. Same rule as the server and the
+ *  chat: MAX_ACTIVE_PRICE_RATIO in redfin/analytics/active_filters.py (a test keeps the two numbers equal). */
 const MAX_PRICE_RATIO = 10;
 /** Cut depth: how far the asking price is below the FIRST asking price (original_price), as a % of it. This is the
  *  total cut over the listing's life, not last_change_pct (only the latest change): a listing cut twice counts once,
