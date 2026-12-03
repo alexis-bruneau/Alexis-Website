@@ -433,6 +433,8 @@ body.map-theme .map-card .view-btn { margin-top: 4px; padding: 4px 12px; border-
   @media (max-width: 1366px) {
     body.active-map.map-theme #controls :is(#filterToggle, #toggleListings, #toggleChat, #toggleAreas) .ico,
     body.active-map.map-theme #toggleChat .wip-tag { display: none; }
+    body.sold-map.map-theme #controls :is(#filterToggle, #toggleListings, #toggleChat, #toggleAreas) .ico,
+    body.sold-map.map-theme #toggleChat .wip-tag { display: none; }
   }
   @media (max-width: 1180px) {
     body.active-map.map-theme #insights .insights-left { flex-basis: 304px; }

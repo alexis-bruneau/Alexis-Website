@@ -308,7 +308,7 @@ def points():
 
 @app.route("/ottawa_map")
 def ottawa_map():
-    return render_template("ottawa_map.html")
+    return render_template("ottawa_map.html", chat_max_message=chat.MAX_MESSAGE)
 
 @app.route("/ottawa_active")
 def ottawa_active():
@@ -376,6 +376,7 @@ DEFAULT_RADIUS_KM = 5
 # The most sales one /filtered-points answer lists, so a single request cannot copy the whole data set (the page says
 # when it hits this). A radius limit would not do that: 30 km around downtown already holds nearly every sale.
 MAX_SOLD_POINTS = 5000
+MAX_MLS_IN = 3000   # the most listings the chat can hand to a map (redfin.search.engine.MAX_MAP)
 
 SOLD_SELECT = """
     SELECT latitude, longitude, "Sold Price" AS price, "Sold Date" AS sold_date, "Address" AS address, MLS AS mls,
@@ -533,7 +534,10 @@ def filtered_points():
     The old body (top-level `center` and `radius_km`) still means a circle.
 
     At most MAX_SOLD_POINTS sales come back, the newest ones, and `truncated` says when some were left out. The summary
-    (counts, averages, months) is always computed over every sale that matches."""
+    (counts, averages, months) is always computed over every sale that matches.
+
+    "mls_in" (a list of at most MAX_MLS_IN MLS numbers) keeps only those sales: how the sold map's chat shows its results
+    (D48), like /active-points. It only narrows what the area and filters already give."""
     try:
         data = request.get_json(silent=True) or {}
         try:
@@ -541,6 +545,13 @@ def filtered_points():
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
         df = apply_sale_filters(select_area(sold_frame(), area), data.get("filters", {}))
+        # The sold chat's results (D48): only these sales. The MLS numbers come from the chat's own search, so this shows
+        # nothing a visitor could not already see on the map; it only narrows. Capped like the chat's own list.
+        mls_in = data.get("mls_in")
+        if mls_in is not None:
+            if not isinstance(mls_in, list) or len(mls_in) > MAX_MLS_IN:
+                return jsonify({"error": f"mls_in must be a list of at most {MAX_MLS_IN} MLS numbers"}), 400
+            df = df[df["mls"].astype(str).isin({str(m) for m in mls_in})]
 
         # ---------------- Response Preparation ----------------------------
 
@@ -634,9 +645,6 @@ def comparable_sales(area, filters):
     if filters.get("ptypes"):
         df = df[df["ptype"].map(property_group).isin(filters["ptypes"])]
     return df["dom"].dropna().tolist(), window_start.date().isoformat(), window_end.date().isoformat()
-
-
-MAX_MLS_IN = 3000   # the most listings the chat can hand to the map (redfin.search.engine.MAX_MAP)
 
 
 @app.route("/active-points", methods=["POST"])

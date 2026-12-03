@@ -1,11 +1,16 @@
-"""The listing chat on /ottawa_active: private, password-protected, work in progress (P12, D35).
+"""The listing chat on /ottawa_active and, since D48, on /ottawa_map (sold homes): private, password-protected, work
+in progress (P12, D35).
+
+One set of routes serves both maps. `"map": "sold"` in the /ask body searches the sales; without it (or with "active")
+nothing changed. Password, cookie, limits, slots, budget, ledger, streaming and telemetry are shared; each map has its
+own data loader and result cache, and neither map's tables are read until its own chat is used.
 
 Routes (all under /ask, so the session cookie is never sent anywhere else):
     GET  /ask/status   {enabled, authed, ready}: whether the chat is switched on, this browser is logged in, the data loaded
     POST /ask/login    {"password": "..."} -> sets the session cookie. 401 wrong, 429 after 5 tries in 15 min, 503 disabled
     POST /ask/logout   clears the cookie
     POST /ask          one turn: {"message": "..."} (at most MAX_MESSAGE characters; one Haiku call) or {"action": {...}} (a button, no API call), with
-                       {"state", "history", "context", "session_id"}. Checks the cookie FIRST: without it nothing loads,
+                       {"state", "history", "context", "session_id", "map"?}. Checks the cookie FIRST: without it nothing loads,
                        nothing is called and no budget is used (401). The answer, and the error of a turn that did
                        work, carries a server-made `turn_id`.
                        With "stream": true (D47) a turn that passed every check answers application/x-ndjson, one
@@ -152,9 +157,11 @@ class IssuedTurns:
 class ChatService:
     def __init__(self, password=None, loader=None, client_factory=None, per_hour=30, per_day=100,
                  actions_per_minute=60, concurrency=2, daily_usd=1.0, allow_rerank=False, allow_answers=False,
-                 log=None):
+                 log=None, sold_loader=None):
         self.password = password.encode("utf-8") if password and len(password) >= MIN_PASSWORD else None
         self.loader = loader or data.CorpusLoader(data.azure_tables)
+        # the sold map's chat (D48): built only when a sold turn needs it
+        self.sold_loader = sold_loader or data.CorpusLoader(data.azure_sold_tables, build=data.build_sold_corpus)
         self.client_factory = client_factory
         self.login_limiter = ratelimit.RateLimiter(5, window=15 * 60)
         self.hour_limiter = ratelimit.RateLimiter(per_hour, window=3600)
@@ -170,6 +177,7 @@ class ChatService:
         self.allow_rerank = allow_rerank
         self.allow_answers = allow_answers
         self.cache = engine.ResultCache()
+        self.sold_cache = engine.ResultCache()
         self.serializer = URLSafeTimedSerializer(secrets.token_bytes(32), salt="qi-chat-session")
         self.log = log or (lambda line: print(line, flush=True))
         self._client = None
@@ -193,7 +201,13 @@ class ChatService:
     def clear(self):
         """After /refresh-data: the next authorised turn reloads the tables."""
         self.loader.clear()
+        self.sold_loader.clear()
         self.cache.clear()
+        self.sold_cache.clear()
+
+    def data_of(self, map):
+        """(loader, result cache) of a map."""
+        return (self.sold_loader, self.sold_cache) if map == "sold" else (self.loader, self.cache)
 
     # ---- session -------------------------------------------------------------------------------------------------
     def authed(self):
@@ -268,9 +282,17 @@ RESULT_FIELDS = ("rank", "mls", "address", "url", "list_price", "beds", "baths",
                  "price_changes", "price_vs_original")
 
 
-def public_payload(out):
+# a sold result: the sale in place of the asking price (cards.facts_sold)
+SOLD_RESULT_FIELDS = ("rank", "mls", "address", "url", "sold_price", "sold_date", "list_price_at_sale", "diff_vs_ask",
+                      "diff_vs_original", "beds", "baths", "property_type", "days_on_market", "neighbourhood",
+                      "latitude", "longitude", "as_of", "quote", "reason", "reason_source")
+MAPS = ("active", "sold")
+
+
+def public_payload(out, map="active"):
     """What the browser gets: the answer and the page actions. No costs, tokens or internal state."""
-    results = [{**{k: r.get(k) for k in RESULT_FIELDS}, "photo": _photo(r.get("photo_blob"))}
+    fields = SOLD_RESULT_FIELDS if map == "sold" else RESULT_FIELDS
+    results = [{**{k: r.get(k) for k in fields}, "photo": _photo(r.get("photo_blob"))}
                for r in out.get("results") or []]
     summary, headline, data_note = out.get("summary") or "", out.get("headline"), out.get("data_note")
     return {
@@ -378,6 +400,9 @@ def make_blueprint(service):
             return jsonify({"error": "Send JSON."}), 415
         body = request.get_json(silent=True) or {}
         message, action = body.get("message"), body.get("action")
+        map = body.get("map") or "active"
+        if map not in MAPS:
+            return jsonify({"error": "Unknown map."}), 400
         if message is not None and not isinstance(message, str):
             return jsonify({"error": "Send a message or an action."}), 400
         if isinstance(message, str):
@@ -415,7 +440,7 @@ def make_blueprint(service):
             model = service.turn_model(records)
         stream = body.get("stream") is True
         turn = {"session_id": body.get("session_id"), "kind": "message" if message else "action",
-                "message": message, "action": None if message else action, "records": records}
+                "message": message, "action": None if message else action, "records": records, "map": map}
         progress_at = []                               # seconds from the start to the progress line (streamed turns)
 
         def logged(out=None, error_type="", http_status=200):
@@ -438,16 +463,18 @@ def make_blueprint(service):
             hook = progress if on_progress is not None else None
             try:
                 service.seed_spend()
-                corpus = service.loader.get()
+                loader, cache = service.data_of(map)
+                corpus = loader.get()
                 state = body.get("state") if isinstance(body.get("state"), dict) else {}
                 context = _clean_context(body.get("context"))
                 if message:
                     out = engine.run_turn(corpus, model, message, state=state, history=_clean_history(body.get("history")),
-                                          context=context, cache=service.cache, allow_rerank=service.allow_rerank,
-                                          allow_answers=service.allow_answers, on_progress=hook)
+                                          context=context, cache=cache, allow_rerank=service.allow_rerank,
+                                          allow_answers=service.allow_answers, on_progress=hook, map=map)
                 else:
-                    out = engine.run_action(corpus, state, action, model_client=model, cache=service.cache,
-                                            allow_rerank=service.allow_rerank, context=context, on_progress=hook)
+                    out = engine.run_action(corpus, state, action, model_client=model, cache=cache,
+                                            allow_rerank=service.allow_rerank, context=context, on_progress=hook,
+                                            map=map)
             except llm.BudgetExceeded:
                 return failed("BudgetExceeded", 429, "Today's chat budget is used up. The map and filters still work.",
                               3600)
@@ -467,6 +494,7 @@ def make_blueprint(service):
             usage = out.get("usage") or []
             service.log(json.dumps({"turn_id": turn_id, "chat": out.get("route"),
                                     "kind": "message" if message else "action",
+                                    **({"map": map} if map != "active" else {}),
                                     "guard": out.get("guard"),
                                     "verdict": (out.get("answer") or {}).get("verdict"),
                                     "calls": len(usage), "input_tokens": sum(u.get("input_tokens", 0) for u in usage),
@@ -476,7 +504,7 @@ def make_blueprint(service):
                                     "seconds": round(time.perf_counter() - started, 2),
                                     **({"progress_seconds": progress_at[0]} if progress_at else {}),
                                     "mls": [r.get("mls") for r in out.get("results") or []][:5]}))
-            return "final", 200, {**public_payload(out), "turn_id": turn_id}, None
+            return "final", 200, {**public_payload(out, map), "turn_id": turn_id}, None
 
         def respond(result):
             """The plain JSON answer of a result, exactly as before streaming existed."""

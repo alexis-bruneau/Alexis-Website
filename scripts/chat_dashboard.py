@@ -106,6 +106,11 @@ def summarize(turns, feedback, contents, days, today):
                 "down_rate": _share(sum(1 for t in g_rated if rating(t) == "down"), len(g_rated)),
                 "errors": sum(1 for t in rows if errored(t))}
 
+    by_map = defaultdict(list)
+    for t in turns:
+        by_map[t.get("map") or "active"].append(t)        # rows from before the column are active turns (D48)
+    per_map = [{"map": m, **group_stats(rows)} for m, rows in sorted(by_map.items())]
+
     by_route = defaultdict(list)
     for t in turns:
         by_route[t.get("route") or ("(error)" if errored(t) else "(none)")].append(t)
@@ -144,6 +149,7 @@ def summarize(turns, feedback, contents, days, today):
         if rating(t) == "down" or errored(t):
             c, f = text.get(t["RowKey"]) or {}, fb.get(t["RowKey"]) or {}
             flagged.append({"turn_id": t["RowKey"], "day": t["PartitionKey"], "route": t.get("route") or "",
+                            "map": t.get("map") or "active",
                             "kind": t.get("kind") or "", "error_type": t.get("error_type") or "",
                             "http_status": t.get("http_status"), "rating": f.get("rating") or "",
                             "reasons": [r for r in (f.get("reasons") or "").split(",") if r],
@@ -156,7 +162,8 @@ def summarize(turns, feedback, contents, days, today):
                 break
 
     return {"start": start, "end": today.isoformat(), "days": days, "top": top, "per_day": per_day,
-            "per_route": per_route, "per_step": per_step, "per_prompt": per_prompt, "reasons": reason_counts,
+            "per_map": per_map, "per_route": per_route, "per_step": per_step, "per_prompt": per_prompt,
+            "reasons": reason_counts,
             "flagged": flagged}
 
 
@@ -324,6 +331,7 @@ def render_html(s, source):
 
     routes = _table(["Route", *group_cols], [[_e(g["route"]), *group_cells(g)] for g in s["per_route"]],
                     numeric=range(1, 8))
+    maps = _table(["Map", *group_cols], [[_e(g["map"]), *group_cells(g)] for g in s["per_map"]], numeric=range(1, 8))
     steps = _table(["Step", "Turns", "p50", "p95"],
                    [[_e(g["step"]), f'{g["count"]:,}', _sec(g["p50"]), _sec(g["p95"])] for g in s["per_step"]],
                    numeric=(1, 2, 3))
@@ -338,7 +346,8 @@ def render_html(s, source):
         what = f["message"] or f["action"] or ("(text not kept)" if not f["has_text"] else "")
         label = "👎" if f["rating"] == "down" else ""
         err = f'{_e(f["error_type"])} ({_e(f["http_status"])})' if f["error_type"] else ""
-        detail = (f'<dl><dt>Turn</dt><dd><code>{_e(f["turn_id"])}</code></dd><dt>Message / action</dt><dd>{_e(what)}</dd>'
+        detail = (f'<dl><dt>Turn</dt><dd><code>{_e(f["turn_id"])}</code></dd><dt>Map</dt><dd>{_e(f["map"])}</dd>'
+                  f'<dt>Message / action</dt><dd>{_e(what)}</dd>'
                   f'<dt>Answer</dt><dd>{_e(f["answer"]) or "–"}</dd><dt>Search state</dt><dd><code>{_e(f["state"]) or "–"}</code></dd>'
                   f'<dt>MLS</dt><dd>{_e(", ".join(f["mls"])) or "–"}</dd><dt>Reasons</dt><dd>{_e(", ".join(f["reasons"])) or "–"}</dd>'
                   f'<dt>Comment</dt><dd>{_e(f["comment"]) or "–"}</dd><dt>Cost / time</dt><dd>{_money(f["usd"])} · {_sec(f["seconds"])}</dd></dl>')
@@ -397,6 +406,7 @@ details dt {{ color:var(--muted); }} details dd {{ margin:0; overflow-wrap:anywh
 <section class="tiles">{tiles_html}</section>
 <h2>Per day</h2><section class="charts">{charts}</section>
 <details style="margin-top:8px"><summary style="display:block">Per-day table</summary>{day_table}</details>
+<h2>Per map</h2>{maps}
 <h2>Per route</h2>{routes}
 <div class="split"><div><h2>Per step (latency)</h2>{steps}</div>
 <div><h2>👎 reasons</h2><div class="reasons">{reasons}</div></div></div>
