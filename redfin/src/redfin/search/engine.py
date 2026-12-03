@@ -720,7 +720,8 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
         _log(model_client, out)
         return out
     new_state, record = criteria.extract(model_client, message, previous, history,
-                                         selected=bool((context or {}).get("selected_mls")), map=map)
+                                         selected=bool((context or {}).get("selected_mls")), map=map,
+                                         as_of=corpus.as_of)
     lang = new_state.get("language") or "en"
     pre = routes.pre_search_route(new_state, previous)
     if pre == "home_answer" and not allow_answers:
@@ -735,7 +736,9 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
         out = _finish({**base, "route": "command", "command": new_state["command"], "state": previous}, lang)
     elif pre == "one_home":
         home = one_home(corpus, new_state, new_state["focus"], context)
-        home["notes"] = [n for n in routes.fixed_notes(new_state) if n["key"] == "off_topic_note"]
+        # "can I visit it?" about a sold home gets its fact sheet and the note that it has sold (sold map only)
+        home["notes"] = [n for n in routes.fixed_notes(new_state)
+                         if n["key"] == "off_topic_note" or n.get("topic") == "sold_unavailable"]
         out = _finish(home, lang)
     elif pre == "home_answer":
         out = home_answer(corpus, model_client, message, previous, new_state, history, context)

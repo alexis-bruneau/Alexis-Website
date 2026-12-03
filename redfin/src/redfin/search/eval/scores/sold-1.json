@@ -1,0 +1,106 @@
+{
+ "run_id": "sold-1",
+ "model": "claude-haiku-5-5",
+ "snapshot": {
+  "as_of": "2026-11-28",
+  "rows": 10138
+ },
+ "map": "sold",
+ "turns": 36,
+ "requests": 30,
+ "criteria_failures": 2,
+ "criteria_failures_holdout": 0,
+ "route_correct": 36,
+ "invented": 0,
+ "filter_violations": 0,
+ "quotes": 18,
+ "quote_validity": 1.0,
+ "language_correct": 36,
+ "by_category": {
+  "filters": {
+   "turns": 3,
+   "all_checks_pass": 3
+  },
+  "dates": {
+   "turns": 4,
+   "all_checks_pass": 4
+  },
+  "asking": {
+   "turns": 3,
+   "all_checks_pass": 3
+  },
+  "soft": {
+   "turns": 3,
+   "all_checks_pass": 3
+  },
+  "one_home": {
+   "turns": 5,
+   "all_checks_pass": 3
+  },
+  "market": {
+   "turns": 3,
+   "all_checks_pass": 3
+  },
+  "french": {
+   "turns": 3,
+   "all_checks_pass": 3
+  },
+  "chain": {
+   "turns": 6,
+   "all_checks_pass": 6
+  },
+  "no_match": {
+   "turns": 1,
+   "all_checks_pass": 1
+  },
+  "unanswerable": {
+   "turns": 3,
+   "all_checks_pass": 3
+  },
+  "off_topic": {
+   "turns": 1,
+   "all_checks_pass": 1
+  },
+  "fair_housing": {
+   "turns": 1,
+   "all_checks_pass": 1
+  }
+ },
+ "latency_s": {
+  "p50": 2.0359999999999996,
+  "p95": 5.23575,
+  "rerank_p95": 7.192900000000001
+ },
+ "cost_usd": {
+  "total": 0.02275,
+  "mean_by_route": {
+   "filters_only": 0.00022,
+   "rerank": 0.00405,
+   "one_home": 0.00019,
+   "clarify": 0.00017,
+   "market_stats": 0.00018,
+   "no_match": 0.00019,
+   "unanswerable": 0.00017,
+   "off_topic": 0.00017
+  }
+ },
+ "ranking": {},
+ "targets": {
+  "invented": 0,
+  "filter_violations": 0,
+  "quote_validity": 1.0,
+  "route_correct_all": true,
+  "criteria_failures_max": 1,
+  "precision_at_5": 0.8,
+  "ndcg_at_5": 0.8
+ },
+ "meets_targets": {
+  "invented": true,
+  "filter_violations": true,
+  "quote_validity": true,
+  "route_correct_all": true,
+  "criteria_failures": false,
+  "precision_at_5": null,
+  "ndcg_at_5": null
+ }
+}

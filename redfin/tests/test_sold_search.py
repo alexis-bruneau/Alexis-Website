@@ -12,7 +12,7 @@ import pytest
 
 import test_search as active_fixture
 from redfin.analytics.neighbourhoods import load_neighbourhoods
-from redfin.search import cards, criteria, data, engine, llm, retrieve, stats, text
+from redfin.search import cards, criteria, data, engine, llm, rerank, retrieve, stats, text
 from redfin.search.text_index import BM25, CompactBM25
 
 FEATURE_BLANK = {c: None for c in data.FEATURE_COLUMNS}
@@ -512,3 +512,76 @@ def test_local_sold_tables_read_what_pull_writes(tmp_path, nb):
     loaded = data.local_sold_tables(tmp_path)
     assert "listings" not in loaded and data.build_sold_corpus(loaded, nb).size == 6
     assert data.local_name(data.SOLD_BLOBS["sold_text"]) == "listing_text.parquet"
+
+
+# ---------------- the sold prompt (part 2) ---------------------------------------------------------------------------
+
+def object_schemas(node):
+    if isinstance(node, dict):
+        if node.get("type") == "object":
+            yield node
+        for value in node.values():
+            yield from object_schemas(value)
+
+
+def test_sold_schema_is_strict_and_the_active_one_is_untouched():
+    active_schema, schema = criteria.schema(), criteria.sold_schema()
+    assert criteria.schema() == active_schema                       # building the sold one changes nothing
+    for node in object_schemas(schema):
+        assert node["additionalProperties"] is False and set(node["required"]) == set(node["properties"])
+    assert not any(isinstance(n.get("type"), list) or "anyOf" in n for n in object_schemas(schema))
+    props = schema["properties"]
+    assert {"sold_after", "sold_before", "sold_vs_ask"} <= set(props)
+    assert "sold_within_months" in props["numbers"]["items"]["properties"]["field"]["enum"]
+    assert "sold_unavailable" in props["unanswerable"]["items"]["enum"]
+    assert "biggest_drop_from_ask" in props["focus"]["properties"]["kind"]["enum"]
+    assert not {"sold_after", "sold_vs_ask"} & set(active_schema["properties"])
+    assert "sold_unavailable" not in active_schema["properties"]["unanswerable"]["items"]["enum"]
+    assert "most_recent" not in active_schema["properties"]["focus"]["properties"]["kind"]["enum"]
+
+
+def test_sold_wire_format_round_trips():
+    s = state(sold_within_months=6, max_price=700_000, ptypes=["Condo"], sold_vs_ask="over")
+    wire = criteria.to_wire(s, "sold")
+    assert {"field": "sold_within_months", "value": 6} in wire["numbers"] and wire["sold_vs_ask"] == "over"
+    assert set(wire) == set(criteria.sold_schema()["required"])
+    assert criteria.normalise(criteria.from_wire(wire, "sold"), "sold") == s
+    dated = state(sold_after="2025-01-01", sold_before="2025-12-31")
+    assert criteria.normalise(criteria.from_wire(criteria.to_wire(dated, "sold"), "sold"), "sold") == dated
+    assert set(criteria.to_wire(None)) == set(criteria.schema()["required"])           # the active wire: no sold fields
+
+
+def test_the_sold_turn_sends_the_sold_prompt_and_the_latest_sale_date(sold):
+    model, messages = fake(criteria_out=criteria.to_wire(state(sold_vs_ask="under"), "sold"))
+    out = engine.run_turn(sold, model, "sold under asking", map="sold")
+    sent = messages.calls[0][1]
+    assert sent["system"][0]["text"] == criteria.SOLD_SYSTEM
+    assert sent["output_config"]["format"]["schema"] == criteria.sold_schema()
+    user = sent["messages"][0]["content"]
+    assert user.startswith("<latest_sale_date>\n2026-12-01\n</latest_sale_date>")
+    assert out["state"]["sold_vs_ask"] == "under" and out["usage"][0]["prompt_version"] == criteria.PROMPT_VERSION_SOLD
+    assert "latest_sale_date" not in criteria.build_user("hi", criteria.empty_state())       # active: as it was
+
+
+def test_the_sold_prompts_are_registered_beside_the_active_ones(sold):
+    versions = llm.prompt_versions()
+    assert versions["criteria_sold"] != versions["criteria"] and versions["rerank_sold"] != versions["rerank"]
+    assert "SOLD homes" in criteria.SOLD_SYSTEM and "cannot be visited or bought" in criteria.SOLD_SYSTEM
+    assert "latest_sale_date" in criteria.SOLD_SYSTEM and "sold homes" in rerank.SOLD_SYSTEM
+    model, messages = fake(criteria_out={"soft": HOT_TUB}, picks=[pick(1)])
+    rows = SALES + [sale(f"S{i}", "Oct 1, 2026", 400_000, desc="A plain home.") for i in range(7, 12)]
+    corpus = data.build_sold_corpus(sold_tables(rows), load_neighbourhoods(active_fixture.FIXTURE))
+    engine.run_turn(corpus, model, "a hot tub", map="sold")
+    assert messages.calls[1][1]["system"][0]["text"] == rerank.SOLD_SYSTEM
+
+
+@pytest.mark.parametrize("message_criteria, route_name", [
+    ({"unanswerable": ["sold_unavailable"]}, "unanswerable"),
+    ({"areas": ["Alpha"], "unanswerable": ["sold_unavailable"]}, "filters_only"),
+    ({"focus": {"kind": "selected", "rank": 0, "address": ""}, "unanswerable": ["sold_unavailable"]}, "one_home"),
+])
+def test_asking_to_visit_or_buy_says_the_homes_have_sold(sold, message_criteria, route_name):
+    model, _ = fake(criteria_out=message_criteria)
+    out = engine.run_turn(sold, model, "can I visit?", context={"selected_mls": "S1"}, map="sold")
+    assert out["route"] == route_name
+    assert any("already sold" in n for n in out["notes"])

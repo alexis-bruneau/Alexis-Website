@@ -26,7 +26,8 @@ RERANK_FIXED = (700, 900)
 
 def estimate_turn(corpus, model=llm.HAIKU):
     """(criteria $, rerank $) for one turn, from the median card size. A guess, printed before any spend."""
-    card_tokens = sorted(len(c) * TOKENS_PER_CHAR for c in corpus.cards)[len(corpus.cards) // 2]
+    sample = corpus.cards[::20] if corpus.map == "sold" else corpus.cards        # sold cards render on demand
+    card_tokens = sorted(len(c) * TOKENS_PER_CHAR for c in sample)[len(sample) // 2]
     rerank_in = RERANK_FIXED[0] + SHORTLIST_SIZE * card_tokens
     crit = llm.usage_cost(llm.HAIKU, {"input_tokens": CRITERIA_TOKENS[0], "output_tokens": CRITERIA_TOKENS[1]})
     rer = llm.usage_cost(model, {"input_tokens": rerank_in, "output_tokens": RERANK_FIXED[1]})

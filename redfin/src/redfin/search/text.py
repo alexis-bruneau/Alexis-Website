@@ -91,6 +91,10 @@ UNANSWERABLE = {
                         "sale price this year.",
                         "Je ne peux pas prédire les prix ni dire quand acheter ; je peux donner des chiffres de ventes, "
                         "comme le prix de vente moyen cette année."),
+    "sold_unavailable": ("These homes have already sold, so they can't be visited or bought. The Active map shows "
+                         "the homes for sale.",
+                         "Ces propriétés sont déjà vendues : on ne peut ni les visiter ni les acheter. La carte "
+                         "« Active » montre les propriétés à vendre."),
     "other": ("That isn't something the listing data covers.", "Les données des annonces ne couvrent pas cela."),
 }
 
