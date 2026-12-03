@@ -131,7 +131,8 @@ def append_judged(entries):
 def cmd_freeze(args):
     if (SNAPSHOT_DIR / "manifest.json").exists() and not args.force:
         sys.exit(f"{SNAPSHOT_DIR} is already frozen ({manifest()['as_of']}); --force replaces it and invalidates old runs")
-    files = sorted(data.LOCAL_DIR.glob("*.parquet"))
+    # the sold detail tables are not copied whole: freeze-sold adds the slice for the sales frozen here (D48)
+    files = sorted(p for p in data.LOCAL_DIR.glob("*.parquet") if p.name not in SOLD_SNAPSHOT_FILES)
     if not files:
         sys.exit(f"nothing in {data.LOCAL_DIR}: run `python -m redfin.search.cli pull` first")
     if SNAPSHOT_DIR.exists():
@@ -145,6 +146,8 @@ def cmd_freeze(args):
     info = {"as_of": corpus.as_of, "rows": corpus.size, "files": hashes}
     save_json(SNAPSHOT_DIR / "manifest.json", info)
     print(f"frozen: {corpus.size} listings as of {corpus.as_of} -> {SNAPSHOT_DIR}")
+    if all((data.LOCAL_DIR / name).exists() for name in SOLD_SNAPSHOT_FILES):
+        cmd_freeze_sold(argparse.Namespace(force=False))
 
 
 def cmd_freeze_sold(args):
