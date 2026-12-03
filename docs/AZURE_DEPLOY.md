@@ -209,6 +209,74 @@ page shows the Chat tab and answers "The chat is switched off" (503); the map is
    named revision), so run that workflow afterwards.
 5. To switch the chat off: `az containerapp update -n ca-alexis-web -g rg-alexis-web --remove-env-vars CHAT_PASSWORD`.
    To change the password: `secret set` again, then restart the active revision (everyone is logged out).
+6. **After a deploy with `CHAT_RERANK=1`: check that the answer still arrives in two steps** (D47). On a ranked search the
+   server sends a progress line about 2 s in and the answer a few seconds later. If anything between the app and the
+   browser (Azure's ingress, a proxy, compression) holds the response back, both lines arrive together at the end and
+   the page looks as slow as before, without any error. Check from a bash terminal (Git Bash, WSL, macOS, Cloud
+   Shell). It makes one ranked search (about $0.004) and counts against the hourly limit:
+
+   ```bash
+   BASE=https://quartierinsights.ca
+   read -rs PW    # type the chat password, then Enter: it is not shown and not saved in the shell history
+   curl -s -c qi-cookie.txt -H 'Content-Type: application/json' --data "{\"password\": \"$PW\"}" "$BASE/ask/login"; unset PW
+   curl -sS --no-buffer -b qi-cookie.txt -H 'Content-Type: application/json' -H 'Accept-Encoding: gzip' \
+     --data '{"message": "homes with a hot tub", "stream": true}' "$BASE/ask" \
+     | while IFS= read -r line; do echo "$(date +%T)  ${line:0:110}"; done
+   rm qi-cookie.txt
+   ```
+
+   The login prints `{"ok":true}` (a password with a `"` or `\` in it must be escaped in that JSON). Good, the two
+   lines a few seconds apart:
+
+   ```
+   14:02:11  {"type":"progress","turn_id":"20261202T190209...","state":{...
+   14:02:16  {"type":"final","route":"rerank","language":"en","headline":"The 5 best matches for “hot tub”...
+   ```
+
+   Bad: both lines with the **same** time, after the whole wait: something buffers the stream. Check the response
+   headers (`curl -sS -D - -o /dev/null ...` with the same request): `Content-Type: application/x-ndjson`, no
+   `Content-Encoding`, no `Content-Length`. Other outcomes: one line `{"type":"final",...}` only means the turn did not
+   rank (`CHAT_RERANK` is off, the wish matched no description, or the same question was asked before and came from the
+   cache; ask about another wish); `{"error": "Log in to use the chat."}` means the login line failed. Nothing here
+   changes the Container App.
+
+7. **The sold map's chat (D48).** It uses the same two secrets and settings: nothing to configure. After the deploy,
+   from the same kind of terminal, check that the sold route answers with sales (one typed search, about $0.0003, or
+   $0.004 if `CHAT_RERANK=1` and the wish ranks; it counts against the hourly limit). The first sold request after a
+   deploy or a data reload takes about 15-20 s while the sold data is prepared:
+
+   ```bash
+   BASE=https://quartierinsights.ca
+   read -rs PW    # type the chat password, then Enter
+   curl -s -c qi-cookie.txt -H 'Content-Type: application/json' --data "{\"password\": \"$PW\"}" "$BASE/ask/login"; unset PW
+   curl -sS -b qi-cookie.txt -H 'Content-Type: application/json' -w '\n%{http_code} in %{time_total}s\n' \
+     --data '{"map": "sold", "message": "townhouses sold in Orleans in the last 6 months"}' "$BASE/ask" | cut -c1-600
+   rm qi-cookie.txt
+   ```
+
+   Good: `200`, and the JSON has `"sold_price"` and `"sold_date"` in `results` and "homes sold" in `headline`.
+   `list_price` in the results instead means the old version is still serving.
+
+## Memory (the Container App has 0.5 CPU and 1 GiB)
+
+Each chat builds its own data in memory on its first question, and keeps it until the data reloads. Measured in Docker
+with the Dockerfile's gunicorn flags, `--memory=1g --memory-swap=1g --cpus=0.5` and the live data of 2026-12-02 (D48).
+`anon` is memory the system cannot take back; the cgroup total also counts file cache, which it can.
+
+| State | `anon` | cgroup |
+|---|---|---|
+| Started, both maps used | 267 MiB | 276 (warm) to 572 (cold image) |
+| + active chat data | 376-391 | 426-724 |
+| + sold chat data (both loaded) | 513-528 | 565-861 |
+| After 3 reloads in a row, both rebuilt | up to 595 | up to 752 (warm), 1,024 peak (cold) |
+| After 10 reloads in a row | 675 | 776, peak 839 |
+| Production | TBD | TBD |
+
+No run had an out-of-memory kill. Reloads grow the process a little each time, with or without the sold chat (the
+version before it went from 457 to 630 MiB over 10 reloads). **After this deploy, watch** Container App >
+**Monitoring** > **Metrics** > **Memory Working Set Bytes** for a few days, including after the daily scrape's reload.
+If it stays near 1 GiB, or **Revisions and replicas** shows restarts, raise the app to 1 CPU / 2 GiB (more cost), or
+turn the chat off (step 5 above): with no chat question, neither corpus is ever built.
 
 ## Reading the Actions log
 

@@ -13,9 +13,30 @@ Redfin property type). `filters` is the dict the page sends; every key is option
     ptypes                 grouped names ("Condo", "Townhome", "Single-family", "Multi-family"); silver holds the
                            raw value, so each sale is grouped first (analytics.property_types)
 """
+import numpy as np
 import pandas as pd
 
 from redfin.analytics.property_types import property_group
+
+# What the sold price is compared with: the final asking price when it sold, or the first asking price.
+DIFF_BASES = ("last", "original")
+# A sold price more than 50% away from the asking price is almost always bad data (an asking price of $1 for
+# "contact agent", or a wrong sold price). Those listings get no difference rather than skewing the averages.
+MAX_PLAUSIBLE_DIFF_PCT = 50
+
+
+def add_asking_diffs(df):
+    """Adds diff_pct_<basis> (% over (+) / under (-) the asking price) beside each diff_<basis> ($) column, in place.
+
+    The asking price is sold price minus the difference; the percentage is relative to it. Implausible differences
+    (see MAX_PLAUSIBLE_DIFF_PCT) are left empty. The sold map and the sold chat both use this, so they agree."""
+    for basis in DIFF_BASES:
+        diff = pd.to_numeric(df[f"diff_{basis}"], errors="coerce").astype(float)
+        asking = df["price"] - diff
+        pct = pd.Series(np.where(asking > 0, diff / asking * 100, np.nan), index=df.index)
+        plausible = pct.abs() <= MAX_PLAUSIBLE_DIFF_PCT
+        df[f"diff_{basis}"] = diff.where(plausible)
+        df[f"diff_pct_{basis}"] = pct.where(plausible)
 
 
 def apply_sale_filters(df, filters):

@@ -5,10 +5,13 @@ are checked against. Unknown values are written "not stated", never "no" (D32: N
 `ai_summary` / `ai_details` (Redfin's machine-written text) are never shown: they are not evidence.
 
 `facts(row)` and `column_reason(row, state)` give the structured part of an answer, so prices, beds and scores in an
-answer always come from the row, never from a model.
+answer always come from the row, never from a model. `render_sold`, `facts_sold` and `column_reason_sold` are their
+twins for a sold home (D48): sold price and date, the asking price when it sold and days to sell.
 """
 import numpy as np
 import pandas as pd
+
+from redfin.search import text as words
 
 
 def finite(value):
@@ -80,10 +83,16 @@ def schools_text(row, limit=3):
 
 def render(row):
     """The card body for one listing (the reranker prefixes its position). Deterministic for a given row."""
-    lines = [
+    return "\n".join([
         f"{row.get('address') or 'Address not stated'} | MLS {row.get('mls')} | as of {row.get('page_day') or row.get('as_of')}",
         f"Asking {_money(row.get('list_price'))} | {_num(row.get('beds'))} bed | {_num(row.get('baths'))} bath | "
         f"{property_label(row)} | {_num(row.get('days_on_market'))} days on market | {price_history(row)}",
+        *_home_lines(row)])
+
+
+def _home_lines(row):
+    """The lines about the home itself, the same on an active and a sold card."""
+    lines = [
         f"Neighbourhood: {row.get('neighbourhood_name') or 'not stated'} | Tax {_money(row.get('tax_annual'))}/yr | "
         f"Condo/assoc. fee {_money(row.get('assoc_fee'))}/mo | Basement: {basement_text(row)} | "
         f"Garage: {_tri(row.get('has_garage'))} | Parking spaces: {_num(row.get('parking_total'))} | "
@@ -96,7 +105,54 @@ def render(row):
     if row.get("highlights"):
         lines.append("Listing tags: " + ", ".join(t.title() for t in row["highlights"][:12]))
     lines.append("Description: " + (row.get("clean_description") or "(no description on the page)"))
-    return "\n".join(lines)
+    return lines
+
+
+def iso_day(value):
+    """"2025-01-06" for a date or timestamp, None when unknown."""
+    if value is None or pd.isna(value):
+        return None
+    return str(value)[:10]
+
+
+def sold_day(row):
+    """"Jan 6, 2025" or "not stated"."""
+    day = iso_day(row.get("sold_date"))
+    return words.day(day) if day else "not stated"
+
+
+def signed_money(value):
+    """"+$6,000", "−$4,900"; None when unknown."""
+    v = finite(value)
+    if v is None:
+        return None
+    return f"{'+' if v > 0 else '−' if v < 0 else ''}${abs(v):,.0f}"
+
+
+def asking_at_sale(row):
+    """The asking price when the home sold (sold price minus the difference), or None."""
+    price, diff = finite(row.get("price")), finite(row.get("diff_last"))
+    return None if price is None or diff is None else price - diff
+
+
+def _asked(row):
+    asking, diff = asking_at_sale(row), finite(row.get("diff_last"))
+    if asking is None:
+        return "asked not stated"
+    out = f"asked {_money(asking)} ({signed_money(diff) if diff else 'sold at asking'})"
+    original = finite(row.get("diff_original"))
+    if original is not None and original != diff:          # the price was changed before it sold
+        out += f", first asked {_money(finite(row.get('price')) - original)}"
+    return out
+
+
+def render_sold(row):
+    """The card body for one sold home. Deterministic for a given row."""
+    return "\n".join([
+        f"{row.get('address') or 'Address not stated'} | MLS {row.get('mls')} | sold {sold_day(row)}",
+        f"Sold {_money(row.get('price'))} on {sold_day(row)} | {_asked(row)} | {_num(row.get('days_on_market'))} days "
+        f"to sell | {_num(row.get('beds'))} bed | {_num(row.get('baths'))} bath | {property_label(row)}",
+        *_home_lines(row)])
 
 
 def facts(row):
@@ -111,11 +167,23 @@ def facts(row):
     }
 
 
-def column_reason(row, state):
-    """A reason built only from columns, naming the hard criteria the listing meets. Used when no soft wish was
-    checked, or when the model's reason was dropped."""
-    parts = [f"{_money(row.get('list_price'))}, {_num(row.get('beds'))} bed, {_num(row.get('baths'))} bath "
-             f"{property_label(row).lower()}"]
+def facts_sold(row):
+    """The structured fields a sold answer shows for a home (JSON-friendly): every price and date from the columns."""
+    return {
+        "mls": str(row.get("mls")), "address": row.get("address"), "url": row.get("url"),
+        "photo_blob": row.get("photo_blob") if isinstance(row.get("photo_blob"), str) else None,
+        "sold_price": finite(row.get("price")), "sold_date": iso_day(row.get("sold_date")),
+        "list_price_at_sale": asking_at_sale(row), "diff_vs_ask": finite(row.get("diff_last")),
+        "diff_vs_original": finite(row.get("diff_original")), "beds": finite(row.get("beds")),
+        "baths": finite(row.get("baths")), "property_type": property_label(row),
+        "days_on_market": finite(row.get("days_on_market")), "neighbourhood": row.get("neighbourhood_name"),
+        "latitude": finite(row.get("latitude")), "longitude": finite(row.get("longitude")), "as_of": row.get("as_of"),
+    }
+
+
+def _asked_for(row, state):
+    """The parts of a column reason that name the home-attribute criteria the listing meets."""
+    parts = []
     if state.get("garage") is True:
         parts.append("garage")
     if state.get("basement_finished") is True:
@@ -130,7 +198,29 @@ def column_reason(row, state):
         parts.append(f"transit score {_num(row.get('transit_score'))}")
     if state.get("max_tax") is not None:
         parts.append(f"tax {_money(row.get('tax_annual'))}/yr")
+    return parts
+
+
+def column_reason(row, state):
+    """A reason built only from columns, naming the hard criteria the listing meets. Used when no soft wish was
+    checked, or when the model's reason was dropped."""
+    parts = [f"{_money(row.get('list_price'))}, {_num(row.get('beds'))} bed, {_num(row.get('baths'))} bath "
+             f"{property_label(row).lower()}", *_asked_for(row, state)]
     dom = finite(row.get("days_on_market"))
     if dom is not None:
         parts.append("listed today" if dom == 0 else f"listed {dom:.0f} day{'s' if dom != 1 else ''} ago")
     return "; ".join(parts) + "."
+
+
+def column_reason_sold(row, state):
+    """column_reason for a sold home."""
+    parts = [f"{_money(row.get('price'))}, {_num(row.get('beds'))} bed, {_num(row.get('baths'))} bath "
+             f"{property_label(row).lower()}", f"sold {sold_day(row)}"]
+    diff = finite(row.get("diff_last"))
+    if diff is not None:
+        parts.append("at the asking price" if not diff else
+                     f"{_money(abs(diff))} {'over' if diff > 0 else 'under'} asking")
+    dom = finite(row.get("days_on_market"))
+    if dom is not None:
+        parts.append(f"{dom:.0f} day{'s' if dom != 1 else ''} to sell")
+    return "; ".join([*parts, *_asked_for(row, state)]) + "."

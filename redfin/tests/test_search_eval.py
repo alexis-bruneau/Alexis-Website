@@ -147,3 +147,39 @@ def test_scores_file_holds_no_listing_data():
     """The committed aggregate writer only reads counts: no MLS, address or quote keys."""
     source = harness.cmd_score.__code__.co_consts
     assert not any(isinstance(c, str) and c in ("address", "quote", "url") for c in source)
+
+
+# ---------------- the sold requests (D48) ----------------------------------------------------------------------------
+
+SOLD_REQS = json.loads(harness.REQUESTS_SOLD.read_text(encoding="utf-8"))["requests"]
+
+
+def test_sold_request_set_mix_ids_and_holdouts():
+    assert 20 <= len(SOLD_REQS) <= 30
+    ids = [r["id"] for r in SOLD_REQS]
+    assert len(set(ids)) == len(ids) and not set(ids) & {r["id"] for r in REQS}       # one judge cache, no clash
+    assert {r["category"] for r in SOLD_REQS} >= {"filters", "dates", "asking", "soft", "one_home", "market", "french",
+                                                   "off_topic", "unanswerable"}
+    assert sum(r["holdout"] for r in SOLD_REQS) >= 8
+    asked = {u for r in SOLD_REQS for t in r["turns"] for u in t["expect"].get("unanswerable", [])}
+    assert asked >= {"square_footage", "year_built", "sold_unavailable"}
+
+
+def test_sold_expectations_use_real_routes_keys_and_pass_their_own_comparison():
+    for r in SOLD_REQS:
+        for t in r["turns"]:
+            e = t["expect"]
+            assert e["route"] in route.ROUTES, r["id"]
+            for key in (*e["hard"], *e.get("any", {}), *e.get("range", {}), *e.get("optional", [])):
+                assert key in metrics.HARD_KEYS, (r["id"], key)
+            assert set(e.get("unanswerable", [])) <= set(criteria.SOLD_UNANSWERABLE)
+            assert e.get("focus") in (None, *criteria.SOLD_FOCUS_KINDS)
+            gold = criteria.empty_state("sold")
+            gold.update(e["hard"])
+            for key, (lo, hi) in e.get("range", {}).items():
+                gold[key] = hi
+            gold.update(soft=[{"text": w, "terms": []} for w in e.get("soft", [])], language=e.get("language", "en"),
+                        steering=["x"] if e.get("steering") else [], unanswerable=e.get("unanswerable", []),
+                        focus={"kind": e["focus"]} if e.get("focus") else None)
+            assert metrics.criteria_diff(gold, e) == [], r["id"]
+            assert criteria.normalise(gold, "sold")["sold_vs_ask"] == e["hard"].get("sold_vs_ask")

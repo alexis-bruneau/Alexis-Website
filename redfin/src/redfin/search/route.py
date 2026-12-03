@@ -22,13 +22,14 @@ A request that mixes steering, unanswerable or off-topic parts with real criteri
 attaches the fixed note for the rest. Identical requests on the same snapshot are answered from the result cache (engine.py), which
 is recorded as `cached`, not as a route.
 """
-from redfin.search.criteria import BOOL_KEYS, NUMBER_KEYS, empty_state, has_anchor
+from redfin.search.criteria import BOOL_KEYS, NUMBER_KEYS, SOLD_KEYS, empty_state, has_anchor
 
 MAX_RESULTS = 5
 
 PRE_SEARCH = ("command", "one_home", "home_answer", "market_stats", "off_topic", "clarify", "fair_housing",
               "unanswerable")
-SEARCH_KEYS = (*NUMBER_KEYS, *BOOL_KEYS, "ptypes", "sub_types", "areas", "soft", "school")
+SEARCH_KEYS = (*NUMBER_KEYS, *BOOL_KEYS, "ptypes", "sub_types", "areas", "soft", "school",
+               *SOLD_KEYS)       # absent from an active state
 ROUTES = ("ui_action", *PRE_SEARCH, "no_match", "filters_only", "few_matches", "rerank")
 
 

@@ -33,6 +33,7 @@
   <link rel="stylesheet" href="/static/css/map.css" />
   <link rel="stylesheet" href="/static/css/period.css" />
   <link rel="stylesheet" href="/static/css/v2.css" />
+  <link rel="stylesheet" href="/static/css/chat.css" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
   <link rel="stylesheet" href="/static/css/theme.css" />
@@ -50,6 +51,7 @@
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
   </svg>
 
   <!-- ─── Sold | Active ──────────────────────────────────── -->
@@ -111,6 +113,7 @@
 
     <button id="filterToggle"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>Filters</button>
     <button id="toggleListings" class="map-floating-btn"><svg class="ico" aria-hidden="true"><use href="#i-house"/></svg>Listings</button>
+    <button id="toggleChat" type="button" class="map-floating-btn chat-toggle"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg>Chat <span class="wip-tag">beta</span></button>
     <button id="toggleAreas" type="button" hidden><svg class="ico" aria-hidden="true"><use href="#i-pin"/></svg>Neighbourhoods</button>
 
     <div id="filterPanel">
@@ -197,6 +200,38 @@
       <div id="paginationControls" class="pagination-controls"></div>
     </div>
 
+    <!-- ═══ LISTING CHAT over the sales (work in progress, private: app/chat.py, static/js/chat.js, D48). Nothing loads until the password is accepted ═══ -->
+    <div id="chatPanel" class="chat-panel hidden" data-map="sold" aria-label="Sold homes chat">
+      <div id="chatLogin" class="chat-login">
+        <p class="chat-wip">Work in progress: this chat is being tested and is private for now.</p>
+        <form id="chatLoginForm" class="chat-login-form" autocomplete="off">
+          <label for="chatPassword">Password</label>
+          <input id="chatPassword" type="password" autocomplete="current-password" required />
+          <button type="submit">Open the chat</button>
+        </form>
+        <p id="chatGateNote" class="chat-gate-note" role="status"></p>
+      </div>
+      <div id="chatMain" class="chat-main" hidden>
+        <div class="chat-head">
+          <span class="chat-head-title">Sold homes chat <span class="wip-tag">beta</span></span>
+          <button type="button" id="chatUndo" hidden>Undo</button>
+          <button type="button" id="chatReset">Start over</button>
+          <button type="button" id="chatLogout" title="Log out of the chat">Log out</button>
+        </div>
+        <div class="chat-ctx"><span class="lab">Searching</span><span id="chatChips" class="chat-chips"></span></div>
+        <div id="chatThread" class="chat-thread" aria-live="polite"></div>
+        <div id="chatSelected" class="chat-selected" hidden></div>
+        <div id="chatSug" class="chat-sug"></div>
+        <form id="chatForm" class="chat-input">
+          <label for="chatBox" class="sr-only">Ask about sold homes</label>
+          <textarea id="chatBox" rows="1" maxlength="{{ chat_max_message }}" aria-describedby="chatCount" placeholder="Ask about homes sold in Ottawa"></textarea>
+          <span id="chatCount" class="chat-count">0/{{ chat_max_message }}</span>
+          <button type="submit" id="chatSend">Send</button>
+        </form>
+        <p class="chat-notice">Conversations are kept for 30 days to improve answers.</p>
+      </div>
+    </div>
+
     <!-- Neighbourhood summary table (desktop; phones use the Areas tab below the map) -->
     <div id="areasPanel" class="hidden" aria-label="All neighbourhoods">
       <button class="toolbar-btn" onclick="setView('insights')">
@@ -208,11 +243,14 @@
     <!-- Map + insights column -->
     <div id="mainPanel">
       <div id="map"></div>
+      <div id="chatMapBanner" class="chat-map-banner" hidden>Showing the chat's results <button type="button" id="chatMapExit">Back to my area</button></div>
+      <button type="button" id="chatBackPill" class="chat-back-pill">← Back to chat</button>
 
       <!-- ═══════════════════════════════════════════════════════ -->
       <!-- MOBILE TAB BAR (Insights | Listings)                     -->
       <!-- ═══════════════════════════════════════════════════════ -->
       <nav class="mobile-tab-bar" id="mobileTabBar" style="display:none;" aria-label="Views">
+        <button type="button" class="mobile-tab" data-tab="ask"><span class="m-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-chat"/></svg></span><span class="m-lbl">Ask</span></button>
         <button type="button" class="mobile-tab" data-tab="map"><span class="m-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg></span><span class="m-lbl">Map</span></button>
         <button type="button" class="mobile-tab" data-tab="areas" id="mobileAreasTab" hidden><span class="m-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-pin"/></svg></span><span class="m-lbl">Areas</span></button>
         <button type="button" class="mobile-tab" data-tab="listings"><span class="m-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-house"/></svg></span><span class="m-lbl">Listings</span><span class="m-badge" id="mListBadge" hidden></span></button>
@@ -333,6 +371,7 @@
     <script src="/static/js/neighbourhoods.js"></script>
   <script src="/static/js/period.js"></script>
   <script src="/static/js/v2.js"></script>
+  <script src="/static/js/chat.js"></script>
     <script>
       // Simple script to handle chart toggle UI state (logic in map.js)
       document.querySelectorAll('.chart-btn[data-metric]').forEach(btn => {

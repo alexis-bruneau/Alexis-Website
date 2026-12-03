@@ -6,10 +6,13 @@ FROM python:3.10-slim
 
 # PYTHONDONTWRITEBYTECODE: no .pyc files in the image.  PYTHONUNBUFFERED: print() shows in `docker logs` at once.
 # PIP_NO_CACHE_DIR: pip's download cache would only make the layer bigger.
+# MALLOC_ARENA_MAX: glibc otherwise gives each thread its own memory pool and keeps freed pages in them, so a
+# threaded pandas app grows with every data reload. Two pools bound that (D48; measured in docs/AZURE_DEPLOY.md).
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    MALLOC_ARENA_MAX=2
 
 WORKDIR /app
 

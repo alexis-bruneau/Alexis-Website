@@ -25,7 +25,7 @@ from redfin.analytics import neighbourhoods as nbh
 from redfin.analytics.active_filters import apply_active_filters, beds_mask, prepare_active_frame
 from redfin.analytics.property_types import property_group
 from redfin.analytics.sale_curve import sale_curve
-from redfin.analytics.sale_filters import apply_sale_filters
+from redfin.analytics.sale_filters import add_asking_diffs, apply_sale_filters
 
 # Windows consoles default to cp1252 and crash on the emoji in our log lines
 for _stream in (sys.stdout, sys.stderr):
@@ -43,13 +43,6 @@ CONTAINER_NAME = redfin_config.CONTAINER_NAME
 BASE_IMG_URL = redfin_config.PUBLIC_BLOB_URL
 SILVER_PREFIX = os.getenv("SILVER_PREFIX", "silver")  # e.g. SILVER_PREFIX=silver_v2 to preview a rebuilt silver
 
-# What the sold price is compared with: the final asking price when it sold, or the first asking price.
-# Each basis maps to a silver column (sold_vs_<basis>_list, in dollars).
-DIFF_BASES = ("last", "original")
-# A sold price more than 50% away from the asking price is almost always bad data (an asking price of $1 for
-# "contact agent", or a wrong sold price). Those listings get no difference rather than skewing the averages.
-MAX_PLAUSIBLE_DIFF_PCT = 50
-
 # DuckDB Setup
 con = duckdb.connect(database=":memory:")
 
@@ -62,20 +55,6 @@ def photo_url(blob):
     if blob in ("", "None", "nan"):
         return None
     return f"{BASE_IMG_URL}{blob}"
-
-def add_asking_diffs(df):
-    """Adds diff_<basis> ($) and diff_pct_<basis> (% over (+) / under (-) the asking price) for each basis.
-
-    The asking price is sold price minus the difference; the percentage is relative to it. Implausible
-    differences (see MAX_PLAUSIBLE_DIFF_PCT) are left empty."""
-    for basis in DIFF_BASES:
-        diff = pd.to_numeric(df[f"diff_{basis}"], errors="coerce").astype(float)
-        asking = df["price"] - diff
-        pct = pd.Series(np.where(asking > 0, diff / asking * 100, np.nan), index=df.index)
-        plausible = pct.abs() <= MAX_PLAUSIBLE_DIFF_PCT
-        df[f"diff_{basis}"] = diff.where(plausible)
-        df[f"diff_pct_{basis}"] = pct.where(plausible)
-
 
 def create_empty_view():
     """Empty 'properties' view so the API endpoints still work without data."""
@@ -329,7 +308,7 @@ def points():
 
 @app.route("/ottawa_map")
 def ottawa_map():
-    return render_template("ottawa_map.html")
+    return render_template("ottawa_map.html", chat_max_message=chat.MAX_MESSAGE)
 
 @app.route("/ottawa_active")
 def ottawa_active():
@@ -554,7 +533,10 @@ def filtered_points():
     The old body (top-level `center` and `radius_km`) still means a circle.
 
     At most MAX_SOLD_POINTS sales come back, the newest ones, and `truncated` says when some were left out. The summary
-    (counts, averages, months) is always computed over every sale that matches."""
+    (counts, averages, months) is always computed over every sale that matches.
+
+    "mls_in" (a list of at most MAX_MLS_IN MLS numbers) keeps only those sales: how the sold map's chat shows its results
+    (D48), like /active-points. It only narrows what the area and filters already give."""
     try:
         data = request.get_json(silent=True) or {}
         try:
@@ -562,6 +544,13 @@ def filtered_points():
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
         df = apply_sale_filters(select_area(sold_frame(), area), data.get("filters", {}))
+        # The sold chat's results (D48): only these sales. The MLS numbers come from the chat's own search, so this shows
+        # nothing a visitor could not already see on the map; it only narrows. Capped like the chat's own list.
+        mls_in = data.get("mls_in")
+        if mls_in is not None:
+            if not isinstance(mls_in, list) or len(mls_in) > MAX_MLS_IN:
+                return jsonify({"error": f"mls_in must be a list of at most {MAX_MLS_IN} MLS numbers"}), 400
+            df = df[df["mls"].astype(str).isin({str(m) for m in mls_in})]
 
         # ---------------- Response Preparation ----------------------------
 

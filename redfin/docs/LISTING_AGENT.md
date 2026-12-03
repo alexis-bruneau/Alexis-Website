@@ -5,6 +5,51 @@
 eval (`python -m redfin.search.eval`, 30 requests) ran on 2026-11-29 and met every target with Haiku (D36), and again
 on the current prompts on 2026-12-01 (D46); wish ranking in the chat is not on yet (recommended in D46). Section "Phase a as built" below lists where the build
 differs from this 2026-11-23 proposal; the proposal text is kept as written.**
+Streaming, as built (D47): not SSE and not the model's tokens; `/ask` with `"stream": true` sends one NDJSON progress
+line (chips, counts, "Checking N homes…") before the rerank call, then the checked answer.
+
+## The sold map's chat (2026-12-02, D48)
+
+The same agent over the homes that have sold, on `/ottawa_map`. Not the "phase 4" of the proposal below (no embeddings).
+
+| | Active (`map="active"`) | Sold (`map="sold"`) |
+|---|---|---|
+| Corpus | `data.build_corpus`, newest listing first | `data.build_sold_corpus`, most recent sale first |
+| Tables | `silver/active/*`, `property_location` | month files, `listing_features`, `listing_text`, `property_location`; active snapshot only to name areas |
+| Prompts | `criteria.SYSTEM`, `rerank.SYSTEM` | `criteria.SOLD_SYSTEM`, `rerank.SOLD_SYSTEM` |
+| Extra state | | `sold_after`, `sold_before`, `sold_within_months`, `sold_vs_ask` |
+| Same word, other meaning | price = asking; `max_dom` = days listed; price cut = lowered | price = sold; `max_dom` = days to sell; price cut = sold below the first ask |
+| One-home picks | cheapest, most_expensive, newest, longest_listed | cheapest, most_expensive, most_recent, longest_listed, biggest_drop_from_ask |
+| Card | asking price, days on market, price changes | sold price and date, asking price at sale, difference, days to sell |
+
+Code writes every sentence in both (`search/text.py`, EN and FR). "Visit", "buy" or "still for sale" on the sold map get
+a fixed reply (`unanswerable: sold_unavailable`). Periods count from the newest sale in the data. A search over months
+with few or no collected sales says so. Market figures are the same code on both.
+
+**Local use** (no Azure): `python -m redfin.search.cli pull` also writes the sold `listing_text` and `listing_features`.
+
+**Eval**: `search/eval/requests_sold.json` (30 requests, 36 turns, 9 held out) on the sold slice of the frozen snapshot.
+
+```bash
+python -m redfin.search.eval freeze-sold                      # once: adds the sold slice to the snapshot (no API)
+python -m redfin.search.eval estimate --map sold
+python -m redfin.search.eval run --map sold --allow-api --run-id sold-N
+python -m redfin.search.eval score sold-N                     # code checks; ranking scores only after `judge`
+python -m redfin.search.eval judge sold-N                     # prints the cost; --allow-api submits
+```
+
+Run `sold-3` (2026-12-02, Haiku 5.5, snapshot with sales to 2026-11-28), against the targets the active eval uses:
+
+| Target | Result |
+|---|---|
+| invented / filter violations = 0 | 0 / 0, met |
+| quote validity 100% | 100%, met |
+| correct route, all | 36/36, met |
+| criteria failures <= 1 | 1, met (SFR3: townhouse given as sub-type only; same 494 homes) |
+| precision@5, nDCG@5 >= 0.80 | **not measured** (no judge run) |
+
+Turns passing every check, by category: filters 3/3, dates 4/4, asking 3/3, soft 3/3, one_home 5/5, market 3/3, french
+2/3, chain 6/6, no_match 1/1, unanswerable 3/3, off_topic 1/1, fair_housing 1/1. Latency p50 2.0 s, p95 5.2 s.
 
 ## Questions about one home (2026-11-30, D41)
 
@@ -32,6 +77,11 @@ streaming.
   fails both times.
 - **Fails when**: any invented MLS or filter violation; criteria failures, route mismatches, language errors, bad quotes
   or errors above `scores/ci-baseline.json`.
+- **Two chats (D48)**: a changed active prompt (`criteria`, `rerank`, `answer`) runs the subset above against
+  `scores/ci-baseline.json`; a changed sold prompt (`criteria_sold`, `rerank_sold`) runs the sold subset
+  (`ci.CI_SOLD_IDS`: SF1, SD2, SD3, SA1, SW2, SC1, SH1, SM1, SFR1, SU3) against `scores/ci-baseline-sold.json`; both
+  when both changed or `run-evals` is set. One cap covers the run. Locally: `ci run --maps sold` (`active` by default;
+  `--write-baseline` writes only the maps named). Sold subset: estimate $0.0095, measured $0.0061; sold baseline all 0.
 - **Cost**: estimate $0.0165 per run, $0.033 worst case (every request retried); measured $0.015 to $0.021 (3 runs).
   Cap $0.10 (`--max-usd`): the estimate is checked first, and the run stops before a turn that would pass the cap (it can
   go over by at most one turn's cost, about $0.005).
@@ -43,7 +93,8 @@ streaming.
 1. Freeze the corpus to Azure (from the repo root, `.env` holding `AZURE_STORAGE_CONNECTION_STRING`; needs the local
    snapshot in `redfin/data/eval_snapshot/`):
    `python -m redfin.search.eval.ci publish-snapshot`. It creates the private container `redfin-eval` if missing,
-   uploads the 6 parquet files and `manifest.json` (never overwriting a blob), and sets the stored access policy
+   uploads the snapshot's parquet files (6, or 8 with the sold slice) and `manifest.json` (never overwriting a blob),
+   and sets the stored access policy
    `ci-read` (read only, 365 days).
 2. `python -m redfin.search.eval.ci make-sas --out eval_sas.txt` writes the SAS URL to that file (it is not printed).
 3. GitHub > the repository > Settings > Secrets and variables > Actions > New repository secret:
@@ -52,6 +103,13 @@ streaming.
    own monthly spend limit (console.anthropic.com > Settings > Workspaces / Limits), so a leak or a loop is bounded
    there too.
 5. Issues > Labels > New label: `run-evals`.
+
+**Sold snapshot files (D48).** The sold subset also reads `listing_text.parquet` and `listing_features.parquet`. After
+`freeze-sold`, run `python -m redfin.search.eval.ci publish-snapshot` again: it uploads the two new files beside the
+others and never overwrites one. Until then a PR that changes a sold prompt fails at the download step and says so. If
+the container was set up before, its `manifest.json` stays the old one; that is fine, CI checks the files' hashes
+against the baselines. A local snapshot with the sold slice makes code **older than D48** refuse `ci run` ("not the
+baseline's corpus"): run the CI eval from a branch that has D48.
 
 Until steps 3 and 4 are done, a prompt-changing PR fails at "Check the secrets are set" with the name of the missing
 secret. A PR that does not change a prompt passes without needing either. PRs from forks are skipped (they get no

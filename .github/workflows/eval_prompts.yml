@@ -4,8 +4,10 @@ name: Chat eval (prompt change)
 #   1. No API: compare llm.prompt_versions() on the PR head and on the merge base. Unchanged -> pass ("prompts unchanged"),
 #      unless the PR has the label run-evals.
 #   2. Download the frozen eval corpus from the private redfin-eval container (read-only SAS), check its hashes.
-#   3. Run the 10-request CI subset with Haiku, code checks only, capped at $0.10 (estimate first; abort over the cap).
-#   4. Compare with redfin/src/redfin/search/eval/scores/ci-baseline.json; the job summary shows the table.
+#   3. Run the 10-request CI subset of each chat whose prompts changed (active and / or sold, D48) with Haiku, code
+#      checks only, one $0.10 cap for the run (estimate first; abort over the cap).
+#   4. Compare with scores/ci-baseline.json (active) and scores/ci-baseline-sold.json (sold); the job summary shows
+#      one table per chat.
 # Never on push, never on a schedule. PRs from forks get no secrets and are skipped (pass).
 # Secrets (Settings > Secrets and variables > Actions): ANTHROPIC_API_KEY, EVAL_SNAPSHOT_SAS_URL. Setup and rollback:
 # redfin/docs/LISTING_AGENT.md, "Eval in CI". The log and summary hold ids, check names and counts only, never listing text.
@@ -99,13 +101,15 @@ jobs:
         if: steps.prompts.outputs.run == 'true'
         env:
           EVAL_SNAPSHOT_SAS_URL: ${{ secrets.EVAL_SNAPSHOT_SAS_URL }}
-        run: python -m redfin.search.eval.ci fetch-snapshot
+          MAPS: ${{ steps.prompts.outputs.maps }}
+        run: python -m redfin.search.eval.ci fetch-snapshot --maps "$MAPS"
 
-      - name: Run the CI subset and compare with the baseline (cap $0.10)
+      - name: Run the CI subsets and compare with their baselines (cap $0.10)
         if: steps.prompts.outputs.run == 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: python -m redfin.search.eval.ci run --max-usd 0.10 --base-versions ../base_versions.json
+          MAPS: ${{ steps.prompts.outputs.maps }}
+        run: python -m redfin.search.eval.ci run --maps "$MAPS" --max-usd 0.10 --base-versions ../base_versions.json
 
       - name: Delete the corpus from the runner
         if: always() && steps.prompts.outputs.run == 'true'

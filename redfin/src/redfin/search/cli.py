@@ -26,7 +26,8 @@ RERANK_FIXED = (700, 900)
 
 def estimate_turn(corpus, model=llm.HAIKU):
     """(criteria $, rerank $) for one turn, from the median card size. A guess, printed before any spend."""
-    card_tokens = sorted(len(c) * TOKENS_PER_CHAR for c in corpus.cards)[len(corpus.cards) // 2]
+    sample = corpus.cards[::20] if corpus.map == "sold" else corpus.cards        # sold cards render on demand
+    card_tokens = sorted(len(c) * TOKENS_PER_CHAR for c in sample)[len(sample) // 2]
     rerank_in = RERANK_FIXED[0] + SHORTLIST_SIZE * card_tokens
     crit = llm.usage_cost(llm.HAIKU, {"input_tokens": CRITERIA_TOKENS[0], "output_tokens": CRITERIA_TOKENS[1]})
     rer = llm.usage_cost(model, {"input_tokens": rerank_in, "output_tokens": RERANK_FIXED[1]})
@@ -69,6 +70,12 @@ def cmd_pull(args):
         path = data.LOCAL_DIR / data.SOLD_LOCAL
         tables["sold"].to_parquet(path, index=False)
         print(f"silver/*listed_properties.parquet: {len(tables['sold'])} rows -> {path}")
+    from redfin.storage import azure_store
+    for key, blob in data.SOLD_BLOBS.items():                 # the sold chat's detail tables (D48)
+        table = azure_store.read_parquet(blob)
+        path = data.LOCAL_DIR / data.local_name(blob)
+        table.to_parquet(path, index=False)
+        print(f"{blob}: {len(table)} rows -> {path}")
 
 
 def cmd_filters(args):

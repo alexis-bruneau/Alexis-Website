@@ -74,7 +74,8 @@ Rules:
 
 def evidence(corpus, row):
     """{"facts", "attributes", "description"} for one corpus row (a dict)."""
-    facts = [line for line in cards.render(row).split("\n") if not line.startswith("Description: ")]
+    render = cards.render_sold if corpus.map == "sold" else cards.render      # a sold home: no attribute table (D48)
+    facts = [line for line in render(row).split("\n") if not line.startswith("Description: ")]
     attributes = [label_line(label, value) for label, value in corpus.attributes.get(str(row.get("mls")), [])]
     return {"facts": "\n".join(facts), "attributes": "\n".join(attributes),
             "description": row.get("clean_description") or "(no description on the page)"}

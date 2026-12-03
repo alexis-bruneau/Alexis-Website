@@ -1,5 +1,7 @@
 /* ═══════════════════════════════════════════════════════════
    LISTING CHAT (work in progress, password-protected): /ask routes in app/chat.py, D35.
+   One script for both maps. #chatPanel[data-map="sold"] switches to the sold map's chat (D48): it asks with
+   "map": "sold", draws sale cards and drives the sold map through window.soldChatPage (map.js).
    The chat drives the map: an answer carries the matching MLS numbers, the filters and the home to highlight, and this
    file applies them through the page's own code (fetchActivePoints, the filter panel, highlightListing).
    One set of filters: the chat and the filter panel are two ways to edit it. Moving the area by hand (radius, Circle |
@@ -11,8 +13,10 @@
   const panel = $("chatPanel");
   if (!panel) return;
   const PHONE = window.matchMedia("(max-width: 900px), (max-height: 500px) and (orientation: landscape)");
-  const esc = (s) => escapeHtml(s);
-  const STORE = "qi-chat-v1";
+  const SOLD = panel.dataset.map === "sold";
+  const PAGE = SOLD ? window.soldChatPage : null;   // what only the sold page knows how to do (map.js)
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const STORE = SOLD ? "qi-chat-sold-v1" : "qi-chat-v1";   // one conversation per map in a tab
   const SESSION_STORE = "qi-chat-session-v1";   // a random id per tab, sent with every turn (chat telemetry, D44)
   const thread = $("chatThread"), chipsEl = $("chatChips"), sugEl = $("chatSug"), box = $("chatBox");
 
@@ -59,6 +63,39 @@
     let data = {};
     try { data = await res.json(); } catch (e) { /* not JSON */ }
     return { status: res.status, data };
+  }
+
+  // One turn in two steps (D47): with "stream": true a ranked search answers one JSON object per line, a "progress"
+  // line as soon as the filters are done (chips, counts, "Checking 40 homes…"), then the "final" answer or an "error".
+  // Every other turn sends the final line only; a refusal answers plain JSON with its status code, as before.
+  async function askTurn(body, onProgress) {
+    const res = await fetch("/ask", {
+      method: "POST", credentials: "same-origin", signal: S.controller ? S.controller.signal : undefined,
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, stream: true }),
+    });
+    if (!(res.headers.get("Content-Type") || "").includes("application/x-ndjson") || !res.body) {
+      let data = {};
+      try { data = await res.json(); } catch (e) { /* not JSON */ }
+      return { status: res.status, data };
+    }
+    const reader = res.body.getReader(), decoder = new TextDecoder();
+    let buffer = "", end = null;
+    const take = (line) => {
+      if (!line.trim()) return;
+      const { type, ...event } = JSON.parse(line);
+      if (type === "progress") onProgress(event);
+      else if (type === "final") end = { status: 200, data: event };
+      else if (type === "error") end = { status: 500, data: event };
+    };
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let i;
+      while ((i = buffer.indexOf("\n")) >= 0) { take(buffer.slice(0, i)); buffer = buffer.slice(i + 1); }
+    }
+    take(buffer + decoder.decode());
+    return end || { status: 0, data: {} };   // the stream broke before the answer
   }
 
   // ───────── panels: desktop side panel, phone Ask tab ─────────
@@ -201,7 +238,35 @@
   const money = (n) => (n == null ? "–" : fr() ? `${Math.round(n).toLocaleString("fr-CA")} $` : `$${Math.round(n).toLocaleString("en-CA")}`);
   const shortK = (n) => (fr() ? `${Math.round(n / 1000)} k$` : `$${Math.round(n / 1000)}K`);
 
+  // ───────── sale cards (sold map): the sold price large, the date, the difference from asking in words, days to sell ─────────
+  const MONTHS = { en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+    fr: ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juill.", "août", "sept.", "oct.", "nov.", "déc."] };
+  function saleDay(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+    if (!m) return "";
+    const d = Number(m[3]), month = MONTHS[fr() ? "fr" : "en"][Number(m[2]) - 1];
+    return fr() ? `${d} ${month} ${m[1]}` : `${month} ${d}, ${m[1]}`;
+  }
+  function vsAsking(diff) {
+    if (diff == null) return "";
+    if (!diff) return `<span class="vs flat">= ${fr() ? "au prix demandé" : "at asking"}</span>`;
+    const over = diff > 0, amount = money(Math.abs(diff));
+    const words = fr() ? `${amount} ${over ? "au-dessus du" : "sous le"} prix demandé` : `${amount} ${over ? "over" : "under"} asking`;
+    return `<span class="vs ${over ? "over" : "under"}">${over ? "▲" : "▼"} ${words}</span>`;
+  }
+  function saleCard(r, big) {
+    const photo = r.photo ? `<img src="${esc(r.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
+    const day = saleDay(r.sold_date), n = r.days_on_market;
+    const when = day ? `${fr() ? "Vendue le" : "Sold"} ${day}` : fr() ? "Vendue, date non indiquée" : "Sold, date not stated";
+    const took = n == null ? "" : fr() ? `${n} j pour vendre` : `${n} day${n === 1 ? "" : "s"} to sell`;
+    return `<button type="button" class="c-card sale${big ? " big" : ""}" data-mls="${esc(r.mls)}"><span class="ph">${photo}</span>
+      <span class="ci"><strong>${money(r.sold_price)}</strong><span class="sd">${when}</span>${vsAsking(r.diff_vs_ask)}
+      <span class="ad">${esc(r.address || "")}</span>
+      <span class="mt">${r.beds ?? "–"} ${fr() ? "ch." : "bd"} · ${r.baths ?? "–"} ${fr() ? "sdb" : "ba"}${took ? ` · ${took}` : ""}</span></span></button>`;
+  }
+
   function card(r, { big = false } = {}) {
+    if (SOLD) return saleCard(r, big);
     const cut = r.price_vs_original && r.price_vs_original < 0 ? `<span class="cut">▼ ${shortK(-r.price_vs_original)}</span>` : "";
     const up = r.price_vs_original && r.price_vs_original > 0 ? `<span class="upc">▲ ${shortK(r.price_vs_original)}</span>` : "";
     const photo = r.photo ? `<img src="${esc(r.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
@@ -230,11 +295,13 @@
       parts.push(`<dl class="facts">${p.home.facts.map((f) => `<div><dt>${esc(f.label)}</dt><dd>${esc(f.value)}</dd></div>`).join("")}</dl>`);
       parts.push(`<div class="row-btns"><a class="c-btn" href="${esc(r.url)}" target="_blank" rel="noopener">${fr() ? "Voir sur Redfin" : "View on Redfin"} ↗</a>`
         + `<button type="button" class="c-btn alt cm-only" data-go="map">${fr() ? "Voir sur la carte" : "Show on the map"}</button></div>`);
-      parts.push(`<p class="small">${fr() ? "Données de l'annonce au" : "Listing data as of"} ${esc(p.home.as_of || "")}.</p>`);
+      const dated = SOLD ? (fr() ? "Vendue le" : "Sold on") : fr() ? "Données de l'annonce au" : "Listing data as of";
+      parts.push(`<p class="small">${dated} ${esc(SOLD ? saleDay(p.home.as_of) : p.home.as_of || "")}.</p>`);
     } else if (p.results && p.results.length) {
       parts.push(p.results.slice(0, 5).map((r) => card(r)).join(""));
       // ranked: the map and list hold only the homes checked against the wish; otherwise every filter match
-      const n = p.ranked_mls ? p.ranked_mls.length : p.counts && p.counts.matched;
+      // (a sold search can match more than the map holds: then the buttons count what the list really has)
+      const n = p.ranked_mls ? p.ranked_mls.length : SOLD && p.matched_mls ? p.matched_mls.length : p.counts && p.counts.matched;
       if (n > p.results.length) parts.push(`<button type="button" class="c-link cd-only" data-go="listings">${fr() ? `Les ${n} dans la liste` : `All ${n} in the list`} →</button>`);
       if (n) parts.push(`<button type="button" class="c-btn cm-only" data-go="map">${fr() ? `Voir ${n} sur la carte` : `Show ${n} on the map`}</button>`);
     }
@@ -330,11 +397,11 @@
     scrollEnd();
   }
 
-  function renderChips() {
-    const chips = (S.chips || []);
+  function renderChips(list) {
+    const chips = list || S.chips || [];
     chipsEl.innerHTML = chips.length
       ? chips.map((c) => `<button type="button" class="chip" data-key="${esc(c.key)}"${c.index != null ? ` data-index="${c.index}"` : ""} title="${fr() ? "Retirer" : "Remove"}">${esc(c.label)} <span aria-hidden="true">×</span></button>`).join("")
-      : `<span class="none">${fr() ? "Tout Ottawa, à vendre" : "All of Ottawa, for sale"}</span>`;
+      : `<span class="none">${SOLD ? (fr() ? "Tout Ottawa, vendues" : "All of Ottawa, sold") : fr() ? "Tout Ottawa, à vendre" : "All of Ottawa, for sale"}</span>`;
   }
   function renderSuggestions(list) {
     S.sugs = list || [];
@@ -346,6 +413,18 @@
       note: "Work in progress. I can't help with mortgages, schools or legal questions, and I don't judge neighbourhoods by who lives there." },
     fr: { title: "Posez-moi vos questions sur les propriétés à vendre à Ottawa.", body: "Je cherche parmi les propriétés à vendre de cette carte et les ventes recueillies depuis juin 2025.", note: "En développement." },
   };
+  const SOLD_WELCOME = {
+    en: { title: "Ask me about homes sold in Ottawa.", body: "I search the sales on this map: sold price and date, the asking price and the days to sell. The pins and the list follow the chat.",
+      note: "Work in progress. Sales were collected mostly since June 2025, with some months missing. These homes have sold: they can't be visited or bought." },
+    fr: { title: "Posez-moi vos questions sur les propriétés vendues à Ottawa.", body: "Je cherche parmi les ventes de cette carte : prix et date de vente, prix demandé et jours pour vendre.",
+      note: "En développement. Ces propriétés sont vendues." },
+  };
+  const SOLD_STARTERS = [
+    { label: "Sold over asking", action: { type: "set", values: { sold_vs_ask: "over" } } },
+    { label: "Sold in the last 3 months", action: { type: "set", values: { sold_within_months: 3 } } },
+    { label: "Townhouses sold under $650k", action: { type: "set", values: { ptypes: ["Townhome"], max_price: 650000 } } },
+    { label: "Median sold price this year", message: "What's the median sold price in Ottawa this year?" },
+  ];
   const STARTERS = [
     { label: "3+ bedrooms under $700k", action: { type: "set", values: { beds_min: 3, max_price: 700000 } } },
     { label: "Homes with a price cut", action: { type: "set", values: { price_cut: true } } },
@@ -353,18 +432,20 @@
     { label: "Average sale price this year", message: "What's the average sale price in Ottawa this year?" },
   ];
   function welcomeHtml() {
-    const w = WELCOME[S.lang] || WELCOME.en;
+    const words = SOLD ? SOLD_WELCOME : WELCOME;
+    const w = words[S.lang] || words.en;
     return `<div class="bot welcome"><p class="ans">${esc(w.title)}</p><p>${esc(w.body)}</p><p class="small">${esc(w.note)}</p></div>`;
   }
   function welcome() {
     push({ who: "welcome" });
-    renderSuggestions(STARTERS);
+    renderSuggestions(SOLD ? SOLD_STARTERS : STARTERS);
   }
 
   // ───────── one turn ─────────
   // "it" is the home picked on the page, else the home the last answer was about (kept in S.home)
   function context() {
-    return { selected_mls: (typeof focusedMls !== "undefined" && focusedMls) || S.home || null, shown_mls: S.shown };
+    const picked = SOLD ? S.picked && S.picked.mls : typeof focusedMls !== "undefined" && focusedMls;
+    return { selected_mls: picked || S.home || null, shown_mls: S.shown };
   }
   async function send(body, { echo } = {}) {
     if (S.busy) return;
@@ -373,26 +454,47 @@
     if (echo) push({ who: "me", text: echo });
     const work = document.createElement("div");
     work.className = "sys working";
-    work.textContent = body.message ? (fr() ? "Je cherche…" : "Searching homes for sale…") : (fr() ? "Mise à jour…" : "Updating…");
+    work.setAttribute("role", "status");
+    const searching = fr() ? "Je cherche…" : SOLD ? "Searching sold homes…" : "Searching homes for sale…";
+    work.textContent = body.message ? searching : (fr() ? "Mise à jour…" : "Updating…");
     thread.appendChild(work);
     scrollEnd();
     $("chatSend").disabled = true;
     S.controller = new AbortController();
     try {
-      const { status, data } = await api("/ask", { ...body, state: S.state || {}, history: S.history.slice(-4), context: context(),
-        session_id: sessionId() });
+      const { status, data } = await askTurn({ ...body, ...(SOLD ? { map: "sold" } : {}), state: S.state || {},
+        history: S.history.slice(-4), context: context(), session_id: sessionId() }, (event) => showProgress(work, event));
       work.remove();
       if (status === 401) { started = false; showGate("login", "Your session ended. Enter the password again."); return; }
-      if (status !== 200) { push({ who: "sys", text: data.error || "I couldn't answer that. Your filters didn't change." }); renderSuggestions(S.sugs); return; }
+      if (status !== 200) {
+        renderChips();      // a progress line may have shown the new filters: back to the ones in use
+        push({ who: "sys", text: data.error || "I couldn't answer that. Your filters didn't change." });
+        renderSuggestions(S.sugs);
+        return;
+      }
       await applyAnswer(data, body);
     } catch (e) {
       work.remove();
+      renderChips();
       if (e.name !== "AbortError") push({ who: "sys", text: "I couldn't answer that. Your filters didn't change." });
     } finally {
       S.busy = false;
       S.controller = null;
       $("chatSend").disabled = false;
     }
+  }
+  // The filters are done and the slow ranking call is running: show the new chips and "Checking N homes for …" in the
+  // answer's place. Nothing is committed yet (state, undo, history, the map): that happens on the final answer, so the
+  // pins change once, from the old result straight to the ranked homes (D43).
+  function showProgress(work, event) {
+    renderChips(event.chips);
+    const ch = event.changes || {};
+    const chg = [...(ch.added || []).map((x) => `+ ${esc(x)}`), ...(ch.removed || []).map((x) => `− ${esc(x)}`)];
+    work.className = "bot checking";
+    work.innerHTML = `<p class="ans working">${esc(event.headline || "")}</p>`
+      + (chg.length ? `<div class="chg">${chg.join(" · ")}</div>` : "")
+      + `<p class="small">${event.language === "fr" ? "Je lis les descriptions des annonces…" : "Reading the listing descriptions…"}</p>`;
+    scrollEnd();
   }
   function sendMessage(text) {
     text = (text || "").trim();
@@ -421,6 +523,7 @@
     if (p.results && p.results.length && !aboutOne) S.shown = p.results.slice(0, 5).map((r) => r.mls);
     if (aboutOne) S.home = p.select_mls || S.home;
     else if (isSearch) S.home = null;
+    if (SOLD && isSearch && !aboutOne) pickSale(null);   // new results: the picked pin is forgotten
     if (p.route === "off_topic") S.history.pop();     // a blocked message is not sent back as context next turn
     else S.history.push({ role: "assistant", content: p.question || p.headline || "" });
     S.history = S.history.slice(-8);
@@ -429,6 +532,9 @@
     renderSuggestions(p.suggestions);
     $("chatUndo").hidden = !S.stack.length;
     if (isSearch) await showOnMap(p.state, p.ranked_mls || p.matched_mls);
+    if (SOLD && isSearch && !p.ranked_mls && p.counts && p.counts.matched > p.matched_mls.length) {
+      setDataStatus("limit", `The map and list show the newest ${p.matched_mls.length.toLocaleString()} of ${p.counts.matched.toLocaleString()} sales the chat found. The figures count only those.`);
+    }
     if (p.select_mls) focusHome(p.select_mls, p.results && p.results[0]);
     save();
   }
@@ -442,7 +548,10 @@
     for (let n = Math.min(lo || 1, 5); n <= top; n++) out.push(n);
     return out.length ? out : [5];
   }
-  function snapshot() { return JSON.stringify({ f: currentFilters(), c: [...selectedChanges].sort() }); }
+  function snapshot() {
+    return JSON.stringify(SOLD ? { f: currentFilters() } : { f: currentFilters(), c: [...selectedChanges].sort() });
+  }
+  const redraw = () => (SOLD ? fetchFilteredPoints() : fetchActivePoints());
   function applyPanel(state) {
     priceSlider.noUiSlider.set([state.min_price ?? MIN_PRICE, state.max_price ?? MAX_PRICE]);
     domSlider.noUiSlider.set([MIN_DOM, state.max_dom ?? MAX_DOM]);
@@ -466,16 +575,21 @@
     map.closePopup();
     map.removeLayer(circle);
     map.removeLayer(handle);
-    applyPanel(state);
+    if (SOLD) { PAGE.applyPanel(state, bedsList(state)); chatMap.panel = snapshot(); } else applyPanel(state);
     $("chatMapBanner").hidden = false;
-    await fetchActivePoints();
+    await redraw();
     fitToResults();
   }
   function fitToResults() {
-    const pts = (basePoints || []).filter((p) => p.latitude != null && p.longitude != null);
+    const pts = ((SOLD ? PAGE.points() : basePoints) || []).filter((p) => p.latitude != null && p.longitude != null);
     if (!pts.length) return;
     const bounds = L.latLngBounds(pts.map((p) => [p.latitude, p.longitude]));
     const pad = typeof visibleMapPadding === "function" ? visibleMapPadding(30) : { padding: [30, 30] };
+    // sold map: the open chat panel covers the left of the map too (visibleMapPadding only knows the list and the table)
+    if (SOLD && !PHONE.matches && isOpen() && pad.paddingTopLeft) {
+      const covered = panel.offsetLeft + panel.offsetWidth + 60;   // 60: half a price label past the panel's edge
+      pad.paddingTopLeft = [Math.max(pad.paddingTopLeft[0], covered), pad.paddingTopLeft[1]];
+    }
     map.fitBounds(bounds, { ...pad, maxZoom: 15 });
   }
   function endChatMap(note) {
@@ -486,9 +600,10 @@
     map.closePopup();
     if (areaMode !== "neighbourhood") { circle.addTo(map); handle.addTo(map); }
     if (note) push({ who: "sys", text: note });
-    fetchActivePoints();
+    redraw();
   }
   function focusHome(mls, result) {
+    if (SOLD) { PAGE.focus(mls, result); return; }
     const pt = (basePoints || []).find((p) => p.mls === mls);
     const lat = pt ? pt.latitude : result && result.latitude, lng = pt ? pt.longitude : result && result.longitude;
     if (lat != null && lng != null) map.setView([lat, lng], Math.max(map.getZoom(), 15));
@@ -535,7 +650,8 @@
       setTimeout(() => { map.invalidateSize(); openOnMap(row.dataset.mls); }, 250);
     } else openOnMap(row.dataset.mls);
   }
-  ["listingRows", "mobileListingRows"].forEach((id) => { const el = $(id); if (el) el.addEventListener("click", onRowPick); });
+  // The sold list's rows keep what they do without the chat: a click opens the sale's listing page
+  if (!SOLD) ["listingRows", "mobileListingRows"].forEach((id) => { const el = $(id); if (el) el.addEventListener("click", onRowPick); });
 
   // The filter panel changed by hand while the chat owns the map: tell the chat (free), then show the new result.
   function panelValues(prevSnap) {
@@ -558,7 +674,7 @@
     mls: () => chatMap.mls,
     panelMatches: () => !chatMap.panel || snapshot() === chatMap.panel,
     syncFromPanel: () => {
-      const values = panelValues(chatMap.panel);
+      const values = SOLD ? PAGE.panelValues(chatMap.panel) : panelValues(chatMap.panel);
       if (!values) { endChatMap(fr() ? "Carte revenue à vos filtres." : "The map is back to your own filters."); return; }
       chatMap.panel = snapshot();
       push({ who: "sys", text: fr() ? "Vous avez changé les filtres." : "You changed the filters." });
@@ -571,6 +687,14 @@
   $("chatMapExit").addEventListener("click", () => endChatMap(fr() ? "Carte revenue à votre secteur." : "The map is back to your own area. The chat's filters stay in its strip."));
 
   // "Selected: …" above the box: a pin, a list row or a chart dot picked while the chat is open; "this one" means it
+  // Sold map: a single-sale pin picks that home (map.js calls window._onSalePick)
+  function pickSale(pt) {
+    S.picked = pt;
+    const el = $("chatSelected");
+    el.hidden = !pt;
+    if (pt) el.innerHTML = `${fr() ? "Sélection" : "Selected"}: <b>${esc(pt.address || pt.mls)}</b> <button type="button" aria-label="Clear">×</button>`;
+  }
+  if (SOLD) window._onSalePick = pickSale;
   const prevSel = window._onSelectionChange;
   window._onSelectionChange = function () {
     if (typeof prevSel === "function") prevSel();
@@ -580,7 +704,10 @@
     el.hidden = false;
     el.innerHTML = `${fr() ? "Sélection" : "Selected"}: <b>${esc(pt.address || pt.mls)}</b> <button type="button" aria-label="Clear">×</button>`;
   };
-  $("chatSelected").addEventListener("click", (e) => { if (e.target.closest("button")) window.clearFocusedListing(); });
+  $("chatSelected").addEventListener("click", (e) => {
+    if (!e.target.closest("button")) return;
+    if (SOLD) pickSale(null); else window.clearFocusedListing();
+  });
 
   // ───────── undo, start over ─────────
   function undo() {
@@ -663,10 +790,11 @@
   thread.addEventListener("mouseover", (e) => {
     const c = e.target.closest(".c-card");
     if (!c || PHONE.matches) return;
+    if (SOLD) { PAGE.emphasise(c.dataset.mls); return; }
     const pt = (currentPoints || []).find((p) => p.mls === c.dataset.mls);
     setEmphasis("is-linked", pt ? [pt] : []);
   });
-  thread.addEventListener("mouseleave", () => setEmphasis("is-linked", []));
+  thread.addEventListener("mouseleave", () => (SOLD ? PAGE.emphasise(null) : setEmphasis("is-linked", [])));
 
   // ───────── restore the conversation of this tab ─────────
   load();

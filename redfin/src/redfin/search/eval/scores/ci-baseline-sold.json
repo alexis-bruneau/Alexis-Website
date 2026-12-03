@@ -1,0 +1,50 @@
+{
+ "about": "Sold chat CI eval baseline (D48): aggregates of the CI subset on master's prompts, code checks only, after the retry rule. No listing or message text.",
+ "made": "2026-12-02",
+ "model": "claude-haiku-5-5",
+ "ids": [
+  "SF1",
+  "SD2",
+  "SD3",
+  "SA1",
+  "SW2",
+  "SC1",
+  "SH1",
+  "SM1",
+  "SFR1",
+  "SU3"
+ ],
+ "prompt_versions": {
+  "criteria_sold": "bff9f8944a46",
+  "rerank_sold": "c5faef3f0c79"
+ },
+ "snapshot": {
+  "as_of": "2026-11-28",
+  "folder": "2026-11-28",
+  "rows": 10138,
+  "files": {
+   "listing_text.parquet": "a83c16e1facad6dc",
+   "listing_features.parquet": "75b831c72759c41d",
+   "sold__listed_properties.parquet": "1c5cc995241caa89",
+   "property_location.parquet": "416ec89f426d1cc1",
+   "active__listings.parquet": "a4f96ffb2643b31d"
+  }
+ },
+ "metrics": {
+  "criteria_failures": 0,
+  "route_mismatches": 0,
+  "language_errors": 0,
+  "invented": 0,
+  "filter_violations": 0,
+  "bad_quotes": 0,
+  "errors": 0,
+  "requests": 10,
+  "turns": 13,
+  "retried": 0,
+  "retry_skipped": 0,
+  "flaky_requests": 0,
+  "flaky_checks": 0
+ },
+ "failures": {},
+ "spend_usd": 0.00605
+}

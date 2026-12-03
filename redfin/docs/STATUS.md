@@ -5,6 +5,20 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **The listing chat on the sold map** (D48, branch `feature/sold-chat`, 2026-12-02, tested offline, with real Haiku and
+  in a browser; **not merged**, off in production like the active chat until its secrets are set): a Chat panel and an
+  Ask tab on `/ottawa_map` over 10,556 sales. Same engine, password, limits, budget and two-step answers; a sold prompt
+  of its own (periods, over / under asking, "these have sold"); sale cards (sold price, date, difference from asking,
+  days to sell); the pins follow the answer. `/ask` takes `"map": "sold"`; `chatturns` has a `map` column. Sold eval
+  `sold-3`: all code-graded targets met (1 criteria failure); **ranking quality not judged**. Both corpora loaded: about
+  525 MiB of 1 GiB.
+
+- **A ranked chat answer in two steps** (D47, branch `feature/chat-progress`, 2026-12-02, tested offline, with real Haiku
+  on the eval snapshot through the dev server and gunicorn, and in a browser; not merged): the page asks `/ask` with
+  `"stream": true`; on a ranked search the server sends a progress line (chips, match count, "Checking 40 of them for
+  “hot tub”…") as soon as the filters are done, then the answer. First line median 2.2 s instead of the whole turn
+  (final median 5.3 s, max 8.7 s; 5 ranked searches). The map changes once, on the answer. Without `"stream"` `/ask` is
+  unchanged. Whether Azure's ingress buffers the stream is not checked yet (docs/AZURE_DEPLOY.md, Part 8, step 6).
 - **Criteria fixes and phase b re-run** (D46, branch `fix/eval-drift`, 2026-12-01, real Haiku, not merged): a question
   about one home ("tell me about the cheapest one") no longer empties the search (it showed the cheapest home in all of
   Ottawa and cleared the filters), and "houses" means Single-family. Full phase b re-run on the current prompts (`haiku-3`):
@@ -231,6 +245,15 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 | Lot dimensions with a "Square Meters" unit are left out | `transform/details.py` | some are metres, some look like feet (D32); the area is still used when Lot Size Area is given |
 | No sold sales collected for 2026-03 to 2026-07, and 2026-08 is thin (187) | sold silver | the scraper did not run then; sales before 2025-06 are stray records. Market answers name the gap months (`search/stats.py`), and any "this year" figure leans on the other months |
 | Search cards are ~850 tokens, not the ~500 planned | `search/cards.py` | the full cleaned description plus the facts lines; a rerank call reads ~35k tokens ($0.0038 on Haiku). Trimming would cut cost but could hide evidence: decide with the phase b eval |
+| Sold chat: ranking quality is not measured | `search/eval` | only code checks ran. `python -m redfin.search.eval judge sold-3 --allow-api` (about $0.14), then `score sold-3`, gives precision@5 and nDCG@5 |
+| Sold chat: the first question after a start or a reload waits about 15-20 s with no progress line | `app/chat.py`, `search/data.py` | the sold corpus is built on that request (0.5 CPU). Options: build it after `/refresh-data` in the background (holds the memory even when nobody asks), or a "loading" line |
+| Web app memory has less room: about 525 MiB of 1 GiB with both chats loaded, 675 after 10 reloads in a row | `app/`, `Dockerfile` | each reload still grows the process a little (as before the sold chat). Watch the Container App's memory metric; 2 GiB is the fix if it climbs |
+| Sold chat areas come from today's active listings | `search/data.area_names` | sale rows carry only coordinates. An area with no active listing is matched by the City neighbourhood's name only |
+| Sold chat: the map shows at most the newest 3,000 matches | `search/engine.MAX_MAP` | the answer and a note on the map say so; the figures then cover only those |
+| A few sales have implausible prices (6 under $50,000 on 2026-12-02, probably leases) | sold silver | "cheapest sold home" can pick one; the sold map shows them too |
+| Rail-station distance is known for only 11% of sales | `property_location` | a "near a station" filter on sold homes drops the rest and says how many |
+| Answers about one sold home use the answer prompt written for homes for sale | `search/answer.py` | evidence is the sale card, features and description (no attribute table). No sold question set; `CHAT_ANSWERS` is off |
+| Active chat: result pins can sit under the open chat panel | `static/js/neighbourhoods.js` `visibleMapPadding` | it does not count the chat panel. Fixed for the sold map only (the active page was not to change) |
 | Chat limits and spend are counted in memory | `app/chat.py` | right for one worker and one replica (D24/D28); a restart resets the hourly, daily and $ counters and logs everyone out. The Anthropic Console spend limit is the hard cap |
 | Yes/no filters drop listings whose field is empty, even when the description states it | `search/retrieve.py` | "houses with pools": about 84 of 914 empty pool fields describe a private pool (2026-11-28 snapshot, rough regex). The note says "don't mention a pool" when it means the field is empty (D43) |
 | "Chat results" mode ends when the area is moved by hand | `static/js/chat.js` | the chat's filters stay in its strip; the next question searches all of Ottawa again. Neighbourhood mode switches to Circle while the chat owns the map |
