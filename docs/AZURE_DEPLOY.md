@@ -181,34 +181,34 @@ To change the token later: change the GitHub secret, then run **Deploy to Azure*
 until it gets a new revision). If `REFRESH_TOKEN` is missing from GitHub, the deploy still works (it prints a warning), the
 app refuses every refresh call, and the daily scrape stops at its first step with a message naming the missing secret.
 
-## Part 8: the listing chat's two secrets (only when you want the chat on the live site)
+## Part 8: the listing chat's API key (only when you want the chat on the live site)
 
-The chat on /ottawa_active (D35) is off until the Container App has a password and an Anthropic API key. Without them the
-page shows the Chat tab and answers "The chat is switched off" (503); the map is unaffected.
+The chat on /ottawa_active (D35) is for signed-in accounts (D51): sign-up, the email codes, Turnstile, the admin and
+the session key are set up in [ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md). The chat also needs an Anthropic API key; without
+it a signed-in user's typed question answers "The chat isn't set up on this server" (503); the map is unaffected.
 
 1. In the Anthropic Console, create an API key in a workspace with a spend limit (the one used for testing is fine).
-2. Make a chat password of 16 or more characters (a password manager, or the PowerShell line in Part 7).
-3. Store both as Container App secrets, then point two environment variables at them (Azure Cloud Shell or a terminal
-   logged in with `az login`; type the values only into this command, never into chat, a file or an issue):
+2. Store it as a Container App secret, then point the environment variable at it (Azure Cloud Shell or a terminal logged
+   in with `az login`; `read -rs` keeps it off the screen and out of the shell history):
 
    ```bash
-   az containerapp secret set -n ca-alexis-web -g rg-alexis-web \
-     --secrets "chat-password=<the password>" "anthropic-key=<the API key>"
-   az containerapp update -n ca-alexis-web -g rg-alexis-web \
-     --set-env-vars "CHAT_PASSWORD=secretref:chat-password" "ANTHROPIC_API_KEY=secretref:anthropic-key"
+   read -rsp "Anthropic API key: " KEY; echo
+   az containerapp secret set -n ca-alexis-web -g rg-alexis-web --secrets "anthropic-key=$KEY"; unset KEY
+   az containerapp update -n ca-alexis-web -g rg-alexis-web --set-env-vars "ANTHROPIC_API_KEY=secretref:anthropic-key"
    ```
 
-   The second command creates a revision with the chat on. **Later deploys keep both**: `deploy_azure.yml` runs
+   The second command creates a revision with the chat on. **Later deploys keep it**: `deploy_azure.yml` runs
    `az containerapp update --image ...`, which carries the existing environment variables into the new revision, and the
    secrets belong to the app, not to a revision.
-4. Optional limits (environment variables, same command, plain values): `CHAT_PER_HOUR` (30), `CHAT_PER_DAY` (100),
+3. Optional limits (environment variables, same command, plain values): `CHAT_PER_HOUR` (30), `CHAT_PER_DAY` (100),
    `CHAT_DAILY_USD` (1.00), `CHAT_CONCURRENCY` (2). `CHAT_RERANK=1` switches on wish ranking (the phase b eval met its targets on the current prompts, D46; to
    switch it off again: `--remove-env-vars CHAT_RERANK`, then run **Deploy to Azure**). `CHAT_ANSWERS=1`
    switches on answers to questions about one home (D41); leave it off until its evaluation meets the targets. A variable
    set this way creates a revision that gets no traffic until the next **Deploy to Azure** run (it pins the traffic to a
    named revision), so run that workflow afterwards.
-5. To switch the chat off: `az containerapp update -n ca-alexis-web -g rg-alexis-web --remove-env-vars CHAT_PASSWORD`.
-   To change the password: `secret set` again, then restart the active revision (everyone is logged out).
+4. To switch the chat's model calls off: `az containerapp update -n ca-alexis-web -g rg-alexis-web --remove-env-vars
+   ANTHROPIC_API_KEY`, then run **Deploy to Azure**. `CHAT_PASSWORD` is no longer read (D51); ACCOUNTS_SETUP.md step 7
+   removes it.
 
 ## Reading the Actions log
 

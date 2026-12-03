@@ -205,15 +205,17 @@
       <div id="paginationControls" class="pagination-controls"></div>
     </div>
 
-    <!-- ═══ LISTING CHAT (work in progress, private: app/chat.py, static/js/chat.js). Nothing loads until the password is accepted ═══ -->
+    <!-- ═══ LISTING CHAT (work in progress: app/chat.py, static/js/chat.js). For signed-in accounts (D51); nothing loads before ═══ -->
     <div id="chatPanel" class="chat-panel hidden" aria-label="Listing chat">
       <div id="chatLogin" class="chat-login">
-        <p class="chat-wip">Work in progress: this chat is being tested and is private for now.</p>
-        <form id="chatLoginForm" class="chat-login-form" autocomplete="off">
-          <label for="chatPassword">Password</label>
-          <input id="chatPassword" type="password" autocomplete="current-password" required />
-          <button type="submit">Open the chat</button>
-        </form>
+        <p class="chat-wip">Work in progress: this chat is being tested.</p>
+        <div id="chatSignIn" class="chat-signin" hidden>
+          <p class="chat-signin-title">Sign in to ask about listings</p>
+          <div class="chat-signin-actions">
+            <a class="chat-signin-btn" href="/account?next=/ottawa_active%23chat#signin">Sign in</a>
+            <a class="chat-signin-btn ghost" href="/account?next=/ottawa_active%23chat#signup">Create account</a>
+          </div>
+        </div>
         <p id="chatGateNote" class="chat-gate-note" role="status"></p>
       </div>
       <div id="chatMain" class="chat-main" hidden>
@@ -221,7 +223,7 @@
           <span class="chat-head-title">Listing chat <span class="wip-tag">beta</span></span>
           <button type="button" id="chatUndo" hidden>Undo</button>
           <button type="button" id="chatReset">Start over</button>
-          <button type="button" id="chatLogout" title="Log out of the chat">Log out</button>
+          <button type="button" id="chatLogout" title="Sign out">Sign out</button>
         </div>
         <div class="chat-ctx"><span class="lab">Searching</span><span id="chatChips" class="chat-chips"></span></div>
         <div id="chatThread" class="chat-thread" aria-live="polite"></div>
@@ -233,7 +235,7 @@
           <span id="chatCount" class="chat-count">0/{{ chat_max_message }}</span>
           <button type="submit" id="chatSend">Send</button>
         </form>
-        <p class="chat-notice">Conversations are kept for 30 days to improve answers.</p>
+        <p class="chat-notice">Signed in as <b id="chatWho"></b> · <a href="/account">Account</a> · Conversations are kept for 30 days to improve answers. <a href="/privacy">Privacy</a></p>
       </div>
     </div>
 

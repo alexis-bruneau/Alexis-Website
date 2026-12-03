@@ -348,10 +348,7 @@ body.map-theme .wip-tag { margin-left: 4px; padding: 0; background: transparent;
 body.map-theme .chat-panel { font-size: 14px; color: var(--ink); }
 body.map-theme .chat-login { padding: 16px; gap: 12px; }
 body.map-theme .chat-wip { padding: 12px; border-radius: 8px; background: var(--raised); border: 1px solid var(--line); color: var(--ink-2); line-height: 20px; }
-body.map-theme .chat-login-form { gap: 8px; }
-body.map-theme .chat-login-form label { font-size: 14px; font-weight: 600 !important; text-transform: none; letter-spacing: 0; color: var(--ink); }
-body.map-theme .chat-login-form input { border: 1px solid var(--control-line); border-radius: 8px; }
-body.map-theme :is(.chat-login-form button, .chat-input button, .c-btn) { border-radius: 8px; background: var(--accent); color: #ffffff; font-weight: 500 !important; }
+body.map-theme :is(.chat-input button, .c-btn) { border-radius: 8px; background: var(--accent); color: #ffffff; font-weight: 500 !important; }
 body.map-theme .chat-head { gap: 8px; padding: 8px 12px; border-bottom-color: var(--line); }
 body.map-theme .chat-head-title { font-weight: 600 !important; }
 body.map-theme .chat-head button { border: 1px solid var(--control-line); border-radius: 8px; padding: 4px 8px; color: var(--ink); font-weight: 500 !important; }

@@ -10,3 +10,4 @@ pyarrow
 shapely>=2.0
 azure-data-tables>=12.5
 anthropic==2.14.0   # the listing chat (app/chat.py -> redfin.search.llm); called only after a logged-in /ask turn
+azure-communication-email>=1.0,<2   # account codes (app/accounts.py, D51): sign-up and password reset emails

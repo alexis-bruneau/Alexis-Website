@@ -57,6 +57,14 @@ class RateLimiter:
             times.append(now)
             return 0
 
+    def undo(self, key):
+        """Takes back the latest counted request of `key` (a login that turned out right is not a failed try). Counting
+        first and taking back after means parallel tries are all counted while they are checked."""
+        with self._lock:
+            times = self._hits.get(key)
+            if times:
+                times.pop()
+
     def _sweep(self, now):
         """Once per window, forgets every key with nothing left inside it, so memory holds only recent visitors."""
         if now - self._swept < self.window:
