@@ -584,7 +584,8 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
     if map == "sold" and (gap := _gap_note(corpus, effective, lang)):
         notes.append(gap)
     route = routes.search_route(effective, found.matched)
-    rows = _rows(corpus, found.positions)
+    # row dicts are built only for the homes read (the shortlist, the results): a sold search can match 10,000+
+    positions = found.positions
     results, shortlist_size, ranked, unchecked = [], 0, False, False
     wishes = ", ".join(w["text"] for w in effective.get("soft") or [])
 
@@ -601,8 +602,8 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
             relaxed.append({"key": "relax_soft"})
             route = "filters_only"
         else:
-            order = sorted(range(len(rows)), key=lambda i: (-scores[rows[i]["_position"]], i))[:SHORTLIST_SIZE]
-            shortlist = [rows[i] for i in order]
+            order = sorted(range(len(positions)), key=lambda i: (-scores[positions[i]], i))[:SHORTLIST_SIZE]
+            shortlist = _rows(corpus, [positions[i] for i in order])
             shortlist_size = len(shortlist)
             if model_client is None:
                 raise RuntimeError("the rerank route needs a model client")
@@ -624,10 +625,11 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
                            for i, r in enumerate(shortlist[:MAX_PICKS], start=1)]
 
     if route == "filters_only":
-        results = [item(i, r, reason_of(r, effective)) for i, r in enumerate(rows[:MAX_PICKS], 1)]
+        results = [item(i, r, reason_of(r, effective))
+                   for i, r in enumerate(_rows(corpus, positions[:MAX_PICKS]), 1)]
     elif route == "few_matches":
         notes.append({"key": _key("few_unchecked", map), "n": found.matched, "wishes": wishes})
-        results = [item(i, r, reason_of(r, effective)) for i, r in enumerate(rows, 1)]
+        results = [item(i, r, reason_of(r, effective)) for i, r in enumerate(_rows(corpus, positions), 1)]
     real_relax = [r for r in relaxed if r["key"] != "relax_soft"]
     if real_relax and route != "no_match":
         notes.insert(0, {"key": "widened", "steps": real_relax})
@@ -650,7 +652,7 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
            "relaxed": [text.render(r, lang) for r in relaxed], "issues": issues, "as_of": corpus.as_of,
            "counts": {"searched": corpus.size, "with_text": corpus.stats.get("with_text"), "matched": found.matched,
                       "shortlist": shortlist_size, "unknown_dropped": found.unknown_dropped},
-           "matched_mls": [r["mls"] for r in rows[:MAX_MAP]], "select_mls": None,
+           "matched_mls": corpus.frame["mls"].iloc[positions[:MAX_MAP]].tolist(), "select_mls": None,
            "ranked_mls": [r["mls"] for r in results] if ranked else None,
            "suggestions": suggestions(route, effective if route != "no_match" else state, results, corpus, lang),
            "usage": records, "cost_usd": round(sum(r["usd"] for r in records), 6), "timings": timings,
