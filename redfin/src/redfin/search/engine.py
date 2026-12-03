@@ -40,6 +40,7 @@ import pandas as pd
 
 from redfin.search import answer as answers, cards, criteria, guard, llm as llm_mod, route as routes, stats, text
 from redfin.search.criteria import carried, has_anchor
+from redfin.search.percent import has_diff
 from redfin.search.relax import relax
 from redfin.search.rerank import SHORTLIST_SIZE, rerank
 from redfin.search.retrieve import fold, retrieve, sold_window
@@ -132,6 +133,8 @@ def chips(state, lang="en", map="active"):
             add("sold_dates", period)
         if state.get("sold_vs_ask"):
             add("sold_vs_ask", VS_ASK_LABELS[state["sold_vs_ask"]][fr])
+    if has_diff(state):                        # the size AND the basis: "≥10% under final ask"
+        add("diff_pct", text.diff_chip(state, map, lang))
     bl, bh = state.get("beds_min"), state.get("beds_max")
     beds = "ch." if fr else "beds"
     if bl is not None and bh is not None:
@@ -227,12 +230,13 @@ def suggestions(route, state, results, corpus, lang="en"):
     recent = {"label": L.get("recent"), "action": {"type": "set", "values": {"sold_within_months": 6}}}
     if route in ("filters_only", "few_matches", "rerank") and results:
         out = [{"label": L["first"], "action": {"type": "focus", "mls": results[0]["mls"]}}]
+        # "only over asking" / "only price cuts" would replace or contradict a percentage: not offered beside one
         if sold:
-            if not state.get("sold_vs_ask"):
+            if not state.get("sold_vs_ask") and not has_diff(state):
                 out.append({"label": L["over"], "action": {"type": "set", "values": {"sold_vs_ask": "over"}}})
             if _period_label(state, lang) is None:
                 out.append(recent)
-        elif not state.get("price_cut"):
+        elif not state.get("price_cut") and not has_diff(state):
             out.append({"label": L["cuts"], "action": {"type": "set", "values": {"price_cut": True}}})
         top = max(r["sold_price" if sold else "list_price"] or 0 for r in results)
         out.append({"label": L["cheaper"], "action": {"type": "cheaper", "reference_price": top}})
@@ -316,7 +320,9 @@ def resolve_home(corpus, state, focus, context):
         if kind == "most_recent":
             values = (sub["sold_date"] - pd.Timestamp("2000-01-01")).dt.days.astype("float64")
         elif kind == "biggest_drop_from_ask":
-            values = sub["diff_last"].astype("float64")
+            # after a percentage search "the biggest drop" is measured the same way: that basis, in percent
+            column = f"diff_pct_{base['diff_basis']}" if has_diff(base) else "diff_last"
+            values = sub[column].astype("float64")
             values = values.where(values < 0)          # only a home that sold below its asking price has a drop
         else:
             price = "price" if sold else "list_price"
@@ -346,7 +352,7 @@ def resolve_home(corpus, state, focus, context):
     return None, not_found, []
 
 
-def home_details(row, lang="en"):
+def home_details(row, lang="en", state=None):
     """The structured facts of one home and a one-paragraph description built from them (no model)."""
     fr = lang == "fr"
     f = cards.finite
@@ -367,6 +373,11 @@ def home_details(row, lang="en"):
             history += f", last change on {when}" if when else ""
     else:
         history = "aucun changement de prix" if fr else "no price change"
+    # a search on the last change also says what that change was
+    if state and has_diff(state) and state["diff_basis"] == "last" and (c := cards.price_change(row, "last")):
+        size, up = f"{text.money(abs(c['amount']), lang)} ({text.percent(abs(c['pct']), lang, 1)})", c["amount"] > 0
+        history += (f" ; au dernier changement, {'hausse' if up else 'baisse'} de {size}" if fr else
+                    f"; the last change was {size} {'up' if up else 'down'}")
     beds, baths = f(row.get("beds")), f(row.get("baths"))
     ptype = cards.property_label(row)
     if fr:
@@ -379,7 +390,7 @@ def home_details(row, lang="en"):
     return {"sentence": sentence, "facts": _home_facts(row, lang), "as_of": row.get("page_day") or row.get("as_of")}
 
 
-def home_details_sold(row, lang="en"):
+def home_details_sold(row, lang="en", state=None):
     """home_details for a sold home: the sale first (price, date, asking price, days to sell), then the same facts."""
     fr = lang == "fr"
     f = cards.finite
@@ -399,6 +410,23 @@ def home_details_sold(row, lang="en"):
         against = f", soit {money(abs(diff))} {'de plus' if diff > 0 else 'de moins'} que le prix demandé de {money(asking)}"
     else:
         against = f", {money(abs(diff))} {'over' if diff > 0 else 'under'} the asking price of {money(asking)}"
+    # after a percentage search: that percentage, against the basis asked about
+    asked = state["diff_basis"] if state and has_diff(state) else None
+    change = cards.price_change(row, asked, "sold") if asked else None
+    if change:
+        pct = text.percent(abs(change["pct"]), lang, 1)
+        if asked == "last":
+            against += f" ({pct})" if diff else ""
+        else:
+            size = f"{money(abs(change['amount']))} ({pct})"
+            if change["amount"]:
+                way = ("de plus" if change["amount"] > 0 else "de moins") if fr else (
+                    "over" if change["amount"] > 0 else "under")
+                against += (f" ; {size} {way} que le premier prix demandé de {money(first)}" if fr else
+                            f"; {size} {way} the first asking price of {money(first)}")
+            else:
+                against += (f" ; au premier prix demandé de {money(first)}" if fr else
+                            f"; at the first asking price of {money(first)}")
     head = f"{'Vendue' if fr else 'Sold for'} {money(price)}{when}{against}."
     beds, baths = f(row.get("beds")), f(row.get("baths"))
     ptype = cards.property_label(row)
@@ -457,8 +485,8 @@ def one_home(corpus, state, focus, context=None):
     if row is None:
         return {**base, "route": "clarify", "results": [], "question": question, "select_mls": None,
                 "home": None, "suggestions": buttons}
-    details = (home_details_sold if corpus.map == "sold" else home_details)(row, lang)
-    item = _result_item(1, row, details["sentence"], map=corpus.map)
+    details = (home_details_sold if corpus.map == "sold" else home_details)(row, lang, kept)
+    item = _result_item(1, row, details["sentence"], map=corpus.map, state=kept)
     return {**base, "route": "one_home", "results": [item], "question": None, "select_mls": item["mls"],
             "home": details, "summary": details["sentence"],
             "suggestions": suggestions("one_home", kept, [item], corpus, lang)}
@@ -487,7 +515,7 @@ def home_answer(corpus, model_client, message, previous, new_state, history=None
             earlier = earlier[:-1]
         reply, issues, record = answers.ask(model_client, corpus, row, message, earlier, lang)
         records = [record]
-    item = _result_item(1, row, reply["text"], map=corpus.map)
+    item = _result_item(1, row, reply["text"], map=corpus.map, state=previous)
     day = row.get("page_day") or row.get("as_of")
     if corpus.map == "sold":
         day = cards.iso_day(row.get("sold_date")) or day
@@ -500,8 +528,10 @@ def home_answer(corpus, model_client, message, previous, new_state, history=None
 
 # ---------------- search ---------------------------------------------------------------------------------------------
 
-def _result_item(rank, row, reason, quote="", reason_source="columns", wishes=None, map="active"):
+def _result_item(rank, row, reason, quote="", reason_source="columns", wishes=None, map="active", state=None):
     shared = {"quote": quote, "reason": reason, "reason_source": reason_source, "wishes_met": wishes or []}
+    if state and has_diff(state):       # the card shows the dollars and percent of the basis asked about
+        shared["change"] = cards.price_change(row, state["diff_basis"], map)
     if map == "sold":
         return {"rank": rank, **cards.facts_sold(row), **shared}
     return {"rank": rank, **cards.facts(row), **shared, "price_changes": cards.finite(row.get("price_changes")),
@@ -556,7 +586,7 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
     reason_of = cards.column_reason_sold if map == "sold" else cards.column_reason
 
     def item(rank, row, reason, *rest):
-        return _result_item(rank, row, reason, *rest, map=map)
+        return _result_item(rank, row, reason, *rest, map=map, state=state)
 
     key = ResultCache.key(state, corpus.as_of, rerank_model, allow_rerank, map) if cache is not None else None
     if key and (hit := cache.get(key)) is not None:

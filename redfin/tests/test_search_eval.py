@@ -149,13 +149,41 @@ def test_scores_file_holds_no_listing_data():
     assert not any(isinstance(c, str) and c in ("address", "quote", "url") for c in source)
 
 
+# ---------------- percentages (D50) ----------------------------------------------------------------------------------
+
+def test_the_percentage_requests_cover_both_maps_and_survive_the_cleanup():
+    sold = json.loads(harness.REQUESTS_SOLD.read_text(encoding="utf-8"))["requests"]
+    messages = {map: [t["message"] for r in reqs for t in r["turns"]] for map, reqs in (("active", REQS), ("sold", sold))}
+    assert "Show me a listing with a 20% drop" in messages["active"]                      # the two reported sentences
+    assert "Show me a place that sold for 10% under asking in Orleans, that had a pool" in messages["sold"]
+    for map, reqs in (("active", REQS), ("sold", sold)):
+        turns = [t for r in reqs if r["category"] == "percent" for t in r["turns"]]
+        assert {t["expect"].get("language") for t in turns} == {None, "fr"}
+        assert {t["expect"]["hard"].get("diff_basis") for t in turns} >= {"last", "original"}
+        assert {t["expect"]["hard"].get("diff_direction") for t in turns} >= {"down", "up"}
+        for t in turns:
+            hard = t["expect"]["hard"]
+            kept = criteria.normalise(hard, map)
+            assert all(kept[key] == value for key, value in hard.items()), t["message"]  # a gold the code would keep
+
+
+def test_the_recorder_cleans_criteria_like_the_engine():
+    class Inner:
+        def call(self, **kwargs):
+            return {"price_cut": True, "diff_min_pct": 20, "diff_direction": "down"}, {}
+
+    rec = harness.Recorder(Inner())
+    rec.call(purpose="criteria", system=criteria.SYSTEM)
+    assert rec.criteria["diff_min_pct"] == 20 and rec.criteria["price_cut"] is None
+
+
 # ---------------- the sold requests (D48) ----------------------------------------------------------------------------
 
 SOLD_REQS = json.loads(harness.REQUESTS_SOLD.read_text(encoding="utf-8"))["requests"]
 
 
 def test_sold_request_set_mix_ids_and_holdouts():
-    assert 20 <= len(SOLD_REQS) <= 30
+    assert 20 <= len(SOLD_REQS) <= 40                                  # 30 of D48 plus the percentage ones (D50)
     ids = [r["id"] for r in SOLD_REQS]
     assert len(set(ids)) == len(ids) and not set(ids) & {r["id"] for r in REQS}       # one judge cache, no clash
     assert {r["category"] for r in SOLD_REQS} >= {"filters", "dates", "asking", "soft", "one_home", "market", "french",

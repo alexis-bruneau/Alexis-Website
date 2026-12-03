@@ -11,6 +11,7 @@ import re
 from datetime import date
 
 from redfin.search import llm
+from redfin.search.percent import DIFF_CHOICES, DIFF_KEYS, DIFF_NUMBERS, has_diff
 from redfin.search.stats import METRICS, PERIODS
 
 PTYPES = ["Condo", "Townhome", "Single-family", "Multi-family"]          # analytics.property_types groups (map buttons)
@@ -21,7 +22,8 @@ SOLD_UNANSWERABLE = [*UNANSWERABLE[:-1], "sold_unavailable", "other"]    # the s
 
 NUMBER_KEYS = {"min_price": int, "max_price": int, "beds_min": int, "beds_max": int, "baths_min": float,
                "max_dom": int, "max_tax": int, "max_fee": int, "min_parking": int, "min_stories": int,
-               "max_stories": int, "max_rail_km": float, "min_walk_score": int, "min_transit_score": int}
+               "max_stories": int, "max_rail_km": float, "min_walk_score": int, "min_transit_score": int,
+               "diff_min_pct": float, "diff_max_pct": float}
 BOOL_KEYS = ("garage", "basement_finished", "pool", "fireplace", "price_cut")
 FOCUS_KINDS = ["none", "selected", "shown_rank", "cheapest", "most_expensive", "newest", "longest_listed", "address"]
 COMMANDS = ["none", "undo", "start_over"]
@@ -30,6 +32,10 @@ LANGUAGES = ["en", "fr"]
 TURN_KEYS = ("market", "focus", "command", "clarify", "off_topic", "home_question")
 LIST_KEYS = ("ptypes", "sub_types", "areas", "steering", "unanswerable")
 TEXT_KEYS = ("school", "clarify")
+
+# HOW MUCH a price differs (D50, fields in percent.py): the size is two numbers in NUMBER_KEYS, the direction and basis
+# are words ("none" on the wire). These are the flags that can say the same thing as a percentage: sold_vs_ask value / price_cut -> the direction it means
+FLAG_DIRECTION = {"over": "up", "under": "down", "at": "at", True: "down"}
 
 # The sold map's chat (D48) has its own fields. They exist only in a sold state, so the active state, schema and prompt
 # are untouched: an active search can never be filtered by one, and normalise() drops them from an active state.
@@ -48,6 +54,7 @@ SOLD_FOCUS_KINDS = ["none", "selected", "shown_rank", "cheapest", "most_expensiv
 def empty_state(map="active"):
     state = {k: None for k in NUMBER_KEYS}
     state.update({k: None for k in BOOL_KEYS})
+    state.update({k: None for k in DIFF_CHOICES})
     state.update({k: [] for k in LIST_KEYS})
     state.update({k: None for k in TEXT_KEYS})
     state["soft"] = []
@@ -90,6 +97,7 @@ def schema():
                   "properties": {"kind": {"type": "string", "enum": FOCUS_KINDS}, "rank": {"type": "integer"},
                                  "address": {"type": "string"}}},
         "command": {"type": "string", "enum": COMMANDS},
+        **{k: {"type": "string", "enum": ["none", *values]} for k, values in DIFF_CHOICES.items()},
         "off_topic": {"type": "boolean"},
         "home_question": {"type": "boolean"},
         "language": {"type": "string", "enum": LANGUAGES},
@@ -110,6 +118,7 @@ def to_wire(state, map="active"):
                                      "sold_vs_ask": state.get("sold_vs_ask") or "none"}
     return {
         **sold,
+        **{k: state.get(k) or "none" for k in DIFF_CHOICES},
         "numbers": [{"field": k, "value": state[k]} for k in _number_fields(map) if state.get(k) is not None],
         "flags": [{"field": k, "value": state[k]} for k in BOOL_KEYS if state.get(k) is not None],
         **{k: list(state.get(k) or []) for k in (*LIST_KEYS, "soft")},
@@ -132,6 +141,8 @@ def from_wire(raw, map="active"):
     for pair in raw.get("numbers") or []:
         if isinstance(pair, dict) and pair.get("field") in _number_fields(map):
             out[pair["field"]] = pair.get("value")
+    for key in DIFF_CHOICES:
+        out[key] = raw.get(key) if raw.get(key) != "none" else None
     if map == "sold":
         out["sold_after"] = raw.get("sold_after") or None
         out["sold_before"] = raw.get("sold_before") or None
@@ -177,6 +188,23 @@ numbers: a list of {field, value}, one per number the buyer asked for (leave a f
 - min_walk_score, min_transit_score: 0-100 ("very walkable" -> min_walk_score 70).
 flags: a list of {field, value} for garage, basement_finished, pool, fireplace, price_cut: true when required, false
 only when the buyer says they do NOT want it; leave out otherwise. price_cut = only homes whose asking price was lowered.
+Percentages (HOW MUCH an asking price changed). When the buyer gives a size in percent ("a 20% drop", "reduced by at
+least 10%", "baisse de 10 %"), fill the three below and leave price_cut out (the percentage replaces it):
+- numbers diff_min_pct / diff_max_pct, always positive: "10%", "at least 10%", "10% or more", "over 10%", "au moins 10 %"
+  -> diff_min_pct 10. "at most 10%", "up to 10%", "less than 10%", "au plus 10 %" -> diff_max_pct 10. "between 5 and
+  10%" -> 5 and 10. "around 10%", "about 10%", "environ 10 %" -> diff_min_pct 8 and diff_max_pct 12.
+- diff_direction: "down" (drop, cut, reduced, lowered, below, under, "baisse", "réduit"), "up" (increase, raised, above,
+  "hausse", "augmenté"), "none" when it can be either ("a price change of 5% or more").
+- diff_basis: "original" = today's asking price against the FIRST asking price. Use it when no basis is named ("20% drop",
+  "reduced by 20%", "10% under asking", "below the original price", "since it was listed"). "last" = only the most recent
+  price change ("at the last change", "since the last update / change / reduction", "depuis la dernière baisse").
+With no percentage, diff_direction and diff_basis are "none" and price_cut is the flag above. A percentage of anything
+else (a down payment, an interest rate, a commission) is not a price change: leave these out.
+Follow-ups: "make it 15%" -> diff_min_pct 15 and no diff_max_pct, same direction and basis. "since the last change
+instead" -> diff_basis "last", same numbers and direction ("since it was listed instead" -> "original"). When
+previous_state has a percentage, keep it unless the buyer changes or removes it.
+In a market question the percentage is about what homes SOLD for: "under asking" / "over asking" -> diff_basis "last"
+(the asking price when it sold); a "price drop" or "below the original price" -> "original".
 Other fields ([] or "" when not asked for):
 - ptypes: Condo, Townhome, Single-family, Multi-family. "house(s)" / "maison(s)" as the kind of home wanted ->
   Single-family. sub_types: only when the buyer names one (e.g. "semi-detached";
@@ -192,8 +220,8 @@ Other fields ([] or "" when not asked for):
 - market: asked = true ONLY when this message asks for statistics about homes that SOLD (average or median sale price,
   how many sold, days on market, sold over/under asking); otherwise asked = false. metrics from: average_price,
   median_price, count, median_days_on_market, sold_vs_asking. period: this_year (default), last_year, last_12_months,
-  last_6_months, last_3_months, this_month, last_month, all_time. For a market question, the type, bedrooms, price and areas fields
-  hold ONLY what the question itself names ("in Ottawa" or no place = no areas); keep the previous search's filters
+  last_6_months, last_3_months, this_month, last_month, all_time. For a market question, the type, bedrooms, price, areas
+  and percentage fields hold ONLY what the question itself names ("in Ottawa" or no place = no areas); keep the previous search's filters
   only when it says "there", "these", "same" or "like this".
 - unanswerable: things the data cannot answer: square_footage (home size in sq ft), year_built (age of the home),
   commute_time, market_forecast (predictions, "will prices drop", "is it a good time to buy"), other.
@@ -252,7 +280,7 @@ def extract(model_client, message, state=None, history=None, model=llm.HAIKU, ro
                                     user=build_user(message, state, history, selected, map, as_of),
                                     schema=sold_schema() if sold else schema(), max_tokens=3000, effort="low",
                                     route=route)
-    return normalise(from_wire(raw, map), map), record
+    return settle_diff(normalise(from_wire(raw, map), map), state, map), record
 
 
 # ---------------- normalisation (pure) -----------------------------------------------------------------------------
@@ -292,6 +320,64 @@ def _normalise_sold(state, raw):
     months = _number(raw.get("sold_within_months"), int)
     state["sold_within_months"] = None if not months or after or before else min(months, MAX_SOLD_MONTHS)
     state["sold_vs_ask"] = raw.get("sold_vs_ask") if raw.get("sold_vs_ask") in SOLD_VS_ASK else None
+
+
+def _normalise_diff(state, raw):
+    """The percentage fields. A size is positive: a negative one counts as that much down, never as nothing (a silently
+    dropped percentage answers a different question). 0 is no size. Direction and basis that were left out come from the
+    wording the state does hold ("under asking" -> down, against the asking price when it sold), and a drop that names
+    no basis is measured from the first asking price."""
+    signed_down = False
+    for key in DIFF_NUMBERS:
+        value = raw.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value < 0:
+            state[key], signed_down = float(-value), True
+        if state[key] is not None and not 0 < state[key] < float("inf"):
+            state[key] = None
+    low, high = state["diff_min_pct"], state["diff_max_pct"]
+    if low is not None and high is not None and low > high:
+        state["diff_min_pct"], state["diff_max_pct"] = high, low
+    for key, values in DIFF_CHOICES.items():
+        state[key] = raw.get(key) if raw.get(key) in values else None
+    if not has_diff(state):
+        state.update({k: None for k in DIFF_CHOICES})
+        return
+    vs_ask = state.get("sold_vs_ask") if state.get("sold_vs_ask") in ("over", "under") else None
+    if state["diff_direction"] is None:
+        if vs_ask:
+            state["diff_direction"] = FLAG_DIRECTION[vs_ask]
+        elif signed_down or state.get("price_cut") is True:
+            state["diff_direction"] = "down"
+    if state["diff_basis"] is None:
+        state["diff_basis"] = "last" if vs_ask else "original"
+
+
+def settle_diff(state, previous=None, map="active"):
+    """One wording, one filter: a flag that restates the percentage is dropped from what the MODEL returned. Without
+    this a "20% drop" would also require the last change to be a cut. Buttons and the filter panel add filters on
+    purpose and do not come through here (apply_action).
+
+    On a sold search, or a market question (which is about sales on either map), "under/over asking" restates a "last"
+    percentage and "price cut" (sold below the first ask) an "original" one; the other pairs say different things and
+    both stay. On homes for sale "price cut" restates any percentage. When the percentage did not change this turn, a
+    flag that was already beside it stays, and a new one that contradicts it ("over asking instead") replaces it."""
+    if not has_diff(state):
+        return state
+    state = dict(state)
+    previous = previous or {}
+    unchanged = all(previous.get(k) == state.get(k) for k in DIFF_KEYS)
+    if map == "sold" or state.get("market"):
+        flag = {"last": "sold_vs_ask", "original": "price_cut"}[state["diff_basis"]]
+    else:
+        flag = "price_cut"
+    value = state.get(flag)
+    if value is None or value is False:
+        return state
+    if not unchanged:
+        state[flag] = None
+    elif previous.get(flag) != value and state["diff_direction"] not in (None, FLAG_DIRECTION[value]):
+        state.update({k: None for k in DIFF_KEYS})
+    return state
 
 
 def normalise(raw, map="active"):
@@ -353,6 +439,7 @@ def normalise(raw, map="active"):
             state[key] = min(state[key], 100)
     if map == "sold":
         _normalise_sold(state, raw)
+    _normalise_diff(state, raw)
     return state
 
 
@@ -380,7 +467,8 @@ def apply_action(state, action, reference_price=None, map="active"):
         {"type": "set", "values": {...}}   set filters (the map's filter panel, or a clarify button)
         {"type": "restore"}                search the given state again (undo: the client sends the old state)
     On the sold map the sold-only fields can be set and removed too ({"type": "remove", "key": "sold_dates"} drops
-    the period). Raises ValueError for an unknown action."""
+    the period). {"type": "remove", "key": "diff_pct"} drops the percentage (size, direction and basis together).
+    Raises ValueError for an unknown action."""
     state = carried(normalise(copy.deepcopy(state), map))
     sold_keys = SOLD_KEYS if map == "sold" else ()
     kind = (action or {}).get("type")
@@ -390,7 +478,8 @@ def apply_action(state, action, reference_price=None, map="active"):
         values = action.get("values")
         if not isinstance(values, dict):
             raise ValueError("set needs values")
-        allowed = set(NUMBER_KEYS) | set(BOOL_KEYS) | {"ptypes", "sub_types", "areas"} | set(sold_keys)
+        allowed = (set(NUMBER_KEYS) | set(BOOL_KEYS) | set(DIFF_CHOICES) | {"ptypes", "sub_types", "areas"}
+                   | set(sold_keys))
         unknown = set(values) - allowed
         if unknown:
             raise ValueError(f"unknown filter {sorted(unknown)[0]!r}")
@@ -399,7 +488,13 @@ def apply_action(state, action, reference_price=None, map="active"):
             values = {**values, **{k: None for k in SOLD_DATE_KEYS}}
         elif any(values.get(k) for k in SOLD_DATE_KEYS):
             values = {**values, "sold_within_months": None}
-        return carried(normalise({**state, **values}, map))
+        # the same for "over / under asking" and a percentage against that price
+        if values.get("sold_vs_ask") is not None and state.get("diff_basis") == "last":
+            values = {**{k: None for k in DIFF_KEYS}, **values}
+        out = normalise({**state, **values}, map)
+        if any(k in values for k in DIFF_KEYS):
+            out = settle_diff(out, state, map)
+        return carried(out)
     if kind == "cheaper":
         base = state["max_price"] or reference_price
         if not base:
@@ -419,6 +514,8 @@ def apply_action(state, action, reference_price=None, map="active"):
             state.update({k: None for k in (*SOLD_DATE_KEYS, "sold_within_months")})
         elif key in LIST_KEYS or key == "soft":
             state[key] = []
+        elif key == "diff_pct":
+            state.update({k: None for k in DIFF_KEYS})
         elif key == "price":
             state["min_price"] = state["max_price"] = None
         elif key == "beds":
@@ -467,7 +564,22 @@ never from any other date. Use EITHER sold_within_months OR the two dates, never
 
 sold_vs_ask: "over" for homes that sold above their asking price ("over asking", "above list", "bidding war", "au-dessus
 du prix demandé"), "under" for below it ("under asking", "less than asked", "sous le prix demandé"), "at" for exactly the
-asking price, else "none". It compares the sold price with the asking price when the home sold.
+asking price, else "none". It compares the sold price with the asking price when the home sold. Use it only when no
+percentage is given.
+
+PERCENTAGES (HOW MUCH the sold price differs from an asking price). When the visitor gives a size in percent ("10% under
+asking", "a 20% drop", "5 % au-dessus du prix demandé"), fill the three below:
+- numbers diff_min_pct / diff_max_pct, always positive: "10%", "at least 10%", "10% or more", "over 10%", "au moins 10 %"
+  -> diff_min_pct 10. "at most 10%", "up to 10%", "less than 10%", "within 10%", "au plus 10 %" -> diff_max_pct 10.
+  "between 5 and 10%" -> 5 and 10. "around 10%", "about 10%", "environ 10 %" -> diff_min_pct 8 and diff_max_pct 12.
+- diff_direction: "down" (under, below, drop, cut, reduced, "sous", "baisse"), "up" (over, above, increase, "au-dessus",
+  "hausse"), "none" when it can be either ("within 5% of asking").
+- diff_basis: "last" = against the asking price WHEN IT SOLD: "under asking", "over asking", "below list", and anything
+  "since the last change / update / reduction". "original" = against the FIRST asking price: "under the original / first
+  asking price", and a "drop", "price cut" or "reduced by" that names no basis ("a 20% drop").
+The percentage replaces the field that says the same thing: with diff_basis "last" sold_vs_ask is "none"; with
+diff_basis "original" leave price_cut out. With no percentage, diff_direction and diff_basis are "none". A percentage of
+anything else (a down payment, an interest rate, a commission) is not a price difference: leave these out.
 
 numbers: a list of {field, value}, one per number the visitor asked for (leave a field out when not asked):
 - min_price, max_price: the SOLD price in CAD dollars ("under 650k" -> max_price 650000; "around 500k" -> 450000-550000).
@@ -492,8 +604,8 @@ Other fields ([] or "" when not asked for):
 - school: a school NAME the home should be near. Schools are used for distance only.
 - soft: wishes that need the listing's description to judge (e.g. "renovated kitchen", "big backyard", "hot tub",
   "in-law suite"). One entry per wish: text = the wish in English, terms = 3-8 English words or short phrases a listing
-  description would use for it. Translate French wishes to English. A period, a price compared with asking and a number
-  of days are never wishes.
+  description would use for it. Translate French wishes to English. A period, a price compared with asking, a percentage
+  and a number of days are never wishes.
 - steering: words asking to rank by protected or demographic grounds or proxies: safety, crime, "family-friendly",
   "good/best schools" (school quality), religion, ethnicity, age of neighbours, "nice people". Copy the visitor's words.
   Never also put these in soft or school.
@@ -502,9 +614,9 @@ Other fields ([] or "" when not asked for):
   metrics from: average_price, median_price, count, median_days_on_market, sold_vs_asking. period: this_year (default),
   last_year, last_12_months, last_6_months, last_3_months, this_month, last_month, all_time. When the question names a
   period that list cannot say (a season, a named month, an older year, two dates), set sold_after and sold_before too.
-  For a market question, the type, bedrooms, price, areas and period fields hold ONLY what the question itself names ("in
-  Ottawa" or no place = no areas); keep the previous search's filters only when it says "there", "these", "same" or
-  "like this".
+  For a market question, the type, bedrooms, price, areas, percentage and period fields hold ONLY what the question
+  itself names ("in Ottawa" or no place = no areas); keep the previous search's filters only when it says "there",
+  "these", "same" or "like this".
 - unanswerable: things the data cannot answer: square_footage (home size in sq ft), year_built (age of the home),
   commute_time, market_forecast (predictions, "will prices drop", "is it a good time to sell"), sold_unavailable (the
   visitor wants to visit, buy, make an offer on or find homes still for sale: these have sold), other. When such a
@@ -538,6 +650,9 @@ Follow-up words:
   there is none, and no dates.
 - "cheaper": as above. "more expensive": min_price = 110% of the previous min_price, or leave the search unchanged when
   there is none.
+- A percentage in previous_state stays unless the visitor changes or removes it. "make it 15%" -> diff_min_pct 15 and no
+  diff_max_pct, same direction and basis. "since the last change instead" -> diff_basis "last", same numbers and
+  direction ("under the first price instead" -> "original").
 
 The visitor may write in French: understand it and fill the same English fields.
 

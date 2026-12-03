@@ -5,6 +5,9 @@ D32 tri-state: a filter on a field that can be None ("not stated or unclear": ga
 distance, scores, tax, parking, storeys) keeps only rows where the value is known and passes. The rows it drops ONLY
 because the value is unknown are counted per filter, so the answer can say "12 listings don't state a garage".
 
+A percentage (D50: how much a price differs) is applied the same way on both: homes whose percentage cannot be
+computed never match, and are counted. The model only supplies the size, the direction and the basis.
+
 A sold corpus (D48) goes through the sold map's filters instead (analytics.sale_filters: sold price, sold date, property
 type), then the fields only a sale has: days to sell, sold vs the asking price, sold below the first asking price. The
 home's own fields (beds, baths, garage, areas...) work the same on both.
@@ -21,8 +24,9 @@ import numpy as np
 import pandas as pd
 import shapely
 
-from redfin.analytics.active_filters import apply_active_filters
+from redfin.analytics.active_filters import active_change, apply_active_filters
 from redfin.analytics.sale_filters import apply_sale_filters
+from redfin.search.percent import has_diff, pct_matches
 
 AREA_BUFFER_DEG = 0.02     # about 2 km in latitude (1.6 km in longitude) at Ottawa
 
@@ -97,6 +101,16 @@ def _sold_checks(state):
     if state.get("price_cut") is True:
         out.append(("price_cut", "diff_original", lambda v: v < 0))
     return out
+
+
+def diff_percent(frame, basis, sold):
+    """(signed percent, unknown) per row for one basis. Sold: the columns the sold map uses (sale_filters.
+    add_asking_diffs, already blank beyond 50%). Active: analytics.active_filters.active_change."""
+    if sold:
+        percent = frame[f"diff_pct_{basis}"]
+        return percent, percent.isna()
+    _, percent, unknown = active_change(frame, basis)
+    return percent, unknown
 
 
 @dataclass
@@ -203,6 +217,11 @@ def retrieve(corpus, state, area_buffer_deg=0.0):
     if sold:
         for key, column, test in _sold_checks(state):
             mask = _known_filter(frame, mask, column, test, key, unknown)
+
+    if has_diff(state):
+        percent, missing = diff_percent(frame, state.get("diff_basis") or "original", sold)
+        unknown["sold_diff_pct" if sold else "diff_pct"] = int((mask & missing).sum())
+        mask &= pct_matches(percent, state)
 
     if state.get("school"):
         key = fold(state["school"])

@@ -16,7 +16,9 @@ from datetime import date, timedelta
 import pandas as pd
 
 from redfin.analytics.property_types import property_group
+from redfin.analytics.sale_filters import add_asking_diffs
 from redfin.search import text
+from redfin.search.percent import has_diff, pct_matches
 from redfin.search.retrieve import fold, months_back, sold_window
 
 METRICS = ["average_price", "median_price", "count", "median_days_on_market", "sold_vs_asking"]
@@ -75,6 +77,7 @@ def build_sold_frame(raw, neighbourhoods):
         "ptype": df["Property Type"],
         "dom": pd.to_numeric(dom, errors="coerce"),
         "diff_last": pd.to_numeric(df.get("sold_vs_last_list"), errors="coerce"),
+        "diff_original": pd.to_numeric(df.get("sold_vs_original_list"), errors="coerce"),
         "latitude": pd.to_numeric(df["latitude"], errors="coerce"),
         "longitude": pd.to_numeric(df["longitude"], errors="coerce"),
     }).reset_index(drop=True)
@@ -196,6 +199,21 @@ def compute(corpus, state):
         mask &= sold["neighbourhood_id"].isin(ids)
         where = ", ".join(a for a in state["areas"] if a not in unresolved)
         notes.append({"key": "market_areas"})
+    phrase = ""
+    if has_diff(state) or state.get("price_cut") is True:
+        # the sold search's rules (D50): differences beyond 50% are bad data, as on the sold map
+        tried = sold.loc[mask, ["price", "diff_last", "diff_original"]].copy()
+        add_asking_diffs(tried)
+        keep = pd.Series(True, index=tried.index)
+        if state.get("price_cut") is True:             # sold below the first asking price
+            keep &= tried["diff_original"] < 0
+        if has_diff(state):                            # "how many sold 10% under asking?"
+            percent = tried[f"diff_pct_{state.get('diff_basis') or 'original'}"]
+            if percent.isna().any():
+                notes.append({"key": "unknown_dropped", "filter": "sold_diff_pct", "n": int(percent.isna().sum())})
+            keep &= pct_matches(percent, state)
+            phrase = text.diff_phrase(state, lang)
+        mask = pd.Series(sold.index.isin(keep.index[keep]), index=sold.index)
 
     rows = sold[mask]
     n = int(len(rows))
@@ -219,10 +237,12 @@ def compute(corpus, state):
     count = f"{n:,}".replace(",", "\u202f") if fr else f"{n:,}"
     if fr:
         kind = " (" + ", ".join(state["ptypes"]) + ")" if state.get("ptypes") else ""
+        kind += f" {phrase}," if phrase else ""
         parts = [f"Ventes{kind} à {where}, {label} ({count} ventes recueillies) : moyenne {avg}, médiane {med}"]
     else:
         kind = " / ".join(state["ptypes"]).lower() + " " if state.get("ptypes") else ""
-        parts = [f"{(kind + 'sales').capitalize()} in {where}, {label} ({count} sales collected): average {avg}, "
+        went = f" that went {phrase}," if phrase else ""
+        parts = [f"{(kind + 'sales').capitalize()}{went} in {where}, {label} ({count} sales collected): average {avg}, "
                  f"median {med}"]
     if stats["median_days_on_market"] is not None:
         d = stats["median_days_on_market"]

@@ -51,6 +51,33 @@ Run `sold-3` (2026-12-02, Haiku 5.5, snapshot with sales to 2026-11-28), against
 Turns passing every check, by category: filters 3/3, dates 4/4, asking 3/3, soft 3/3, one_home 5/5, market 3/3, french
 2/3, chain 6/6, no_match 1/1, unanswerable 3/3, off_topic 1/1, fair_housing 1/1. Latency p50 2.0 s, p95 5.2 s.
 
+## How much a price differs (2026-12-02, D50)
+
+Both maps filter on a percentage. The model reads four fields; code does the arithmetic (`search/percent.py`).
+
+| Field | Values |
+|---|---|
+| `diff_min_pct`, `diff_max_pct` | positive; "10%" = min 10, "at most 10%" = max 10, "between 5 and 10%" = both, "around 10%" = 8 and 12 |
+| `diff_direction` | `down`, `up`, or empty (either way) |
+| `diff_basis` | `original` or `last`, see below |
+
+| Basis | Active (for sale) | Sold |
+|---|---|---|
+| `original`, "since first asking" | asking price now vs first asking price | sold price vs first asking price |
+| `last`, "since the last update" | the most recent price change | sold price vs the asking price when it sold |
+
+- **Reading a request**: "under / over asking" on a sale is `last` (the map's badge); "under the original / first
+  asking" and a "drop" or "reduced by" with no basis named are `original`; "since the last change" is `last`. Without a
+  percentage nothing changed ("under asking" = `sold_vs_ask`, "price cut" = `price_cut`).
+- **Matching**: bounds inclusive ("at least 10%" includes exactly 10%, not 9.99%); `down` and `up` exclude 0%.
+- **Unknown**: no usable earlier price (sold: also beyond the 50% bad-data line; active: beyond a factor of 10,
+  `MAX_ACTIVE_PRICE_RATIO`) never matches and is counted in a note. A listing that never changed price has no last
+  change: it does not match and is not counted.
+- **Never relaxed**: area, price and bedrooms may widen; the percentage stays, and if nothing matches the answer says so.
+- **Shown**: chip with size and basis ("≥10% under final ask"; × sends `remove diff_pct`), dollars and percent on the
+  cards, column reasons and one-home sheet, and in the sentence of a market question.
+- **Flags**: `criteria.settle_diff` drops the flag that restates a percentage in the model's answer (see D50).
+
 ## Questions about one home (2026-11-30, D41)
 
 Not part of the proposal below. A specific question about the selected home ("is the basement finished?") is answered

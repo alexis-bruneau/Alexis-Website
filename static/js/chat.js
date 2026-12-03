@@ -237,6 +237,14 @@
   const fr = () => S.lang === "fr";
   const money = (n) => (n == null ? "–" : fr() ? `${Math.round(n).toLocaleString("fr-CA")} $` : `$${Math.round(n).toLocaleString("en-CA")}`);
   const shortK = (n) => (fr() ? `${Math.round(n / 1000)} k$` : `$${Math.round(n / 1000)}K`);
+  // A percentage search (D50) sends r.change = {basis, amount, pct}: the dollars and percent of the price asked about
+  const pctText = (v) => (fr() ? `${Math.abs(v).toFixed(1).replace(".", ",")} %` : `${Math.abs(v).toFixed(1)}%`);
+  function activeChange(c) {
+    const up = c.amount > 0, mark = !c.amount ? "=" : up ? "▲" : "▼";
+    const since = c.basis === "last" ? (fr() ? "au dernier changement" : "at last change")
+      : fr() ? "depuis le premier prix" : "since first ask";
+    return `<span class="since ${!c.amount ? "" : up ? "upc" : "cut"}">${mark} ${money(Math.abs(c.amount))} (${pctText(c.pct)}) ${since}</span>`;
+  }
 
   // ───────── sale cards (sold map): the sold price large, the date, the difference from asking in words, days to sell ─────────
   const MONTHS = { en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
@@ -247,11 +255,14 @@
     const d = Number(m[3]), month = MONTHS[fr() ? "fr" : "en"][Number(m[2]) - 1];
     return fr() ? `${d} ${month} ${m[1]}` : `${month} ${d}, ${m[1]}`;
   }
-  function vsAsking(diff) {
+  function vsAsking(r) {
+    const change = r.change, diff = change ? change.amount : r.diff_vs_ask, first = change && change.basis === "original";
     if (diff == null) return "";
-    if (!diff) return `<span class="vs flat">= ${fr() ? "au prix demandé" : "at asking"}</span>`;
-    const over = diff > 0, amount = money(Math.abs(diff));
-    const words = fr() ? `${amount} ${over ? "au-dessus du" : "sous le"} prix demandé` : `${amount} ${over ? "over" : "under"} asking`;
+    const pct = change ? ` (${pctText(change.pct)})` : "";
+    const asked = fr() ? (first ? "premier prix demandé" : "prix demandé") : first ? "first asking" : "asking";
+    if (!diff) return `<span class="vs flat">= ${fr() ? "au" : "at"} ${asked}${pct}</span>`;
+    const over = diff > 0, amount = money(Math.abs(diff)) + pct;
+    const words = fr() ? `${amount} ${over ? "au-dessus du" : "sous le"} ${asked}` : `${amount} ${over ? "over" : "under"} ${asked}`;
     return `<span class="vs ${over ? "over" : "under"}">${over ? "▲" : "▼"} ${words}</span>`;
   }
   function saleCard(r, big) {
@@ -260,19 +271,20 @@
     const when = day ? `${fr() ? "Vendue le" : "Sold"} ${day}` : fr() ? "Vendue, date non indiquée" : "Sold, date not stated";
     const took = n == null ? "" : fr() ? `${n} j pour vendre` : `${n} day${n === 1 ? "" : "s"} to sell`;
     return `<button type="button" class="c-card sale${big ? " big" : ""}" data-mls="${esc(r.mls)}"><span class="ph">${photo}</span>
-      <span class="ci"><strong>${money(r.sold_price)}</strong><span class="sd">${when}</span>${vsAsking(r.diff_vs_ask)}
+      <span class="ci"><strong>${money(r.sold_price)}</strong><span class="sd">${when}</span>${vsAsking(r)}
       <span class="ad">${esc(r.address || "")}</span>
       <span class="mt">${r.beds ?? "–"} ${fr() ? "ch." : "bd"} · ${r.baths ?? "–"} ${fr() ? "sdb" : "ba"}${took ? ` · ${took}` : ""}</span></span></button>`;
   }
 
   function card(r, { big = false } = {}) {
     if (SOLD) return saleCard(r, big);
-    const cut = r.price_vs_original && r.price_vs_original < 0 ? `<span class="cut">▼ ${shortK(-r.price_vs_original)}</span>` : "";
-    const up = r.price_vs_original && r.price_vs_original > 0 ? `<span class="upc">▲ ${shortK(r.price_vs_original)}</span>` : "";
+    const since = r.change ? 0 : r.price_vs_original;   // a percentage search shows its own line instead
+    const cut = since && since < 0 ? `<span class="cut">▼ ${shortK(-since)}</span>` : "";
+    const up = since && since > 0 ? `<span class="upc">▲ ${shortK(since)}</span>` : "";
     const photo = r.photo ? `<img src="${esc(r.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
     const dom = r.days_on_market == null ? "" : ` · ${r.days_on_market} ${fr() ? "j" : r.days_on_market === 1 ? "day" : "days"}`;
     return `<button type="button" class="c-card${big ? " big" : ""}" data-mls="${esc(r.mls)}"><span class="ph">${photo}</span>
-      <span class="ci"><strong>${money(r.list_price)}</strong> ${cut}${up}<span class="ad">${esc(r.address || "")}</span>
+      <span class="ci"><strong>${money(r.list_price)}</strong> ${cut}${up}${r.change ? activeChange(r.change) : ""}<span class="ad">${esc(r.address || "")}</span>
       <span class="mt">${r.beds ?? "–"} ${fr() ? "ch." : "bd"} · ${r.baths ?? "–"} ${fr() ? "sdb" : "ba"}${dom}</span></span></button>`;
   }
 

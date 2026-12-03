@@ -56,6 +56,7 @@
 .c-card .ad, .c-card .mt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2, #334155); font-size: 12px; }
 .c-card .cut { color: var(--down, #b91c1c); font-weight: 700; font-size: 11px; }
 .c-card .upc { color: var(--up, #047857); font-weight: 700; font-size: 11px; }
+.c-card .since { font-size: 11px; }
 .c-card.big { flex-direction: column; align-items: stretch; padding: 0; overflow: hidden; cursor: default; }
 .c-card.big .ph { width: 100%; height: 120px; border-radius: 0; }
 .c-card.big .ci { padding: 6px 10px 8px; }

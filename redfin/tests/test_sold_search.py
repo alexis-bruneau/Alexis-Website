@@ -282,7 +282,11 @@ def test_sold_actions(sold):
 def test_active_corpus_and_answers_are_byte_identical(active):
     """Golden values computed with the code before the sold chat (commit 6accb43) over test_search's fixture: the
     sold chat must not change one byte of the active cards, columns or answers. Update them only for a change that is
-    meant to change the active chat."""
+    meant to change the active chat.
+
+    Answers hash updated for D50 (percentage filter): every state now carries diff_min_pct, diff_max_pct,
+    diff_direction and diff_basis, null without a percentage. With those four keys removed the answers still hash to the
+    earlier 6205f51a84020e8f; the cards and columns are unchanged."""
     h = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
     assert h("\n\n".join(active.cards)) == "7be08bcd53c6fc8d"
     assert h(",".join(active.frame.columns)) == "7f651509c066e5ea"
@@ -294,7 +298,7 @@ def test_active_corpus_and_answers_are_byte_identical(active):
     for out in answers:
         out.pop("seconds", None)
         out.pop("timings", None)
-    assert h(json.dumps(answers, sort_keys=True, default=str)) == "6205f51a84020e8f"
+    assert h(json.dumps(answers, sort_keys=True, default=str)) == "b7245d457ab72bd1"
 
 
 def test_a_map_must_match_its_corpus(sold, active):

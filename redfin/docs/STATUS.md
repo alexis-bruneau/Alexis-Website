@@ -5,6 +5,12 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **The chat filters on how much a price differs** (D50, branch `feature/chat-price-pct`, 2026-12-02, tested offline and
+  in a browser with a fake model; **not merged**): "sold 10% under asking" and "a listing with a 20% drop" used to drop
+  the number. Both maps now take a size (at least / at most / between / around), a direction and a basis ("since first
+  asking" or "since the last update"). Chips name both ("≥10% under final ask"), cards and one-home sheets show the
+  percentage for that basis, market questions apply it, and it is never relaxed. Real model eval: PENDING.
+
 - **The listing chat on the sold map** (D48, branch `feature/sold-chat`, 2026-12-02, tested offline, with real Haiku and
   in a browser; **not merged**, off in production like the active chat until its secrets are set): a Chat panel and an
   Ask tab on `/ottawa_map` over 10,556 sales. Same engine, password, limits, budget and two-step answers; a sold prompt
@@ -218,6 +224,11 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
    neighbourhood has more listings; decide P5 (store the id) once gold or the Q&A layer needs the assignment.
 
 ## Known issues
+
+- **A percentage and exact thresholds** (D50): "at least 10%" means 10.000% or more. A home that sold 9.994% under
+  asking is left out although a card would round it to 10.0%.
+- **Pool, garage and other filters in market questions are still ignored** (before D50 too): the sales statistics apply
+  type, bedrooms, price, areas, period, over / under asking, price cut and the percentage only.
 
 | Issue | Where | Notes |
 |---|---|---|
