@@ -1205,3 +1205,57 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   extract correctly. The other eval requests were not re-run (they are sent unchanged). Ranking not judged (no change to
   ranking). Spend $0.125.
 - **Status**: accepted
+
+## D51. User accounts replace the chat password: email code sign-up, scrypt, a SECRET_KEY session, Tables with create-only indexes
+- **Date**: 2026-12-03 (branch `feature/user-accounts`, phase 1 of docs/ACCOUNTS_PLAN.md; master with D47, D48 and D50
+  merged in).
+- **Problem**: the chat was behind one shared password (`CHAT_PASSWORD`, D35) and its cookie was signed with a key made
+  at start, so every deploy signed everyone out. The plan (docs/ACCOUNTS_PLAN.md, the owner's decisions) needs real
+  accounts for per-user allowances, favourites and saved searches (phases 2-4).
+- **Decision** (the plan's rules, built as written; code `app/accounts.py`, setup docs/ACCOUNTS_SETUP.md):
+  - Sign-up: email + username + password + Cloudflare Turnstile, then a 6-digit code by email (Azure Communication
+    Services Email); the account exists only once the code is entered. Login by email or username; reset by code;
+    change password; delete account; `admin` checked against `ADMIN_PASSWORD_HASH` (not a row).
+  - Storage: Azure Tables in the existing account. `users` (random id), `useremail` and `username` index rows written
+    with `create_entity`, which fails when the row exists, so two sign-ups can never get one email or username (a
+    loser's email row is rolled back). `pendingsignups` and `passwordresets` (key = email) hold only an HMAC of the code
+    with `SECRET_KEY`, the expiry, tries and send counts, so the per-email limits survive a restart.
+  - Session: Flask's signed cookie with `SECRET_KEY` (`qi_session`, HttpOnly, Secure except local http, SameSite=Lax,
+    30 days from sign-in), holding the user id and the row's `session_gen`; a password change or reset bumps it, which
+    signs out every other browser. The admin's gen is a hash of `ADMIN_PASSWORD_HASH`, so a new hash ends admin sessions.
+  - Every state-changing route (accounts and `/ask`, `/ask/feedback`) is a JSON POST that needs `X-Requested-With`.
+  - `CHAT_PASSWORD`, `/ask/login` and `/ask/logout` are removed; `/ask` answers 401 without a signed-in session, before
+    anything loads (as before with the cookie).
+- **Choices the plan left open** (made here; change any by asking):
+  - **The sold map's chat (D48) needs sign-in too.** It shared `/ask` and the password; the plan predates it on this
+    branch and says the sold map gets no accounts. Asked 2026-12-03: the owner chose sign-in for the sold chat (no other
+    account feature on the sold map), over hiding it or opening it to everyone.
+  - **Sender**: ACS allows a custom sender name (`no-reply@`) only on a domain with raised sending limits (a support
+    request). Asked 2026-12-03: `EMAIL_SENDER=DoNotReply@quartierinsights.ca` until then, `no-reply@` after; code
+    unchanged (it reads the env var).
+  - Only **failed** login tries count against the 5 per 15 minutes (counted before the check, taken back when right,
+    so parallel guesses are still all counted); a user changing settings is not locked out.
+  - Sign-up says so when the email already has an account (409), like the username. The reset request never says
+    whether an account exists, and its email is sent off the request thread so the answer takes the same time.
+  - An index row whose user row is missing for over 10 minutes (a delete that stopped half way) is freed. A user's delete
+    removes the user row first (the account is gone at once), then the index, code rows and the user's partition in the
+    later phases' tables (`userspend`, `favourites`; phase 4 adds its own).
+  - Code rows are kept until the code has expired **and** the hour of its send count is over, so deleting an expired
+    row cannot reset the 5-per-hour limit; swept once a day and when read.
+  - `EMAIL_DEV_LOG=1` prints codes only for requests to localhost; on any other host sign-up answers 503, so a stray
+    setting cannot put codes in a production log. No connection string: accounts live in memory (local runs).
+- **Alternatives**: a hosted identity service (Entra External ID, Auth0): no password storage, but a new vendor, a
+  redirect flow and more setup for a one-person project; magic links instead of passwords: no password to store, but an
+  email for every sign-in (cost, delay, spam folders); a SQL database: not needed at this size, the plan keeps Tables.
+- **Measured**: offline only. `tests/test_accounts.py` (fakes for Tables, email and Turnstile): codes, expiry, tries,
+  resend and hourly limits, visitor limits, uniqueness races, reserved names, session_gen logout, delete removes every
+  row, the session surviving a restart with the same key, admin, `/ask` 401 when signed out. A local browser run
+  (codes printed to the console) went through sign-up, chat, password change, sign-in, reset and delete. ACS delivery,
+  Turnstile and the deployed cookie are not tested until the secrets exist (docs/ACCOUNTS_SETUP.md, step 7).
+- **Consequences**: the PR changes the deployed web app (`deploy_azure.yml` redeploys it). Before merging, the Container
+  App needs the secrets `flask-secret`, `acs-email`, `turnstile-secret`, `admin-password-hash` and the variables
+  `TURNSTILE_SITE_KEY`, `EMAIL_SENDER`, `PRIVACY_CONTACT_EMAIL`; without them nobody can sign up and so nobody can use
+  either chat (the password no longer works). New dependency `azure-communication-email` (requirements.txt). The chat
+  telemetry tables get no email, username or user id. `daily_scrape.yml` and `deploy_pages.yml` are unaffected
+  (`build_site.py` leaves `/account` and `/privacy` out of GitHub Pages).
+- **Status**: accepted (built to the plan); not merged

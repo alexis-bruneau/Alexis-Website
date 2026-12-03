@@ -2,8 +2,8 @@
 
 What the accounts need before the PR that adds them (D51, [ACCOUNTS_PLAN.md](ACCOUNTS_PLAN.md) phase 1) is merged to
 master. **Do steps 1-6 before the merge**: the deploy that follows the merge starts the new code, and without these
-values sign-up answers "Sign-up is not available right now" (503), so nobody can use the chat (the old chat password
-stops working with this change).
+values sign-up answers "Sign-up is not available right now" (503), so nobody can use either chat, on the active map or
+the sold map (the old chat password stops working with this change; both chats need sign-in, D51).
 
 Code: [app/accounts.py](../app/accounts.py). Tests: `python -m pytest tests/test_accounts.py`.
 
@@ -21,7 +21,7 @@ Code: [app/accounts.py](../app/accounts.py). Tests: `python -m pytest tests/test
 |---|---|---|---|
 | `SECRET_KEY` | `flask-secret` | secret | signs the login cookie and the code HMACs. 32+ characters. Changing it signs everyone out and voids pending codes |
 | `ACS_EMAIL_CONNECTION_STRING` | `acs-email` | secret | Azure Communication Services connection string (step 1) |
-| `EMAIL_SENDER` | - | plain | `no-reply@quartierinsights.ca` (see the note in step 1.5) |
+| `EMAIL_SENDER` | - | plain | `DoNotReply@quartierinsights.ca` now; `no-reply@quartierinsights.ca` once the domain's limits are raised (step 1.6; decided 2026-12-03) |
 | `TURNSTILE_SITE_KEY` | - | plain (public: it is in the page) | Cloudflare Turnstile site key (step 2) |
 | `TURNSTILE_SECRET` | `turnstile-secret` | secret | Cloudflare Turnstile secret key (step 2) |
 | `ADMIN_PASSWORD_HASH` | `admin-password-hash` | secret | scrypt hash of the admin password (step 3) |
@@ -167,7 +167,8 @@ Azure** run, and later deploys keep every variable and secret (`az containerapp 
 
 1. Open https://quartierinsights.ca/account#signup, create an account with your own email. The code should arrive
    within a minute; if it is in spam, check step 1.5 (SPF, DKIM).
-2. https://quartierinsights.ca/ottawa_active → **Chat**: "Signed in as ...", the chat bar answers.
+2. https://quartierinsights.ca/ottawa_active → **Chat**: "Signed in as ...", the chat bar answers. Same on
+   https://quartierinsights.ca/ottawa_map (the sold chat). Signed out, both show "Sign in to ask ...".
 3. Sign in as `admin` on another browser.
 4. Container App → **Monitoring** → **Log stream**: no line starting `WARNING accounts:` after the start. Each line names
    what is missing (`SECRET_KEY`, the email settings, `TURNSTILE_SECRET`, a bad `ADMIN_PASSWORD_HASH`).
