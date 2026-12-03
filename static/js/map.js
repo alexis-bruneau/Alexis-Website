@@ -765,10 +765,16 @@ let pointsRequestId = 0;   // only the newest request may update the page
 
 async function fetchFilteredPoints() {
   const filters = currentFilters();
+  // The listing chat (chat.js, D48) can own the map: then only its results show, over all of Ottawa. A filter changed by
+  // hand goes to the chat first, which answers with the new results and calls this again.
+  const chat = window.chatMap && window.chatMap.isActive() ? window.chatMap : null;
+  if (chat && !chat.panelMatches()) { chat.syncFromPanel(); return; }
   const requestId = ++pointsRequestId;
 
   let area;
-  if (areaMode === "neighbourhood") {
+  if (chat) {
+    area = { type: "all" };
+  } else if (areaMode === "neighbourhood") {
     // The table and the colours follow the filters too, whether or not a neighbourhood is selected
     refreshNeighbourhoodSummary(filters);
     if (!selectedNeighbourhood) {
@@ -786,7 +792,8 @@ async function fetchFilteredPoints() {
     const res = await fetch("/filtered-points", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ area, filters }),
+      // the chat's list already passed every filter (and its "5 bedrooms" means 5 or more, unlike this panel's button)
+      body: JSON.stringify(chat ? { area, filters: {}, mls_in: chat.mls() } : { area, filters }),
     });
     httpStatus = res.status;
     const { points, summary, truncated, error } = await res.json();
@@ -925,6 +932,7 @@ function updateMapMarkers(filteredPoints) {
           // The phone list opens on the page that holds the listing and highlights it (renderMobileListings reads these two)
           window._mobileFocusMls = firstProperty.mls || null;
           window._mobileScrollToFocus = !!firstProperty.mls;
+          if (window._onSalePick) window._onSalePick(firstProperty);   // the chat's "this one"
 
           // Switch to listings if needed
           showListings();
@@ -1484,3 +1492,109 @@ function offsetToDateStr(offset) {
   window._renderMobileListings = renderMobileListings;
 })();
 
+// ═══════════════════════════════════════════════════════════
+// LISTING CHAT HOOKS (chat.js, D48): what only this page knows. The pins themselves follow window.chatMap, which
+// chat.js defines and fetchFilteredPoints reads, as on the active map.
+// ═══════════════════════════════════════════════════════════
+window.soldChatPage = (function () {
+  const shortDay = (value) => {
+    const d = new Date(value);
+    return isNaN(d) ? "" : d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  };
+  const offsetOf = (iso) => Math.max(0, Math.min(totalDays, Math.round((new Date(iso) - dateOrigin) / msPerDay)));
+  let emphasised = null;
+
+  /** The filter panel shows the chat's search: period, price, bedrooms and property type. */
+  function applyPanel(state, beds) {
+    // a percentage search says which asking price it measures from: the page's own figures follow it
+    if (state.diff_basis && state.diff_basis !== diffBasis) window.setDiffBasis(state.diff_basis);
+    let from = 0, to = totalDays;
+    if (state.sold_within_months) {
+      const start = new Date(dateOrigin.getTime() + totalDays * msPerDay);
+      start.setUTCMonth(start.getUTCMonth() - state.sold_within_months);
+      start.setUTCDate(start.getUTCDate() + 1);
+      from = offsetOf(start);
+    } else {
+      if (state.sold_after) from = offsetOf(state.sold_after);
+      if (state.sold_before) to = offsetOf(state.sold_before);
+    }
+    slider.noUiSlider.set([from, to]);
+    priceSlider.noUiSlider.set([state.min_price ?? MIN_PRICE, state.max_price ?? MAX_PRICE]);
+    selectedBeds = beds;
+    rangeMode = false;
+    document.querySelectorAll(".bed-btn").forEach((b) => b.classList.toggle("selected", selectedBeds.includes(Number(b.dataset.bed))));
+    selectedPTypes = [...(state.ptypes || [])];
+    document.querySelectorAll("#ptypeFilter .ptype-btn").forEach((b) => b.classList.toggle("selected", selectedPTypes.includes(b.dataset.ptype)));
+  }
+
+  /** The chat filters a hand-made change to the panel stands for, compared with the panel's earlier snapshot. */
+  function panelValues(prevSnap) {
+    const now = currentFilters(), before = prevSnap ? JSON.parse(prevSnap).f : now, values = {};
+    if (now.min_price !== before.min_price || now.max_price !== before.max_price) {
+      values.min_price = now.min_price ?? null;
+      values.max_price = now.max_price ?? null;
+    }
+    if (JSON.stringify(now.beds || []) !== JSON.stringify(before.beds || [])) {
+      const list = now.beds || [];
+      values.beds_min = list.length ? Math.min(...list) : null;
+      values.beds_max = list.length && !list.includes(5) ? Math.max(...list) : null;
+    }
+    if (JSON.stringify(now.ptypes || []) !== JSON.stringify(before.ptypes || [])) values.ptypes = now.ptypes || [];
+    if (now.sold_start !== before.sold_start || now.sold_end !== before.sold_end) {
+      const [from, to] = slider.noUiSlider.get().map((v) => Math.round(v));
+      values.sold_after = from > 0 ? now.sold_start : null;
+      values.sold_before = to < totalDays ? now.sold_end : null;
+      values.sold_within_months = null;
+    }
+    return values;
+  }
+
+  const markerOf = (pt) => pt && locationMarkersMap.get(`${Number(pt.latitude).toFixed(7)},${Number(pt.longitude).toFixed(7)}`);
+
+  /** Outlines the pin of one sale (or the cluster that holds it); null clears the outline. */
+  function emphasise(mls) {
+    if (emphasised) emphasised.classList.remove("is-linked");
+    const marker = mls && markerOf(currentPoints.find((p) => p.mls === mls));
+    const shown = marker && markersCluster.getVisibleParent(marker);
+    emphasised = (shown && shown.getElement()) || null;
+    if (emphasised) emphasised.classList.add("is-linked");
+  }
+
+  /** Zooms to one sale and opens its card on the map, with the link to its listing. */
+  function focus(mls, result) {
+    const pt = currentPoints.find((p) => p.mls === mls) || (result && {
+      latitude: result.latitude, longitude: result.longitude, price: result.sold_price, sold_date: result.sold_date,
+      address: result.address, beds: result.beds, baths: result.baths, url: result.url, photo: result.photo,
+    });
+    if (!pt || pt.latitude == null || pt.longitude == null) return;
+    const at = L.latLng(pt.latitude, pt.longitude);
+    const box = document.createElement("div");
+    box.className = "map-card";
+    box.innerHTML = '<div class="mc-info"><strong></strong><p class="mc-when"></p><p class="mc-where"></p><p class="mc-home"></p>'
+      + '<a target="_blank" rel="noopener" class="view-btn">View details ↗</a></div>';
+    if (pt.photo) {
+      const img = document.createElement("img");
+      img.src = pt.photo;
+      img.alt = "";
+      img.referrerPolicy = "no-referrer";
+      img.onerror = () => img.remove();
+      box.prepend(img);
+    }
+    box.querySelector("strong").textContent = `$${Math.round(pt.price || 0).toLocaleString("en-CA")}`;
+    box.querySelector(".mc-when").textContent = pt.sold_date ? `Sold ${shortDay(pt.sold_date)}` : "Sold";
+    box.querySelector(".mc-when").insertAdjacentHTML("afterend", askingBadge(pt));   // numbers only: safe as HTML
+    box.querySelector(".mc-where").textContent = pt.address || "Address not shown";
+    box.querySelector(".mc-home").textContent = `${pt.beds ?? "–"} bd · ${pt.baths ?? "–"} ba`;
+    box.querySelector("a").href = pt.url;
+    map.closePopup();
+    map.setView(at, Math.max(map.getZoom(), 16), { animate: false });
+    // opened clear of what floats over the map: the controls bar above, the chat panel on the left (desktop)
+    const chat = document.getElementById("chatPanel");
+    const left = chat && chat.classList.contains("open") && window.innerWidth > 900 ? chat.offsetLeft + chat.offsetWidth + 20 : 20;
+    L.popup({ className: "map-card-popup", offset: [0, -10], maxWidth: 280, minWidth: 240, autoPanPaddingTopLeft: [left, 90] })
+      .setLatLng(at).setContent(box).openOn(map);
+    setTimeout(() => emphasise(mls), 100);
+  }
+
+  return { applyPanel, panelValues, focus, emphasise, points: () => currentPoints };
+})();

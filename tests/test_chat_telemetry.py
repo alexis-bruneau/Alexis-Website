@@ -386,3 +386,11 @@ def test_purge_plan_by_age_and_feedback():
     assert sorted(rk for _, rk in plan["chatcontent"]) == ["day181fb", "day31"]
     assert plan["chatturns"] == [("2025-11-30", "day366")]
     assert plan["chatfeedback"] == [("2025-11-30", "year_old_fb")]
+
+
+def test_turn_row_records_the_two_step_answer():
+    """D47: whether the page asked for the stream, and when its progress line was ready (0 = no progress line)."""
+    plain, _ = telemetry.build_turn_rows(telemetry.new_turn_id())
+    assert plain["streamed"] is False and plain["progress_seconds"] == 0.0
+    ranked, _ = telemetry.build_turn_rows(telemetry.new_turn_id(), streamed=True, progress_seconds=1.98765)
+    assert ranked["streamed"] is True and ranked["progress_seconds"] == 1.988

@@ -36,6 +36,9 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Resume bullets
 
+- Extended an LLM search agent to a corpus four times larger inside the same 1 GiB container by replacing per-document
+  term counts with an inverted index (identical BM25 scores) and rendering model context on demand, halving that corpus's
+  memory; a code-graded eval on 36 turns showed 0 invented listings and 0 filter violations.
 - Cut a web map's first data request from 5.6 MB to 81 KB over the wire (measured locally on a copy of production data) by sending only
   what the page draws and compressing responses, and capped listed results at 5,000 while keeping every statistic server-side over all
   matches.
@@ -71,12 +74,76 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 - Added a prompt-change regression gate to CI for the LLM chat: prompts versioned by hash, a code-graded eval on a
   frozen, hash-verified corpus re-run only when a prompt changes, a retry rule against sampling noise and a hard dollar
   cap (about $0.02 per run), plus a script that turns thumbs-down production turns into labelled eval cases.
+- Cut the LLM chat's time to first visible content on ranked searches to a median of 2.2 s (from the whole 5-8 s turn,
+  measured locally) by streaming a code-written progress event between the two model calls as NDJSON, opt-in so the
+  JSON API stayed unchanged, with slot, spend and logging owned by the turn's thread so client disconnects stay safe.
 - Built a read-time sell-time curve (share of comparable sales closed by day N, 180-day window anchored on the latest sale, suppressed
   below 20 sales) and documented its survivorship bias rather than presenting it as a listing-time estimate.
 
 ---
 
 ## Log
+
+### 2026-12-03 — Isolating an LLM prompt change: code picks the prompt, so unrelated requests are byte-identical
+**Area:** algorithm
+**Decision / what:** To let the listing chat filter on percentages ("sold 10% under asking"), code detects a percentage
+and only then sends a second prompt and schema (the old ones plus one block and one required object). Every other turn is
+sent the previous request byte for byte, checked against the previous version.
+**Why / trade-offs:** With one prompt, the CI eval caught two unrelated requests getting worse (a lost area; "more
+recent" also lowering the price). Testing prompt text, schema and conversation state one at a time showed one failure
+came from schema field order and the other from the added text, and rewording only moved the breakage. An optional field
+was also left out by the model (12 of 22 wrong); a required object with 0 as "none" fixed it (0 of 33). Costs: two more
+prompts to maintain, and the CI subset does not reach them. Alternatives: one prompt tuned by rewording; code-only
+parsing of the percentage (follow-ups and French need the model).
+**Tech:** Python, Anthropic structured outputs (Claude Haiku), prompt-version hashes, code-graded eval.
+**Impact:** 0 problems on 27 percentage turns run twice; 36 of 36 on cases where no percentage should be added or kept;
+requests without a percentage unchanged. $0.125 to diagnose and verify.
+**Refs:** redfin/docs/DECISIONS.md D50; `redfin/src/redfin/search/criteria.py` (`wants_percent`).
+
+### 2026-12-02 — The same LLM search agent over a second corpus, inside a 1 GiB container
+**Area:** architecture | data | algorithm | devops
+**Decision / what:** Extended the listing chat from homes for sale to 10,556 past sales: one engine with a `map` switch,
+a sold corpus joined from four silver tables, a separate sold prompt and schema, its own eval set and CI baseline, and
+the same limits, budget and streaming behind one route. Made it fit: an inverted-index BM25 with identical scores, cards
+rendered on demand, freed pages returned to the OS after each build, two glibc arenas, and row dictionaries built only
+for the homes a search reads.
+**Why / trade-offs:** A second prompt instead of one shared one, so a sold change cannot move the active chat or its eval
+(verified byte for byte with golden tests on the corpus, prompts and HTTP responses). Corpora stay lazy: a deploy is not
+slower, but the first sold question waits for the build. Alternatives: a separate route or service (duplicated limits and
+budget), a bigger container (monthly cost for a private beta).
+**Tech:** Python, pandas, BM25, Claude Haiku 5.5 structured outputs, Flask NDJSON streaming, glibc `malloc_trim`,
+Docker, GitHub Actions.
+**Impact:** Sold eval (36 turns): routes 36/36, 0 invented listings, 0 filter violations, quotes 100%, 1 criteria failure;
+ranking precision TBD. BM25 plus cards for 10,556 homes: sold corpus memory cut from about 350 MB to 170 MB (local RSS);
+a search's own work from 1.15 s to 23 ms unfiltered (laptop). Container with both corpora: about 525 MiB of 1 GiB.
+Spend for build and eval $0.079. Production latency and memory TBD.
+**Refs:** branch `feature/sold-chat`; [redfin/docs/DECISIONS.md](../redfin/docs/DECISIONS.md) D48.
+
+### 2026-12-02 — Two-step streamed answer for the LLM chat: show the filters while the ranking call runs
+**Area:** architecture
+**Decision / what:** A ranked chat turn makes two sequential model calls (criteria extraction about 2 s, then a rerank of
+40 candidates about 5.5 s). The `/ask` endpoint can now answer as newline-delimited JSON: a progress event (the parsed
+filters, match count and a code-written "Checking 40 of them for “hot tub”…") is sent as soon as the cheap call and the
+filters are done, then the verified answer. Opt-in per request (`"stream": true`), so the plain JSON contract, the eval
+harness and cached old clients are unchanged. The engine exposes one callback fired just before the rerank call; nothing
+from the rerank enters the progress event, so no unverified pick or quote is ever shown. The turn runs on a worker
+thread that owns the concurrency slot, the spend ledger update and the telemetry write, so a turn is logged exactly once
+and keeps its slot until its last billed call returns, even when the client disconnects mid-stream. Validation and
+refusals still answer with their HTTP status codes before any byte is streamed, and so does a failure before the first
+line; only a failure after it becomes an in-band error event. The map redraws once, on the final answer.
+**Why / trade-offs:** SSE needs GET (the turn is a POST with state), and streaming model tokens is not possible because
+picks are checked in code after the full response. A worker thread was the smallest change that lets the request yield
+a line from inside a synchronous pipeline; the cost is one extra thread per in-flight turn (capped at 2). Redrawing the
+map on the progress event was rejected: pins would jump from all matches to the ranked five within seconds. Compression
+middleware that compresses streams by default was kept off the stream by content type, guarded by a test.
+**Tech:** Flask (`stream_with_context`), NDJSON over `fetch` + `ReadableStream`, Python threading/queue, gunicorn gthread,
+Docker, Claude Haiku 5.5, pytest, Playwright.
+**Impact:** measured locally on a frozen 2,171-listing snapshot with real Haiku (5 ranked searches): first visible
+content at a median of 2.2 s (max 2.6 s) instead of after the whole turn (median 5.3 s, max 8.7 s in the same run;
+7.6 s p50 in the earlier eval run); through gunicorn the progress event arrived up to 7 s before the answer. Production
+time-to-first-line: TBD (now logged per turn as `progress_seconds`). No model, prompt or cost change; 25 new offline tests.
+**Refs:** D47 in [redfin/docs/DECISIONS.md](../redfin/docs/DECISIONS.md), `app/chat.py`, `redfin/src/redfin/search/engine.py`,
+`static/js/chat.js`, branch `feature/chat-progress`
 
 ### 2026-12-01 — Prompt-change regression gate for the LLM chat, and a feedback-to-eval-case loop
 **Area:** devops

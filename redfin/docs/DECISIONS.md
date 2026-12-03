@@ -1024,3 +1024,184 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   `daily_scrape.yml` or `deploy_pages.yml`. `CHAT_RERANK` stays as it is until the user sets it. Spend for all of this:
   $0.170 (ledger $0.684 -> $0.854 of $5).
 - **Status**: accepted (the prompt fix); the ranking switch is the user's
+
+## D47. A ranked chat answer in two steps: a progress line, then the answer
+- **Date**: 2026-12-02 (branch `feature/chat-progress`, off master after D46 merged).
+- **Problem**: with `CHAT_RERANK=1` a ranked search waits for two model calls, about 2 s for the criteria call and
+  about 5.5 s for the rerank call (D46 `haiku-3`: ranked turn p50 7.6 s, max 11.3 s), and the page showed nothing but
+  "Searching…" until both were done. Filter-only turns (about 1.9 s) were fine.
+- **Decision**: `/ask` can answer in two steps, opt-in with `"stream": true` in the request body.
+  - **Format**: newline-delimited JSON (`application/x-ndjson`), one object per line:
+    `{"type": "progress", "turn_id", "state", "chips", "changes", "counts": {"matched", "searched", "checking"},
+    "headline", "language"}` once, then `{"type": "final", ...the plain /ask payload...}` or
+    `{"type": "error", "error", "turn_id"}`. The progress line is sent only when the turn is about to call the rerank
+    (the rerank route, not a cache hit); every other turn sends the final line alone.
+  - **Engine**: `run_turn`, `run_action` and `search` take an optional `on_progress` callback, called once after the
+    criteria call and the filters, just before the rerank call, with `engine.progress_event` (chips, changes, counts and
+    a headline written in code, `text.render("checking")`: "120 homes match. Checking 40 of them for “hot tub”…", in
+    French too). Nothing from the rerank goes into it, so the page never shows an unverified pick or quote (D35, D43).
+    Default `None`: the turn is unchanged (tested: identical output with and without it).
+  - **Server**: without `"stream": true` nothing changed (same JSON, same status codes): the eval harness, the existing
+    tests and a page with an old cached chat.js keep working. With it, every check (cookie, JSON, message, limits,
+    busy) still runs first and refuses with plain JSON and its 4xx/503 code. The turn then runs on its own thread: the
+    callback fires inside `run_turn`, so the request cannot yield a line before `run_turn` returns unless the turn runs
+    elsewhere. The request waits for the first event. A turn that fails **before** sending anything (budget,
+    model output, 500, a refused button) answers the usual JSON with its status code and `turn_id`, because no line has
+    gone out yet; only a failure **after** the progress line becomes an `error` line (the 200 is already sent). The
+    turn's thread, not the response generator, releases the concurrency slot and writes telemetry in its `finally`, so
+    a turn holds its slot until its last model call returns and is logged exactly once, also when the visitor closes the
+    tab mid-turn (a closed tab cannot cancel a call that is already running). The generator is wrapped in
+    `stream_with_context`. Headers `Cache-Control: no-cache`, `X-Accel-Buffering: no`. Flask-Compress (which compresses
+    streams by default) leaves the stream alone because NDJSON is not in `COMPRESS_MIMETYPES`; a test keeps it out.
+  - **Page** (desktop Chat tab and phone Ask tab, same code): on `progress`, the chips strip shows the new filters and
+    the answer's place shows a quiet "checking" bubble (the headline, the chip changes, "Reading the listing
+    descriptions…"). The state, undo stack, history, shown homes and the map are committed only on `final`; an error or
+    an abort puts the old chips back. 👍/👎 attaches to the final answer's `turn_id`, as before.
+  - **The map changes once, on `final`** (D43: `ranked_mls`, else `matched_mls`). Drawing every match on `progress`
+    and then the ranked 5 would make the pins jump twice in a few seconds, from the old result to every match to 5, and
+    refit the map twice. The chips and the count already tell the visitor what the filters found.
+  - **Telemetry**: `chatturns` gets `streamed` and `progress_seconds` (time from the start of the turn to the progress
+    line; 0 when there was none), and the stdout line gets `progress_seconds`, so production time-to-first-line can be
+    measured later.
+- **Alternatives**: SSE (`EventSource` only does GET; the turn is a POST with a JSON body, and NDJSON over `fetch` is
+  simpler to parse and to test); streaming the rerank's tokens (the picks are checked in code after the whole answer,
+  so nothing from that call can be shown early); splitting the engine into two calls that the view runs in turn (a
+  larger engine change than one callback).
+- **Measured (2026-12-02, real Haiku 5.5, frozen 2026-11-28 eval snapshot, `CHAT_RERANK=1`, Werkzeug dev server on
+  localhost, times read off the socket as the bytes arrive)**: 5 ranked searches: first line median **2.22 s** (max
+  2.60 s), final line median 5.32 s (max 8.72 s). 3 filter searches: one line, median 1.85 s (max 1.86 s). Two
+  requested wishes did not rank ("pool" and "fireplace" are structured filters, so no wish was left) and were
+  replaced by two others, one in French. **Through gunicorn** (the branch's Docker image, the Dockerfile's flags: 1
+  worker, gthread, 4 threads): 2 ranked searches, progress at 2.21 s and 2.02 s, final at 4.03 s and 9.27 s, so the
+  progress line arrived up to 7 s before the final one: nothing buffers in gunicorn or Flask. Content-Encoding stayed
+  empty with `Accept-Encoding: gzip`. Browser (Playwright, the real page and `/ask` over the snapshot with a fake model
+  whose rerank sleeps 5 s, desktop 1366 px and phone 390 px): the checking bubble shows, the chat's map pins stay
+  unchanged until the final answer, then change once. Spend $0.034 (ledger $0.854 -> $0.888). Production (Azure
+  ingress): TBD; how to check it: docs/AZURE_DEPLOY.md, Part 8, step 6.
+- **Noticed, not changed**: for a French wish the criteria call writes the wish text in English (« home office »), so the
+  progress and final headlines quote it in English. This predates D47.
+- **Consequences**: changes `app/`, `static/` and `redfin/src/**`, so `deploy_azure.yml` redeploys the web app on merge.
+  `eval_prompts.yml` matches the path but no prompt or schema changed, so it passes with "prompts unchanged" and no API
+  call. `daily_scrape.yml` and `deploy_pages.yml` are unaffected (the Redfin pages are not in the Pages build). Each
+  streamed turn uses one extra thread in the gunicorn worker, at most `CHAT_CONCURRENCY` (2) at once. The progress line
+  is only seen when `CHAT_RERANK=1`.
+- **Status**: accepted
+
+## D48. The listing chat on the sold map: the same engine over a sold corpus, its own prompt, one `map` switch
+- **Date**: 2026-12-02 (branch `feature/sold-chat`, off `feature/chat-progress` because D47 was not merged).
+- **Problem**: the chat existed only over homes for sale. The sold map has about five times as many homes (10,596 sales
+  against 2,614 active listings), different columns (sold price and date, asking price at sale, days to sell), no key in
+  common with the active tables, no amenity-attribute table, and collection gaps.
+- **Decision, data**: `data.build_sold_corpus` builds a `Corpus` of the same shape: the month files deduplicated on
+  (property id from the URL, MLS) as `stats.build_sold_frame` does, renamed to the engine's names, joined with
+  `silver/listing_features`, `silver/listing_text` and `property_location`, most recent sale first. Sale rows have no
+  Redfin neighbourhood or city, so area names ("Kanata", "Nepean") come from the active snapshot: a name counts for a
+  City neighbourhood when at least 20% of its active listings use it, or it is the most common one there. "As of" is the
+  newest sale, never the clock. The asking-price plausibility rule moved to `analytics.sale_filters` so the map and the
+  chat share it; the sold retrieval calls the map's own `apply_sale_filters`.
+- **Decision, engine**: `run_turn`, `run_action` and `search` take `map="active"|"sold"` (default active) and refuse a
+  corpus of the other map. A sold state adds `sold_after` / `sold_before`, `sold_within_months` and `sold_vs_ask`;
+  min/max price are the sold price, `max_dom` the days to sell, `price_cut` "below the first asking price". Those fields
+  exist only in a sold state. New one-home picks: `most_recent`, `biggest_drop_from_ask`. A period with uncollected
+  months says so, and a search matching more than the map's 3,000 says the map shows the newest 3,000.
+- **Decision, prompts**: a separate sold criteria prompt and schema (`criteria.SOLD_SYSTEM`) and a sold rerank variant.
+  The active prompts, their versions, schema, corpus, cards and answers are unchanged (golden tests). The sold prompt
+  counts periods from `<latest_sale_date>`, sent in the user turn so the system prompt stays cacheable.
+- **Decision, web**: `/ask` takes `"map": "sold"` (absent: byte for byte as before; unknown: 400). Same password,
+  cookie, limits, slots, daily budget, ledger and D47 streaming; a separate loader and result cache per map.
+  `/filtered-points` takes `mls_in` like `/active-points` and only narrows. `chat.js` / `chat.css` switch on
+  `#chatPanel[data-map="sold"]`; `map.js` holds what only the sold page knows. `chatturns` gets a `map` column.
+- **Decision, memory** (1 GiB container): postings-based BM25 with identical scores and cards rendered on demand for
+  the sold corpus; freed pages returned to the OS after a corpus build or drop; `MALLOC_ARENA_MAX=2` in the image; row
+  dicts built only for the homes a search reads.
+- **Decision, eval**: 30 sold requests (36 turns, 9 held out) on the sold slice of the frozen snapshot; a changed sold
+  prompt runs a 10-request subset in CI against its own baseline, under one $0.10 cap per run.
+- **Coverage (live silver, 2026-12-02)**: 10,596 sales; description, features and location row 100% in every quarter and
+  property type; walk and transit scores 100%, nearest rail station 11%, property tax 28%, condo fee 25%. No sales dated
+  April to July 2026 (9 in March): no sold page was fetched into bronze between 2026-03-01 and 2026-10-13, so it is a
+  scrape gap (already in STATUS.md's known issues), not fixed here.
+- **Measured, eval (run `sold-3`, real Haiku 5.5)**: routes 36/36, 0 invented, 0 filter violations, quote validity 1.0,
+  languages 36/36, criteria failures 1 (target <= 1): SFR3 gave the townhouse sub-type without the type, which
+  filtered the same 494 homes. Precision@5 and nDCG@5: **not measured** (the Opus judge was left out: about $0.14,
+  which would have passed the $0.20 spend line set for this work). The first run (`sold-1`) had 2 failures on one
+  request ("3 bedroom homes" read as Single-family); one clause fixed it, then all 30 were run again.
+- **Measured, real turns (web image, gunicorn, 1 GiB, 0.5 CPU, telemetry off)**: ranked: progress line at 4.2 to 4.3 s,
+  answer at 6.9 to 9.8 s (3 turns, one in French); a filter turn 4.1 s; a market figure 3.9 s. Active and sold filter
+  turns run alternately in the same container both took 3.8 to 4.3 s, so this is the environment, not the sold map. The
+  first sold request after a start or reload also waits 14 to 21 s for the corpus.
+- **Measured, memory (same container)**: both corpora loaded, `anon` 513 to 528 MiB (the sold corpus adds about 140);
+  after 3 back-to-back reloads at most 595, after 10 675 (cgroup peak 839). A cold image charged enough file cache to
+  touch 1,024 MiB after 3 reloads (reclaimed, no OOM kill). Before the fixes: 1,024 MiB with the limit hit 461 times.
+  The D47 image alone grows 457 -> 630 MiB over the same 10 reloads, so the creep per reload predates this.
+- **Spend**: $0.079 (eval and baseline $0.052, real turns $0.027); ledger $0.888 -> $0.967 of $5.
+- **Alternatives considered**: one prompt for both maps (every sold clause would change the active prompt and its eval);
+  a separate `/ask-sold` route (duplicates the limits, budget and streaming code); a copy of chat.js for the sold page;
+  sold rows converted to the active columns (a sale's price is not an asking price, and filters would silently mean
+  something else); storing area names in silver (a transform change for a read-time need); BM25 and cards kept as for
+  the active corpus (about 180 MiB more); loading both corpora at start (slower deploys, memory held for a private
+  beta).
+- **Known gaps**: see STATUS.md. The ones that matter: ranking quality not judged; areas borrowed from today's active
+  listings; the first sold turn's wait has no progress line; memory leaves little room to grow.
+- **Consequences**: merging redeploys the web app (`deploy_azure.yml`; the Dockerfile changes too). `eval_prompts.yml`
+  runs the sold subset on this PR and needs the sold snapshot files published first (LISTING_AGENT.md, "Eval in CI").
+  `daily_scrape.yml` and `deploy_pages.yml` are unaffected. The sold map's public page gains a Chat button and an Ask
+  tab; its title, description and social tags are unchanged.
+- **Status**: accepted
+
+## D50. The chat filters on how much a price differs, on two bases, with a size the model only reads
+- **Date**: 2026-12-02 and 03 (branch `feature/chat-price-pct`, off master after D48). D49 is the cap-rate work on
+  `feature/chat-cap-rate`, not merged when this was written.
+- **Problem**: "sold for 10% under asking in Orleans, that had a pool" applied Orleans, pool and "under asking" and
+  silently dropped the 10%; "a listing with a 20% drop" applied only the price-cut flag. No field held a percentage:
+  `sold_vs_ask` is over / under / at and `price_cut` is yes / no.
+- **Decision**: four state fields on both maps (`search/percent.py`): `diff_min_pct`, `diff_max_pct` (positive),
+  `diff_direction` (down / up / either) and `diff_basis` (`original` / `last`). The model only extracts them, as one
+  `percent` object (min, max, direction, basis); all arithmetic and filtering is in code. Sold: `diff_pct_original` / `diff_pct_last` from `analytics.sale_filters` (the sold map's
+  columns, blank beyond 50%). Active: `analytics.active_filters.active_change`: today's asking price against the first,
+  or the most recent change. The map's data-error rule (a factor of 10) moved there as `MAX_ACTIVE_PRICE_RATIO`.
+- **A prompt of its own, picked by code** (`criteria.wants_percent`): a turn is sent the percentage prompt and schema
+  only when the search already holds a percentage or the visitor wrote one ("%", "percent", "pour cent") in this message
+  or one still in the history. Every other turn is sent master's prompt, schema and message wrapper **byte for byte**
+  (checked; `criteria` and `criteria_sold` keep their versions). The percentage prompt is the plain one plus one block.
+- **Why** (all Haiku 5.5, measured): the first build added the rules to the one prompt, and `eval_prompts.yml` caught
+  two sold requests with no percentage in them getting worse: a market question lost "Kanata", and "more recent" also
+  lowered the price. The first came from where the new schema fields sat, the second from the added text; moving and
+  rewording only moved the breakage. Separately, the model left the size out of the optional `numbers` list: 12 of 22
+  percentage extractions wrong, including both reported sentences. As a **required** object last in the schema, 0 = no
+  bound, rules beside the other number rules: 0 of 33 on the same turns.
+- **Rules**: "10%" is at least 10%; "around 10%" is 8 to 12; both bounds inclusive, compared to 6 decimals; a direction
+  is strict (0% is neither under nor over). "Under / over asking" is the final ask; a "drop" with no basis named is
+  since the first ask. A home whose percentage cannot be computed never matches and is counted in a note; a listing that
+  never changed price simply has no last change (not counted as unknown). `relax.py` never loosens a percentage.
+- **One wording, one filter**: the model often returns the old flag beside the percentage. `criteria.settle_diff` drops
+  the flag that restates it ("20% drop" no longer also requires the last change to be a cut), keeps the pairs that say
+  different things ("sold over asking, 10% under the first price"), and lets "over asking instead" replace a carried
+  percentage. Buttons and the map's filter panel are not cleaned: what they add narrows the search further.
+- **Same percentage everywhere**: chips, column reasons, result cards (`change` in the payload, only when asked), the
+  one-home sheet, "the biggest drop" pick (that basis, in percent), market questions and their sentence. The two
+  buttons that would replace or contradict a percentage ("Only sold over asking", "Only price cuts") are not offered
+  beside one. The sold map's "vs final / vs original" switch follows the basis asked.
+- **Fixed on the way**: market questions ignored `price_cut` ("how many sold after a price cut?" counted every sale).
+- **Alternatives considered**: one prompt for every turn (above: any addition changed unrelated answers, and only 20
+  turns are checked in CI); size, direction and basis as separate optional fields (left out by the model); widening `sold_vs_ask` into a signed number (the schema allows no nullable fields, and
+  `_number` rejects negatives; direction and size stay separate); letting the model compute a dollar threshold (it
+  cannot: the threshold differs per home); rounding to one decimal before comparing (a "≥10%" filter would then pass
+  9.95%); defaulting an active "10% under asking" to the last change (no final price exists for a home still for sale).
+- **Consequences**: two more prompts to maintain (`criteria_pct`, `criteria_sold_pct`, about 460 to 500 more tokens
+  each than the plain ones, cached). They are new, so `eval_prompts.yml` runs on the PR, but its subsets hold no
+  percentage, so **CI does not test the percentage prompts**: a change to them needs a local run of the `percent`
+  requests. The CI baselines should be refreshed after the merge. States carry four new keys (null without a
+  percentage); the two byte-identical golden hashes were updated, and match the old ones with those keys removed.
+  Merging redeploys the web app (`deploy_azure.yml`). `daily_scrape.yml` and `deploy_pages.yml` are unaffected; no
+  scrape, transform or silver change.
+- **Real data** (local copy, sales to 2026-12-02): Orleans + pool + at least 10% under the final ask matches **no** sale
+  (nearest: 9.994%), also after widening the area; against the first ask it matches 4; 12 Orleans sales without the
+  pool filter went 10% or more under the final ask. Percentages of 6 homes checked by hand against
+  `sale_history.parquet`: all equal the columns. No active listing (2,614) is down 20% or more (largest 17%).
+- **Eval** (2026-12-03, Haiku 5.5, snapshot of 2026-11-28, code checks only): every `percent` request on both maps (8
+  active, 11 sold, 27 turns), twice: 0 criteria, route, language, invented-listing or filter problems. CI subsets (27
+  turns, no percentage): 0 criteria or route problems. A percentage not to invent or keep (down payment, mortgage rate,
+  a new search, "forget the percentage", and two follow-ups that keep it): 36 of 36 right. Both reported sentences
+  extract correctly. The other eval requests were not re-run (they are sent unchanged). Ranking not judged (no change to
+  ranking). Spend $0.125.
+- **Status**: accepted

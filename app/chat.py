@@ -1,18 +1,28 @@
-"""The listing chat on /ottawa_active: for signed-in users, work in progress (P12, D35; accounts D51).
+"""The listing chat on /ottawa_active and, since D48, on /ottawa_map (sold homes): for signed-in users, work in
+progress (P12, D35; accounts D51).
+
+One set of routes serves both maps. `"map": "sold"` in the /ask body searches the sales; without it (or with "active")
+nothing changed. Sign-in, limits, slots, budget, ledger, streaming and telemetry are shared; each map has its
+own data loader and result cache, and neither map's tables are read until its own chat is used.
 
 Routes:
     GET  /ask/status   {enabled, authed, ready, username}: this browser is signed in (app/accounts.py), the data loaded
     POST /ask          one turn: {"message": "..."} (at most MAX_MESSAGE characters; one Haiku call) or {"action": {...}} (a button, no API call), with
-                       {"state", "history", "context", "session_id"}. Checks the session FIRST: signed out, nothing loads,
+                       {"state", "history", "context", "session_id", "map"?}. Checks the session FIRST: signed out, nothing loads,
                        nothing is called and no budget is used (401). The answer, and the error of a turn that did
                        work, carries a server-made `turn_id`.
+                       With "stream": true (D47) a turn that passed every check answers application/x-ndjson, one
+                       JSON object per line: {"type": "progress", ...} once, only on a ranked search, as soon as the
+                       filters are done (before the rerank call); then {"type": "final", ...the usual answer...} or
+                       {"type": "error", "error", "turn_id"}. Refusals, and a turn that fails before its first line,
+                       answer the usual JSON and status code. Without "stream", nothing changed.
     POST /ask/feedback {"turn_id", "rating": "up"|"down", "reasons"?, "comment"?} -> 204. Only turn ids this process
                        issued in the last 24 h; FEEDBACK_PER_MINUTE per visitor.
 Both POSTs need the X-Requested-With header (accounts.CSRF_HEADER), so a cross-site form cannot send them.
 
 Safety rules (from the build prompt):
-- Who may chat: a signed-in user (D51, app/accounts.py), passed in as `current_user`. CHAT_PASSWORD and /ask/login are
-  gone. The session cookie is the accounts' one (Flask, signed with SECRET_KEY, 30 days).
+- Who may chat, on both maps: a signed-in user (D51, app/accounts.py), passed in as `current_user`. CHAT_PASSWORD and
+  /ask/login are gone. The session cookie is the accounts' one (Flask, signed with SECRET_KEY, 30 days).
 - Limits, in memory (one gunicorn worker and one replica, D24/D28; with more, each would count on its own):
   CHAT_PER_HOUR / CHAT_PER_DAY typed messages per visitor, CHAT_ACTIONS_PER_MINUTE button presses per visitor, at most
   CHAT_CONCURRENCY turns at once ("busy, try again"), and CHAT_DAILY_USD of API spend for the whole app per UTC day.
@@ -32,13 +42,14 @@ Safety rules (from the build prompt):
 """
 import json
 import os
+import queue
 import sys
 import threading
 import time
 from collections import OrderedDict
 from datetime import datetime, timezone
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request, stream_with_context
 
 try:
     from . import accounts, chat_telemetry as telemetry, ratelimit
@@ -136,9 +147,11 @@ class IssuedTurns:
 class ChatService:
     def __init__(self, current_user=None, loader=None, client_factory=None, per_hour=30, per_day=100,
                  actions_per_minute=60, concurrency=2, daily_usd=1.0, allow_rerank=False, allow_answers=False,
-                 log=None):
+                 log=None, sold_loader=None):
         self.current_user = current_user or (lambda: None)   # the signed-in user (dict) or None
         self.loader = loader or data.CorpusLoader(data.azure_tables)
+        # the sold map's chat (D48): built only when a sold turn needs it
+        self.sold_loader = sold_loader or data.CorpusLoader(data.azure_sold_tables, build=data.build_sold_corpus)
         self.client_factory = client_factory
         self.hour_limiter = ratelimit.RateLimiter(per_hour, window=3600)
         self.day_limiter = ratelimit.RateLimiter(per_day, window=86400)
@@ -153,6 +166,7 @@ class ChatService:
         self.allow_rerank = allow_rerank
         self.allow_answers = allow_answers
         self.cache = engine.ResultCache()
+        self.sold_cache = engine.ResultCache()
         self.log = log or (lambda line: print(line, flush=True))
         self._client = None
 
@@ -171,7 +185,13 @@ class ChatService:
     def clear(self):
         """After /refresh-data: the next authorised turn reloads the tables."""
         self.loader.clear()
+        self.sold_loader.clear()
         self.cache.clear()
+        self.sold_cache.clear()
+
+    def data_of(self, map):
+        """(loader, result cache) of a map."""
+        return (self.sold_loader, self.sold_cache) if map == "sold" else (self.loader, self.cache)
 
     # ---- session -------------------------------------------------------------------------------------------------
     def authed(self):
@@ -230,9 +250,19 @@ RESULT_FIELDS = ("rank", "mls", "address", "url", "list_price", "beds", "baths",
                  "price_changes", "price_vs_original")
 
 
-def public_payload(out):
+# a sold result: the sale in place of the asking price (cards.facts_sold)
+SOLD_RESULT_FIELDS = ("rank", "mls", "address", "url", "sold_price", "sold_date", "list_price_at_sale", "diff_vs_ask",
+                      "diff_vs_original", "beds", "baths", "property_type", "days_on_market", "neighbourhood",
+                      "latitude", "longitude", "as_of", "quote", "reason", "reason_source")
+MAPS = ("active", "sold")
+
+
+def public_payload(out, map="active"):
     """What the browser gets: the answer and the page actions. No costs, tokens or internal state."""
-    results = [{**{k: r.get(k) for k in RESULT_FIELDS}, "photo": _photo(r.get("photo_blob"))}
+    fields = SOLD_RESULT_FIELDS if map == "sold" else RESULT_FIELDS
+    # "change": the dollars and percent of a percentage search (D50), sent only when there is one
+    results = [{**{k: r.get(k) for k in fields}, **({"change": r["change"]} if r.get("change") else {}),
+                "photo": _photo(r.get("photo_blob"))}
                for r in out.get("results") or []]
     summary, headline, data_note = out.get("summary") or "", out.get("headline"), out.get("data_note")
     return {
@@ -266,6 +296,17 @@ def _error(turn_id, message, status, retry_after=None):
     if retry_after:
         response.headers["Retry-After"] = str(int(retry_after))
     return response
+
+
+NDJSON = "application/x-ndjson"
+# The progress line must reach the browser when it is written: no cache, and no proxy buffering (nginx-style proxies
+# honour X-Accel-Buffering). Flask-Compress (app/main.py) leaves the stream alone: NDJSON is not in its mimetype list.
+STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+GENERIC_ERROR = "I couldn't answer that. Your filters didn't change."
+
+
+def _line(obj):
+    return json.dumps(obj, separators=(",", ":")) + "\n"
 
 
 def _clean_reasons(reasons):
@@ -307,6 +348,9 @@ def make_blueprint(service):
             return jsonify({"error": "Send JSON."}), 415
         body = request.get_json(silent=True) or {}
         message, action = body.get("message"), body.get("action")
+        map = body.get("map") or "active"
+        if map not in MAPS:
+            return jsonify({"error": "Unknown map."}), 400
         if message is not None and not isinstance(message, str):
             return jsonify({"error": "Send a message or an action."}), 400
         if isinstance(message, str):
@@ -342,52 +386,117 @@ def make_blueprint(service):
         records = []
         if model is not None:
             model = service.turn_model(records)
+        stream = body.get("stream") is True
         turn = {"session_id": body.get("session_id"), "kind": "message" if message else "action",
-                "message": message, "action": None if message else action, "records": records}
+                "message": message, "action": None if message else action, "records": records, "map": map}
+        progress_at = []                               # seconds from the start to the progress line (streamed turns)
 
         def logged(out=None, error_type="", http_status=200):
             service.issued.add(turn_id)                # feedback is accepted for this turn from now on
             telemetry.write_turn(turn_id, out=out, error_type=error_type, http_status=http_status,
-                                 seconds=time.perf_counter() - started, **turn)
+                                 seconds=time.perf_counter() - started, streamed=stream,
+                                 progress_seconds=progress_at[0] if progress_at else None, **turn)
 
-        try:
-            service.seed_spend()
-            corpus = service.loader.get()
-            state = body.get("state") if isinstance(body.get("state"), dict) else {}
-            context = _clean_context(body.get("context"))
-            if message:
-                out = engine.run_turn(corpus, model, message, state=state, history=_clean_history(body.get("history")),
-                                      context=context, cache=service.cache, allow_rerank=service.allow_rerank,
-                                      allow_answers=service.allow_answers)
+        def failed(error_type, status, text, retry_after=None):
+            logged(error_type=error_type, http_status=status)
+            return "error", status, text, retry_after
+
+        def execute(on_progress=None):
+            """Runs the turn, releases the concurrency slot and logs the turn once, whatever happens. Returns
+            ("final", 200, payload, None), ("error", status, text, retry_after) or ("refused", 400, text, None)."""
+            def progress(event):
+                progress_at.append(round(time.perf_counter() - started, 3))
+                on_progress(event)
+
+            hook = progress if on_progress is not None else None
+            try:
+                service.seed_spend()
+                loader, cache = service.data_of(map)
+                corpus = loader.get()
+                state = body.get("state") if isinstance(body.get("state"), dict) else {}
+                context = _clean_context(body.get("context"))
+                if message:
+                    out = engine.run_turn(corpus, model, message, state=state, history=_clean_history(body.get("history")),
+                                          context=context, cache=cache, allow_rerank=service.allow_rerank,
+                                          allow_answers=service.allow_answers, on_progress=hook, map=map)
+                else:
+                    out = engine.run_action(corpus, state, action, model_client=model, cache=cache,
+                                            allow_rerank=service.allow_rerank, context=context, on_progress=hook,
+                                            map=map)
+            except llm.BudgetExceeded:
+                return failed("BudgetExceeded", 429, "Today's chat budget is used up. The map and filters still work.",
+                              3600)
+            except ValueError as exc:
+                if not progress_at:                    # a refused action: nothing ran, nothing is written
+                    return "refused", 400, "That action isn't valid.", None
+                sys.stderr.write(f"ERROR in /ask: {type(exc).__name__}\n")
+                return failed(type(exc).__name__, 500, GENERIC_ERROR)
+            except llm.ModelOutputError:
+                return failed("ModelOutputError", 502, GENERIC_ERROR)
+            except Exception as exc:  # the map must keep working whatever the chat does
+                sys.stderr.write(f"ERROR in /ask: {type(exc).__name__}\n")
+                return failed(type(exc).__name__, 500, GENERIC_ERROR)
+            finally:
+                service.slots.release()
+            logged(out)
+            usage = out.get("usage") or []
+            service.log(json.dumps({"turn_id": turn_id, "chat": out.get("route"),
+                                    "kind": "message" if message else "action",
+                                    **({"map": map} if map != "active" else {}),
+                                    "guard": out.get("guard"),
+                                    "verdict": (out.get("answer") or {}).get("verdict"),
+                                    "calls": len(usage), "input_tokens": sum(u.get("input_tokens", 0) for u in usage),
+                                    "output_tokens": sum(u.get("output_tokens", 0) for u in usage),
+                                    "usd": round(sum(u.get("usd", 0.0) for u in usage), 6),
+                                    "today_usd": service.ledger.total(),
+                                    "seconds": round(time.perf_counter() - started, 2),
+                                    **({"progress_seconds": progress_at[0]} if progress_at else {}),
+                                    "mls": [r.get("mls") for r in out.get("results") or []][:5]}))
+            return "final", 200, {**public_payload(out, map), "turn_id": turn_id}, None
+
+        def respond(result):
+            """The plain JSON answer of a result, exactly as before streaming existed."""
+            kind, status, value, retry_after = result
+            if kind == "final":
+                return jsonify(value)
+            if kind == "refused":
+                return jsonify({"error": value}), status
+            return _error(turn_id, value, status, retry_after)
+
+        if not stream:
+            return respond(execute())
+
+        # Streamed (D47): the turn runs on its own thread, so this request can send the progress line while the rerank
+        # call is still running. That thread holds the slot and logs the turn until the turn is over, also when the
+        # visitor has gone (a closed tab cannot cancel a model call that is already running).
+        events = queue.Queue()
+
+        def work():
+            result = ("error", 500, GENERIC_ERROR, None)
+            try:
+                result = execute(on_progress=lambda event: events.put(("progress", event)))
+            finally:
+                events.put(("done", result))
+
+        threading.Thread(target=work, name=f"ask-{turn_id}", daemon=True).start()
+        first_kind, first = events.get()               # waits like a plain turn until there is something to send
+        if first_kind == "done" and first[0] != "final":
+            return respond(first)                      # nothing sent yet: the usual JSON error and status code
+
+        def lines():
+            if first_kind == "done":                   # not a ranked search: no progress line, the answer only
+                yield _line({"type": "final", **first[2]})
+                return
+            yield _line({"type": "progress", "turn_id": turn_id, **first})
+            kind, result = events.get()
+            while kind != "done":
+                kind, result = events.get()
+            if result[0] == "final":
+                yield _line({"type": "final", **result[2]})
             else:
-                out = engine.run_action(corpus, state, action, model_client=model, cache=service.cache,
-                                        allow_rerank=service.allow_rerank, context=context)
-        except llm.BudgetExceeded:
-            logged(error_type="BudgetExceeded", http_status=429)
-            return _error(turn_id, "Today's chat budget is used up. The map and filters still work.", 429, 3600)
-        except ValueError:                             # a refused action: nothing ran, nothing is written
-            return jsonify({"error": "That action isn't valid."}), 400
-        except llm.ModelOutputError:
-            logged(error_type="ModelOutputError", http_status=502)
-            return _error(turn_id, "I couldn't answer that. Your filters didn't change.", 502)
-        except Exception as exc:  # the map must keep working whatever the chat does
-            sys.stderr.write(f"ERROR in /ask: {type(exc).__name__}\n")
-            logged(error_type=type(exc).__name__, http_status=500)
-            return _error(turn_id, "I couldn't answer that. Your filters didn't change.", 500)
-        finally:
-            service.slots.release()
-        logged(out)
-        usage = out.get("usage") or []
-        service.log(json.dumps({"turn_id": turn_id, "chat": out.get("route"), "kind": "message" if message else "action",
-                                "guard": out.get("guard"),
-                                "verdict": (out.get("answer") or {}).get("verdict"),
-                                "calls": len(usage), "input_tokens": sum(u.get("input_tokens", 0) for u in usage),
-                                "output_tokens": sum(u.get("output_tokens", 0) for u in usage),
-                                "usd": round(sum(u.get("usd", 0.0) for u in usage), 6),
-                                "today_usd": service.ledger.total(),
-                                "seconds": round(time.perf_counter() - started, 2),
-                                "mls": [r.get("mls") for r in out.get("results") or []][:5]}))
-        return jsonify({**public_payload(out), "turn_id": turn_id})
+                yield _line({"type": "error", "error": result[2], "turn_id": turn_id})
+
+        return Response(stream_with_context(lines()), mimetype=NDJSON, headers=STREAM_HEADERS)
 
     @bp.route("/ask/feedback", methods=["POST"])
     def feedback():

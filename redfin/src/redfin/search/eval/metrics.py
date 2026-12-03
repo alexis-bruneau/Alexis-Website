@@ -4,7 +4,8 @@ import math
 from redfin.search import criteria
 from redfin.search.retrieve import fold
 
-HARD_KEYS = (*criteria.NUMBER_KEYS, *criteria.BOOL_KEYS, "ptypes", "sub_types", "areas", "school")
+HARD_KEYS = (*criteria.NUMBER_KEYS, *criteria.BOOL_KEYS, *criteria.DIFF_CHOICES, "ptypes", "sub_types", "areas", "school",
+             *criteria.SOLD_KEYS)          # absent from an active state
 
 
 def _empty(value):

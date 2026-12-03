@@ -16,8 +16,10 @@ from datetime import date, timedelta
 import pandas as pd
 
 from redfin.analytics.property_types import property_group
+from redfin.analytics.sale_filters import add_asking_diffs
 from redfin.search import text
-from redfin.search.retrieve import fold
+from redfin.search.percent import has_diff, pct_matches
+from redfin.search.retrieve import fold, months_back, sold_window
 
 METRICS = ["average_price", "median_price", "count", "median_days_on_market", "sold_vs_asking"]
 PERIODS = ["this_year", "last_year", "last_12_months", "last_6_months", "last_3_months", "this_month", "last_month",
@@ -43,11 +45,6 @@ def coverage_gaps(sold, start, end):
     return [m for m in months if not enough(m)]
 
 
-def _months_back(day, months):
-    y, m = divmod(day.year * 12 + day.month - 1 - months, 12)
-    return date(y, m + 1, min(day.day, 28))
-
-
 def resolve_period(period, as_of):
     """(start, end, label) as dates, inclusive. `as_of` is the snapshot day (YYYY-MM-DD)."""
     end = date.fromisoformat(str(as_of)[:10])
@@ -62,7 +59,7 @@ def resolve_period(period, as_of):
         return last.replace(day=1), last, f"{last:%B %Y}"
     for months in (12, 6, 3):
         if period == f"last_{months}_months":
-            return _months_back(end, months) + timedelta(days=1), end, f"the last {months} months"
+            return months_back(end, months) + timedelta(days=1), end, f"the last {months} months"
     return None, end, "all the sales collected"
 
 
@@ -80,6 +77,7 @@ def build_sold_frame(raw, neighbourhoods):
         "ptype": df["Property Type"],
         "dom": pd.to_numeric(dom, errors="coerce"),
         "diff_last": pd.to_numeric(df.get("sold_vs_last_list"), errors="coerce"),
+        "diff_original": pd.to_numeric(df.get("sold_vs_original_list"), errors="coerce"),
         "latitude": pd.to_numeric(df["latitude"], errors="coerce"),
         "longitude": pd.to_numeric(df["longitude"], errors="coerce"),
     }).reset_index(drop=True)
@@ -122,6 +120,13 @@ def period_label(period, start, end, lang="en"):
     return f"toutes les ventes recueillies depuis {since}" if fr else f"all the sales collected since {since}"
 
 
+def dates_label(start, end, lang="en"):
+    """A period given as dates, in words."""
+    if lang == "fr":
+        return f"du {text.day(start, lang)} au {text.day(end, lang)}" if start else f"jusqu'au {text.day(end, lang)}"
+    return f"{text.day(start, lang)} to {text.day(end, lang)}" if start else f"up to {text.day(end, lang)}"
+
+
 def month_ranges(months, lang="en"):
     """Consecutive months joined: 'March 2026 to August 2026, October 2026' (or in French)."""
     out, run = [], []
@@ -150,6 +155,13 @@ def compute(corpus, state):
         return {"stats": None, "summary": text.render({"key": "market_unavailable"}, lang), "notes": [],
                 "question": None}
     start, end, _ = resolve_period(period, corpus.as_of)
+    # a sold-map question can name its own dates ("median price in June 2025"): those are the period (D48)
+    dates = state.get("sold_after") or state.get("sold_before")
+    if dates:
+        after, before = sold_window(state, corpus.as_of)
+        start = date.fromisoformat(after) if after else None
+        end = date.fromisoformat(before) if before else end
+        period = "dates"
     mask = sold["sold_date"].notna() & (sold["sold_date"] <= pd.Timestamp(end))
     if start:
         mask &= sold["sold_date"] >= pd.Timestamp(start)
@@ -160,7 +172,7 @@ def compute(corpus, state):
         if full:
             start = full[0].to_timestamp().date()
             mask &= sold["sold_date"] >= pd.Timestamp(start)
-    label = period_label(period, start, end, lang)
+    label = dates_label(start, end, lang) if period == "dates" else period_label(period, start, end, lang)
     if gaps:
         notes.append({"key": "market_gaps", "ranges": month_ranges(gaps, lang), "single": len(gaps) == 1})
     if state.get("ptypes"):
@@ -173,6 +185,9 @@ def compute(corpus, state):
         mask &= sold["price"] >= state["min_price"]
     if state.get("max_price") is not None:
         mask &= sold["price"] <= state["max_price"]
+    if state.get("sold_vs_ask"):
+        sign = {"over": 1, "under": -1, "at": 0}[state["sold_vs_ask"]]
+        mask &= sold["diff_last"].notna() & (sold["diff_last"].apply(lambda v: (v > 0) - (v < 0)) == sign)
     where = "Ottawa"
     if state.get("areas"):
         ids, unresolved = area_ids(corpus, state["areas"])
@@ -184,6 +199,21 @@ def compute(corpus, state):
         mask &= sold["neighbourhood_id"].isin(ids)
         where = ", ".join(a for a in state["areas"] if a not in unresolved)
         notes.append({"key": "market_areas"})
+    phrase = ""
+    if has_diff(state) or state.get("price_cut") is True:
+        # the sold search's rules (D50): differences beyond 50% are bad data, as on the sold map
+        tried = sold.loc[mask, ["price", "diff_last", "diff_original"]].copy()
+        add_asking_diffs(tried)
+        keep = pd.Series(True, index=tried.index)
+        if state.get("price_cut") is True:             # sold below the first asking price
+            keep &= tried["diff_original"] < 0
+        if has_diff(state):                            # "how many sold 10% under asking?"
+            percent = tried[f"diff_pct_{state.get('diff_basis') or 'original'}"]
+            if percent.isna().any():
+                notes.append({"key": "unknown_dropped", "filter": "sold_diff_pct", "n": int(percent.isna().sum())})
+            keep &= pct_matches(percent, state)
+            phrase = text.diff_phrase(state, lang)
+        mask = pd.Series(sold.index.isin(keep.index[keep]), index=sold.index)
 
     rows = sold[mask]
     n = int(len(rows))
@@ -207,10 +237,12 @@ def compute(corpus, state):
     count = f"{n:,}".replace(",", "\u202f") if fr else f"{n:,}"
     if fr:
         kind = " (" + ", ".join(state["ptypes"]) + ")" if state.get("ptypes") else ""
+        kind += f" {phrase}," if phrase else ""
         parts = [f"Ventes{kind} à {where}, {label} ({count} ventes recueillies) : moyenne {avg}, médiane {med}"]
     else:
         kind = " / ".join(state["ptypes"]).lower() + " " if state.get("ptypes") else ""
-        parts = [f"{(kind + 'sales').capitalize()} in {where}, {label} ({count} sales collected): average {avg}, "
+        went = f" that went {phrase}," if phrase else ""
+        parts = [f"{(kind + 'sales').capitalize()}{went} in {where}, {label} ({count} sales collected): average {avg}, "
                  f"median {med}"]
     if stats["median_days_on_market"] is not None:
         d = stats["median_days_on_market"]

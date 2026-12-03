@@ -1,6 +1,10 @@
 """Phase b eval of the listing search (LISTING_AGENT.md, P12): 30 requests on a frozen snapshot.
 
+The sold map's chat (D48) has its own requests (requests_sold.json, `--map sold` on estimate / run) over the sold
+slice of the same snapshot; the active requests, corpus and results are untouched by it.
+
     python -m redfin.search.eval freeze                      # copy the local search tables to the frozen snapshot (no API)
+    python -m redfin.search.eval freeze-sold                 # add the sold text and features to that snapshot (no API)
     python -m redfin.search.eval estimate                    # what each paid step would cost (no API)
     python -m redfin.search.eval run --allow-api             # Haiku: every turn of every request; saves a run file
     python -m redfin.search.eval judge RUN --allow-api       # Opus batch grades the pooled top 5 of each method (cached)
@@ -26,6 +30,8 @@ import time
 import uuid
 from pathlib import Path
 
+import pandas as pd
+
 from redfin import config
 from redfin.search import criteria, data, engine, llm
 from redfin.search import rerank as rerank_mod
@@ -37,6 +43,11 @@ from redfin.search.verify import MAX_PICKS, quote_ok, verify
 
 HERE = Path(__file__).parent
 REQUESTS = HERE / "requests.json"
+REQUESTS_SOLD = HERE / "requests_sold.json"
+SOLD_SNAPSHOT_FILES = ("listing_text.parquet", "listing_features.parquet")     # data.SOLD_BLOBS, local names
+# what the sold corpus reads from the snapshot (the sales, locations and active listings are the active slice's files)
+SOLD_CORPUS_FILES = (*SOLD_SNAPSHOT_FILES, "sold__listed_properties.parquet", "property_location.parquet",
+                     "active__listings.parquet")
 SCORES_DIR = HERE / "scores"
 DATA = config.PROJECT_DIR / "data"
 SNAPSHOT_DIR = DATA / "eval_snapshot"
@@ -55,17 +66,21 @@ TARGETS = {"invented": 0, "filter_violations": 0, "quote_validity": 1.0, "route_
 
 # ---------------- files ---------------------------------------------------------------------------------------------
 
-def load_requests(ids=None):
-    reqs = json.loads(REQUESTS.read_text(encoding="utf-8"))["requests"]
+def load_requests(ids=None, map="active"):
+    reqs = json.loads((REQUESTS_SOLD if map == "sold" else REQUESTS).read_text(encoding="utf-8"))["requests"]
     if ids:
         wanted = set(ids.split(","))
         reqs = [r for r in reqs if r["id"] in wanted]
     return reqs
 
 
-def load_corpus():
+def load_corpus(map="active"):
     if not (SNAPSHOT_DIR / "manifest.json").exists():
         sys.exit(f"no frozen snapshot in {SNAPSHOT_DIR}: run `python -m redfin.search.eval freeze` first")
+    if map == "sold":
+        if not all((SNAPSHOT_DIR / name).exists() for name in SOLD_SNAPSHOT_FILES):
+            sys.exit(f"no sold slice in {SNAPSHOT_DIR}: run `python -m redfin.search.eval freeze-sold` first")
+        return data.build_sold_corpus(data.local_sold_tables(SNAPSHOT_DIR))
     return data.build_corpus(data.local_tables(SNAPSHOT_DIR))
 
 
@@ -116,7 +131,8 @@ def append_judged(entries):
 def cmd_freeze(args):
     if (SNAPSHOT_DIR / "manifest.json").exists() and not args.force:
         sys.exit(f"{SNAPSHOT_DIR} is already frozen ({manifest()['as_of']}); --force replaces it and invalidates old runs")
-    files = sorted(data.LOCAL_DIR.glob("*.parquet"))
+    # the sold detail tables are not copied whole: freeze-sold adds the slice for the sales frozen here (D48)
+    files = sorted(p for p in data.LOCAL_DIR.glob("*.parquet") if p.name not in SOLD_SNAPSHOT_FILES)
     if not files:
         sys.exit(f"nothing in {data.LOCAL_DIR}: run `python -m redfin.search.cli pull` first")
     if SNAPSHOT_DIR.exists():
@@ -130,21 +146,52 @@ def cmd_freeze(args):
     info = {"as_of": corpus.as_of, "rows": corpus.size, "files": hashes}
     save_json(SNAPSHOT_DIR / "manifest.json", info)
     print(f"frozen: {corpus.size} listings as of {corpus.as_of} -> {SNAPSHOT_DIR}")
+    if all((data.LOCAL_DIR / name).exists() for name in SOLD_SNAPSHOT_FILES):
+        cmd_freeze_sold(argparse.Namespace(force=False))
+
+
+def cmd_freeze_sold(args):
+    """Adds the sold text and features (from the local copy `cli pull` writes) to the frozen snapshot, keeping only the
+    sales the snapshot already holds, and lists them in the manifest. The files already frozen are not touched."""
+    info = manifest()
+    if any(name in info["files"] for name in SOLD_SNAPSHOT_FILES) and not args.force:
+        sys.exit("the sold slice is already frozen; --force replaces it and invalidates old sold runs")
+    sales = pd.read_parquet(SNAPSHOT_DIR / data.SOLD_LOCAL)
+    keys = pd.MultiIndex.from_arrays([sales["url"].astype(str).str.extract(r"/home/(\d+)", expand=False),
+                                      sales["MLS"].fillna("").astype(str)])
+    for name in SOLD_SNAPSHOT_FILES:
+        source = data.LOCAL_DIR / name
+        if not source.exists():
+            sys.exit(f"no {source}: run `python -m redfin.search.cli pull` first")
+        table = pd.read_parquet(source)
+        held = pd.MultiIndex.from_arrays([table["property_id"].astype(str), table["MLS"].fillna("").astype(str)])
+        table = table[held.isin(keys)].sort_values(["property_id", "MLS"], kind="stable").reset_index(drop=True)
+        table.to_parquet(SNAPSHOT_DIR / name, index=False)
+        info["files"][name] = hashlib.sha256((SNAPSHOT_DIR / name).read_bytes()).hexdigest()[:16]
+        print(f"{name}: {len(table)} rows for {len(sales)} sales")
+    corpus = load_corpus("sold")
+    info["sold"] = {"as_of": corpus.as_of, "rows": corpus.size, "with_text": corpus.stats["with_text"]}
+    save_json(SNAPSHOT_DIR / "manifest.json", info)
+    print(f"sold slice: {corpus.size} sales to {corpus.as_of} -> {SNAPSHOT_DIR}")
 
 
 # ---------------- the Haiku run ------------------------------------------------------------------------------------
 
 class Recorder:
-    """Wraps llm.LLM: keeps the criteria the model produced this turn (before routing changes the state)."""
+    """Wraps llm.LLM: keeps the criteria the model produced this turn (before routing changes the state), cleaned the
+    way the engine cleans them. `previous` is the state the turn started from (settle_diff compares with it)."""
 
     def __init__(self, inner):
         self.inner = inner
         self.criteria = None
+        self.previous = None
 
     def call(self, **kwargs):
         raw, record = self.inner.call(**kwargs)
         if kwargs.get("purpose") == "criteria":
-            self.criteria = criteria.normalise(criteria.from_wire(raw))
+            map = "sold" if kwargs.get("system") in (criteria.SOLD_SYSTEM, criteria.SOLD_SYSTEM_PCT) else "active"
+            self.criteria = criteria.settle_diff(criteria.normalise(criteria.from_wire(raw, map), map),
+                                                 self.previous, map)
         return raw, record
 
     def log_turn(self, out):
@@ -153,7 +200,7 @@ class Recorder:
 
 def shortlist_for(corpus, state):
     """(effective state, shortlist MLS in engine order, BM25 top 5) for a state with soft wishes, else (eff, [], [])."""
-    found, effective, _ = relax(corpus, carried(criteria.normalise(state)))
+    found, effective, _ = relax(corpus, carried(criteria.normalise(state, corpus.map)))
     soft = effective.get("soft") or []
     if not soft or not found.positions:
         return effective, [], []
@@ -185,13 +232,15 @@ def turn_record(corpus, out, extracted, message):
 def estimate(corpus, reqs):
     from redfin.search.cli import estimate_turn
     crit, rer, _ = estimate_turn(corpus, llm.HAIKU)
+    if corpus.map == "sold":
+        crit *= 1.2                        # the sold criteria prompt is about a third longer than the active one
     turns = sum(len(r["turns"]) for r in reqs)
     reranks = sum(1 for r in reqs for t in r["turns"] if t["expect"]["route"] == "rerank")
     return turns, reranks, turns * crit + reranks * 0.0038      # 0.0038: measured mean Haiku rerank (P12)
 
 
 def cmd_estimate(args):
-    corpus, reqs = load_corpus(), load_requests(args.ids)
+    corpus, reqs = load_corpus(args.map), load_requests(args.ids, args.map)
     turns, reranks, usd = estimate(corpus, reqs)
     print(f"Haiku run: {turns} turns = {turns} criteria calls + about {reranks} reranks, ~${usd:.3f}")
     print("Judge and Sonnet estimates need a run: `judge RUN` and `sonnet RUN` print theirs before asking to submit.")
@@ -207,9 +256,10 @@ def run_request(corpus, rec, r, spent_before=0.0, max_usd=float("inf"), turn_usd
         if spent_before + spent + turn_usd >= max_usd:
             raise llm.BudgetExceeded(f"this run spent ${spent_before + spent:.4f}; another turn would pass "
                                      f"--max-usd {max_usd}")
-        rec.criteria = None
+        rec.criteria, rec.previous = None, state
         try:
-            out = engine.run_turn(corpus, rec, t["message"], state=state, history=history, rerank_model=llm.HAIKU)
+            out = engine.run_turn(corpus, rec, t["message"], state=state, history=history, rerank_model=llm.HAIKU,
+                                  map=corpus.map)
         except llm.ModelOutputError as exc:
             done.append({"message": t["message"], "error": str(exc)})
             break
@@ -225,13 +275,16 @@ def run_request(corpus, rec, r, spent_before=0.0, max_usd=float("inf"), turn_usd
 def cmd_run(args):
     if not args.allow_api:
         sys.exit("refusing to call the Anthropic API without --allow-api")
-    corpus, reqs = load_corpus(), load_requests(args.ids)
+    corpus, reqs = load_corpus(args.map), load_requests(args.ids, args.map)
     turns, reranks, usd = estimate(corpus, reqs)
     run_id = args.run_id or time.strftime("%Y%m%d-%H%M") + "-" + uuid.uuid4().hex[:4]
     inner = llm.LLM(llm.make_client(), run_id=f"eval-{run_id}")
     rec = Recorder(inner)
     print(f"run {run_id}: {len(reqs)} requests, {turns} turns, ~${usd:.3f} estimated; ledger ${inner.ledger.total():.5f}")
     run = {"run_id": run_id, "model": llm.HAIKU, "snapshot": manifest(), "requests": []}
+    if args.map == "sold":
+        run["map"] = "sold"
+        run["snapshot"] = {**run["snapshot"], **run["snapshot"]["sold"]}
     spent = 0.0
     try:
         for r in reqs:
@@ -251,6 +304,12 @@ def cmd_run(args):
 
 # ---------------- code checks --------------------------------------------------------------------------------------
 
+# one-home picks a column can check: {map: {focus: (column, which end)}}
+PICK_CHECKS = {"active": {"cheapest": ("list_price", min)},
+               "sold": {"cheapest": ("price", min), "most_recent": ("sold_date", max),
+                        "biggest_drop_from_ask": ("diff_last", min)}}
+
+
 def check_turn(corpus, mls_index, turn, expect):
     out = {"criteria_problems": [], "route_ok": False, "invented": [], "violations": [], "quotes": 0, "bad_quotes": 0,
            "language_ok": False, "error": turn.get("error")}
@@ -264,14 +323,16 @@ def check_turn(corpus, mls_index, turn, expect):
     res = [r["mls"] for r in turn["results"]]
     out["invented"] = [m for m in res if m not in mls_index]
     if turn["route"] in (*SEARCH_ROUTES, "one_home"):
-        found, _, _ = relax(corpus, carried(criteria.normalise(turn["state"])))
+        found, _, _ = relax(corpus, carried(criteria.normalise(turn["state"], corpus.map)))
         allowed = set(found.positions)
         out["violations"] = [m for m in res if m in mls_index and mls_index[m] not in allowed]
-        if turn["route"] == "one_home" and expect.get("focus") == "cheapest" and res and allowed:
-            prices = corpus.frame["list_price"]
-            cheapest = min(prices.iloc[p] for p in allowed)
-            if res[0] in mls_index and prices.iloc[mls_index[res[0]]] != cheapest:
-                out["violations"].append(f"{res[0]} is not the cheapest")
+        pick = PICK_CHECKS[corpus.map].get(expect.get("focus"))
+        if turn["route"] == "one_home" and pick and res and allowed:
+            column, best = pick
+            values = corpus.frame[column]
+            wanted = best(values.iloc[p] for p in allowed if pd.notna(values.iloc[p]))
+            if res[0] in mls_index and values.iloc[mls_index[res[0]]] != wanted:
+                out["violations"].append(f"{res[0]} is not the {expect['focus'].replace('_', ' ')}")
     for r in turn["results"]:
         if r.get("quote"):
             out["quotes"] += 1
@@ -395,7 +456,8 @@ def message_json(message):
 
 
 def cmd_judge(args):
-    corpus, reqs = load_corpus(), load_requests()
+    map = (load_run(args.run) or {}).get("map", "active")
+    corpus, reqs = load_corpus(map), load_requests(map=map)
     runs = {"haiku": load_run(args.run), "sonnet": load_run(args.run, "sonnet")}
     pooled = pool(reqs, runs)
     todo = judge_todo(corpus, pooled, load_judged())
@@ -574,8 +636,9 @@ def summarise(rows):
 
 
 def cmd_score(args):
-    corpus, reqs = load_corpus(), load_requests()
     run = load_run(args.run)
+    map = run.get("map", "active")
+    corpus, reqs = load_corpus(map), load_requests(map=map)
     sonnet = load_run(args.run, "sonnet")
     mls_index = {m: i for i, m in enumerate(corpus.frame["mls"])}
     turns_by_id = {r["id"]: r["turns"] for r in run["requests"]}
@@ -597,7 +660,10 @@ def cmd_score(args):
                               f"invented {c['invented'] or 0}; violations {c['violations'] or 0}; bad quotes "
                               f"{c['bad_quotes']}; language {'ok' if c['language_ok'] else 'WRONG'}")
     pooled = pool(reqs, {"haiku": run, "sonnet": sonnet})
-    ranking = {m: summarise(rows) for m, rows in rank_scores(pooled, load_judged()).items()}
+    judged = load_judged()
+    # a run the judge never saw has no ranking scores: a missing grade would count as 0 and read as a failure
+    asked = {judge_key(rid, ti, m) for (rid, ti), e in pooled.items() for ms in e["methods"].values() for m in ms}
+    ranking = {m: summarise(rows) for m, rows in rank_scores(pooled, judged).items()} if asked & set(judged) else {}
     secs = [c["seconds"] for c in checks if c["seconds"] is not None]
     rerank_secs = [c["seconds"] for c in checks if c["route"] == "rerank" and c["seconds"] is not None]
     quotes = sum(c["quotes"] for c in checks)
@@ -606,6 +672,7 @@ def cmd_score(args):
         cost_by_route.setdefault(c["route"] or "none", []).append(c["cost"])
     scores = {
         "run_id": args.run, "model": run["model"], "snapshot": {k: run["snapshot"][k] for k in ("as_of", "rows")},
+        **({"map": map} if map != "active" else {}),
         "turns": len(checks), "requests": len(reqs),
         "criteria_failures": sum(bool(c["criteria_problems"]) for c in checks),
         "criteria_failures_holdout": sum(bool(c["criteria_problems"]) for c in checks if c["holdout"]),
@@ -655,13 +722,18 @@ def main(argv=None):
     p = sub.add_parser("freeze")
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_freeze)
+    p = sub.add_parser("freeze-sold")
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(fn=cmd_freeze_sold)
     p = sub.add_parser("estimate")
     p.add_argument("--ids")
+    p.add_argument("--map", default="active", choices=criteria.MAPS)
     p.set_defaults(fn=cmd_estimate)
     p = sub.add_parser("run")
     p.add_argument("--allow-api", action="store_true")
     p.add_argument("--max-usd", type=float, default=0.15)
     p.add_argument("--ids", help="comma-separated request ids (default: all)")
+    p.add_argument("--map", default="active", choices=criteria.MAPS, help="which chat's requests to run")
     p.add_argument("--run-id")
     p.add_argument("--base", help="with --ids: copy the other requests from this run, so the result is a full run")
     p.set_defaults(fn=cmd_run)

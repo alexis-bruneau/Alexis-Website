@@ -18,9 +18,20 @@ Same storage account and the same pattern as the page-view analytics ([ANALYTICS
 4. The answer carries `turn_id` (also the error JSON of a failed turn). The page shows 👍/👎 under the answer and sends
    the rating to `/ask/feedback` with that id.
 
+A streamed turn (`"stream": true`, D47) is logged the same way, once, by the thread that runs it (not by the response),
+so it is still written when the visitor closes the tab before the answer arrives. Its progress line carries the same
+`turn_id`; the 👍/👎 is attached to the final answer.
+
 The rows are built in the request (microseconds of JSON work) and handed to a queue of at most 1,000; the writer thread
 sends them to Azure. A request never waits on Azure and never fails because of it. The stdout line of each turn (route,
-calls, tokens, cost, seconds, MLS numbers) is unchanged except that it now starts with `turn_id`.
+calls, tokens, cost, seconds, MLS numbers) is unchanged except that it now starts with `turn_id`, and a turn that sent
+a progress line also has `progress_seconds` (D47).
+
+Both maps' chats write to the same tables (D48). `chatturns.map` says which: `active` (homes for sale) or `sold`. Rows
+written before the column existed have none and are active turns. The dashboard has a "Per map" table and shows the map
+of each flagged turn; the other groups (route, step, prompt version) mix both, and the sold prompts have their own
+versions, so "Per prompt version" separates them. `chat_triage.py` does not look at `map` yet: a flagged sold turn would
+be proposed as an active eval case, so check the turn's map on the dashboard before promoting it.
 
 ## Tables
 
@@ -41,6 +52,7 @@ PartitionKey = the turn's UTC date (`2026-12-01`), RowKey = `turn_id`, in all th
 | `app_version` | `APP_VERSION` env var, else `git rev-parse --short=12 HEAD`, else empty (the image has no `.git`) |
 | `calls`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `usd` | every call of the turn, including one that was billed and then failed |
 | `seconds` | the whole turn, server side |
+| `streamed`, `progress_seconds` | the page asked for the two-step answer (D47); seconds from the start of the turn to its progress line, 0 when it had none (not a ranked search, a cache hit, or not streamed) |
 | `timings` | JSON `{step: seconds}` for `criteria`, `filters`, `bm25`, `rerank`, `answer`, `verify` (only the steps that ran) |
 | `matched`, `searched` | `counts.matched` / `counts.searched` |
 | `mls` | JSON list of the returned MLS numbers, at most 5 |

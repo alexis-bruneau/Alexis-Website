@@ -19,6 +19,11 @@ import pandas as pd
 
 from redfin.analytics.property_types import property_group
 
+# A current price more than this factor above or below an earlier asking price is a data error (a $1 placeholder first
+# ask), not a price change. Set far past any real change. The map (app/main.py) and the chat both read it from here;
+# static/js/active.js keeps the same number (MAX_PRICE_RATIO).
+MAX_ACTIVE_PRICE_RATIO = 10
+
 NUMERIC_COLUMNS = ("latitude", "longitude", "list_price", "beds", "baths", "days_on_market", "cumulative_dom",
                    "original_price", "price_changes", "last_change_amount", "last_change_pct", "price_vs_original")
 
@@ -42,6 +47,38 @@ def prepare_active_frame(raw):
         df[col] = pd.to_numeric(df[col], errors="coerce")
     placed = df.dropna(subset=["latitude", "longitude"])
     return placed, int(len(df) - len(placed))
+
+
+def plausible_price_ratio(price, earlier):
+    """True where `price` is within MAX_ACTIVE_PRICE_RATIO of `earlier`, both ways; False where either is missing or the
+    earlier price is not positive."""
+    ratio = price / earlier.where(earlier > 0)
+    return ratio.between(1 / MAX_ACTIVE_PRICE_RATIO, MAX_ACTIVE_PRICE_RATIO)
+
+
+def active_change(df, basis):
+    """(dollars, percent, unknown) of each listing's asking-price change, negative = lowered.
+
+    basis "original": today's asking price against the first asking price (0 when it never changed).
+    basis "last":     the most recent change, against the asking price before it. A listing that never changed has no
+                      last change: its percent is NaN but it is not `unknown`.
+    `unknown` marks the listings whose change cannot be computed: a price is missing, or the two prices are so far apart
+    that one is a data error (plausible_price_ratio). Their dollars and percent are NaN."""
+    column = (lambda name: pd.to_numeric(df[name], errors="coerce").astype(float))
+    price = column("list_price")
+    if basis == "original":
+        earlier = column("original_price")
+        amount = price - earlier
+        percent = amount / earlier.where(earlier > 0) * 100
+        never = pd.Series(False, index=df.index)
+    elif basis == "last":
+        amount, percent = column("last_change_amount"), column("last_change_pct")
+        earlier = price - amount
+        never = column("price_changes") == 0
+    else:
+        raise ValueError(f"unknown basis {basis!r}")
+    known = plausible_price_ratio(price, earlier) & percent.notna() & ~never
+    return amount.where(known), percent.where(known), ~known & ~never
 
 
 def apply_active_filters(df, filters):

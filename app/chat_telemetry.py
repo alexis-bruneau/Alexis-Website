@@ -140,9 +140,13 @@ def step_timings(out, records):
 
 
 def build_turn_rows(turn_id, *, session_id="", kind="message", out=None, records=(), seconds=0.0, error_type="",
-                    http_status=200, message=None, action=None, now=None, store_text=True):
+                    http_status=200, message=None, action=None, now=None, store_text=True, streamed=False,
+                    progress_seconds=None, map="active"):
     """(chatturns entity, chatcontent entity or None) for one turn. Pure. `out` is the engine's result (None when the
-    turn failed), `records` the model calls the turn made (including a call that failed after it was billed)."""
+    turn failed), `records` the model calls the turn made (including a call that failed after it was billed).
+    `streamed`: the page asked for the two-step answer (D47); `progress_seconds`: when its progress line was ready
+    (None: no progress line, stored as 0). `map`: which chat the turn came from, "active" or "sold" (D48; a row
+    written before the column existed is an active turn)."""
     now = now or utcnow()
     out = out or {}
     records = [r for r in records or [] if r.get("purpose") != "turn"]
@@ -155,7 +159,8 @@ def build_turn_rows(turn_id, *, session_id="", kind="message", out=None, records
             versions[r["purpose"]] = r["prompt_version"]
     turn = {
         "PartitionKey": day, "RowKey": turn_id, "turn_id": turn_id, "session_id": clean_session_id(session_id),
-        "created_at": now.isoformat(), "kind": kind, "route": str(route or ""), "cached": bool(out.get("cached")),
+        "created_at": now.isoformat(), "kind": kind, "map": str(map or "active"), "route": str(route or ""),
+        "cached": bool(out.get("cached")),
         "guard": str(out.get("guard") or ""), "verdict": str((out.get("answer") or {}).get("verdict") or ""),
         "models": json.dumps(sorted({r["model"] for r in records if r.get("model")})),
         "prompt_version": json.dumps(versions, sort_keys=True), "app_version": APP_VERSION,
@@ -166,6 +171,7 @@ def build_turn_rows(turn_id, *, session_id="", kind="message", out=None, records
         "cache_write_tokens": sum(int(r.get("cache_creation_input_tokens") or 0) for r in records),
         "usd": round(sum(float(r.get("usd") or 0.0) for r in records), 6),
         "seconds": round(float(seconds or 0.0), 3),
+        "streamed": bool(streamed), "progress_seconds": round(float(progress_seconds or 0.0), 3),
         "timings": json.dumps(step_timings(out, records), sort_keys=True),
         "matched": int(counts.get("matched") or 0), "searched": int(counts.get("searched") or 0),
         "mls": json.dumps([str(r.get("mls")) for r in (out.get("results") or [])][:MAX_MLS]),

@@ -22,7 +22,7 @@ def quote_ok(quote, description):
     return bool(q) and q.lower() in normalise(description).lower()
 
 
-def verify(picks, candidates, allowed_positions, state):
+def verify(picks, candidates, allowed_positions, state, column_reason=cards.column_reason):
     """(verified picks, issue counts). `candidates`: corpus rows (dicts) in shortlist order; `allowed_positions`: the
     corpus positions that passed the hard filters."""
     issues = {"foreign_position": 0, "duplicate": 0, "bad_quote": 0, "long_quote": 0, "steering_reason": 0,
@@ -60,7 +60,7 @@ def verify(picks, candidates, allowed_positions, state):
             reason_ok = False
         if not reason_ok:
             issues["replaced_reason"] += 1
-            reason = cards.column_reason(row, state)
+            reason = column_reason(row, state)
         wishes = [w for w in pick.get("wishes_met") or [] if isinstance(w, int) and 1 <= w <= len(state.get("soft") or [])]
         out.append({"position": pos, "row": row, "quote": quote, "reason": reason,
                     "reason_source": "model" if reason_ok else "columns", "wishes_met": wishes})

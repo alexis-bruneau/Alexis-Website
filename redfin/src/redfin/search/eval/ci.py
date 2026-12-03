@@ -1,9 +1,14 @@
 """The listing chat's eval on a pull request that changes a prompt (D45). Called by .github/workflows/eval_prompts.yml.
 
     python -m redfin.search.eval.ci versions [--src DIR] [--out FILE]   # {purpose: prompt_version} of a checkout (no API)
-    python -m redfin.search.eval.ci diff BASE.json HEAD.json [--force]  # run the eval? (writes run=true|false for Actions)
-    python -m redfin.search.eval.ci fetch-snapshot                      # CI: the frozen corpus, read-only SAS (no API)
-    python -m redfin.search.eval.ci run [--max-usd 0.10] [--write-baseline]   # the CI subset, code checks only, vs baseline
+    python -m redfin.search.eval.ci diff BASE.json HEAD.json [--force]  # run the eval? (run=true|false, maps=... for Actions)
+    python -m redfin.search.eval.ci fetch-snapshot [--maps active,sold]  # CI: the frozen corpus, read-only SAS (no API)
+    python -m redfin.search.eval.ci run [--maps active,sold] [--max-usd 0.10] [--write-baseline]   # code checks vs baseline
+
+Two chats, two subsets and two baselines (D48): a changed active prompt (criteria, rerank, answer) runs the active
+subset against scores/ci-baseline.json, a changed sold prompt (criteria_sold, criteria_sold_pct, rerank_sold) the sold
+subset against
+scores/ci-baseline-sold.json; both when both changed or the label forces a run. One cap covers the whole run.
 
 Owner-only, once (needs AZURE_STORAGE_CONNECTION_STRING; see LISTING_AGENT.md, "Eval in CI"):
     python -m redfin.search.eval.ci publish-snapshot    # copy the local D36 snapshot to the private redfin-eval container
@@ -33,7 +38,13 @@ from redfin.search.eval import harness
 # output. Change this list -> regenerate the baseline (`run --write-baseline` on master's prompts).
 CI_IDS = ("F1", "F5", "S1", "C1", "C3", "FR1", "FR2", "N1", "H1", "H3")
 
+# The sold chat's subset (D48): 10 requests, 14 turns: filters, a period with a data gap, over asking, a soft wish (a
+# rerank), a 3-turn chain with "more recent", a one-home follow-up, a market figure, French and "cannot be visited".
+CI_SOLD_IDS = ("SF1", "SD2", "SD3", "SA1", "SW2", "SC1", "SH1", "SM1", "SFR1", "SU3")
+SOLD_PURPOSES = ("criteria_sold", "criteria_sold_pct", "rerank_sold")
+
 BASELINE = harness.SCORES_DIR / "ci-baseline.json"
+BASELINE_SOLD = harness.SCORES_DIR / "ci-baseline-sold.json"
 DEFAULT_MAX_USD = 0.10
 EVAL_CONTAINER = "redfin-eval"           # private; holds only the frozen eval corpus (D45)
 SNAPSHOT_PREFIX = "snapshots/{as_of}/"
@@ -100,6 +111,28 @@ def versions_of(src):
     if proc.returncode != 0:
         raise RuntimeError(f"could not read prompt versions under {src}: {proc.stderr.strip()[-500:]}")
     return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def maps_to_run(diff, forced=False):
+    """Which subsets a prompt diff calls for: ["active"], ["sold"], both, or [] (the answer prompt, which both chats
+    use and neither subset checks, runs the active one as before)."""
+    purposes = {p for k in ("changed", "added", "removed") for p in diff.get(k, [])}
+    if forced:
+        return ["active", "sold"]
+    out = ["active"] if purposes - set(SOLD_PURPOSES) else []
+    return out + (["sold"] if purposes & set(SOLD_PURPOSES) else [])
+
+
+def parse_maps(value):
+    """"active,sold" -> ["active", "sold"]; raises on anything else."""
+    out = list(dict.fromkeys(m.strip() for m in str(value or "").split(",") if m.strip()))
+    if not out or any(m not in ("active", "sold") for m in out):
+        raise ValueError(f"--maps takes active and/or sold, not {value!r}")
+    return out
+
+
+def subset_of(map):
+    return (CI_SOLD_IDS, BASELINE_SOLD) if map == "sold" else (CI_IDS, BASELINE)
 
 
 # ---------------- pure: subset, checks, retry, aggregate ------------------------------------------------------------
@@ -185,10 +218,10 @@ def compare(baseline_metrics, pr_metrics):
     return rows, all(r["ok"] for r in rows)
 
 
-def render_summary(rows, passed, pr_failures, metrics, spend, estimate, notes=()):
+def render_summary(rows, passed, pr_failures, metrics, spend, estimate, notes=(), title="Chat eval"):
     """Markdown for the GitHub job summary: the metric table, then failing turns (ids and check names only)."""
     rule_text = {"zero": "must be 0", "baseline": "<= baseline"}
-    lines = [f"### Chat eval: {'pass' if passed else 'FAIL'}", "",
+    lines = [f"### {title}: {'pass' if passed else 'FAIL'}", "",
              f"{metrics['requests']} requests, {metrics['turns']} turns, code checks only. "
              f"Spend ${spend:.4f} (estimate ${estimate:.4f}).", "",
              "| Metric | Baseline | PR | Rule | Result |", "|---|---:|---:|---|---|"]
@@ -206,9 +239,20 @@ def render_summary(rows, passed, pr_failures, metrics, spend, estimate, notes=()
     return "\n".join(lines) + "\n"
 
 
-def baseline_notes(baseline, base_versions, head_versions):
+def _own_versions(versions, map):
+    """The versions of the prompts one chat uses: a sold prompt change does not make the active baseline stale."""
+    keep = (lambda p: p in SOLD_PURPOSES) if map == "sold" else (lambda p: p not in SOLD_PURPOSES)
+    return {p: v for p, v in (versions or {}).items() if keep(p)}
+
+
+def baseline_notes(baseline, base_versions, head_versions, map="active"):
     """Warnings that do not fail the job (a stale baseline)."""
     notes = []
+    baseline = {**baseline, "prompt_versions": _own_versions(baseline.get("prompt_versions"), map)}
+    if base_versions is not None:
+        base_versions = _own_versions(base_versions, map) or None      # a base without this chat has nothing to compare
+    if head_versions is not None:
+        head_versions = _own_versions(head_versions, map)
     if base_versions is not None and baseline.get("prompt_versions") != base_versions:
         notes.append("The baseline was made with other prompts than the merge base's; after merging a prompt change, "
                      "refresh it: `python -m redfin.search.eval.ci run --write-baseline` on master.")
@@ -268,12 +312,14 @@ def cmd_versions(args):
 def cmd_diff(args):
     base = json.loads(Path(args.base).read_text(encoding="utf-8"))
     head = json.loads(Path(args.head).read_text(encoding="utf-8"))
-    run, reason = should_run(diff_prompts(base, head), forced=args.force)
-    github_output(run=str(run).lower())
+    diff = diff_prompts(base, head)
+    run, reason = should_run(diff, forced=args.force)
+    maps = maps_to_run(diff, forced=args.force)
+    github_output(run=str(run).lower(), maps=",".join(maps))
     if not run:
         write_summary(f"### Chat eval: skipped\n\n{reason} (no API call).\n")
     else:
-        print(reason)
+        print(f"{reason}; subsets: {', '.join(maps)}")
 
 
 def _container_from_sas():
@@ -285,11 +331,17 @@ def _container_from_sas():
 
 
 def cmd_fetch_snapshot(args):
-    """Downloads the baseline's frozen corpus into the harness's snapshot folder and checks every hash. Errors are
-    reported by type only: an SDK message can echo the request URL, and the URL holds the SAS."""
-    baseline = load_baseline()
-    snap = baseline["snapshot"]
-    prefix = SNAPSHOT_PREFIX.format(as_of=snap["as_of"])
+    """Downloads the frozen corpus of the baselines asked for into the harness's snapshot folder and checks every hash.
+    Errors are reported by type only: an SDK message can echo the request URL, and the URL holds the SAS."""
+    baselines = {m: load_baseline(subset_of(m)[1]) for m in parse_maps(args.maps)}
+    snap = {"files": {}}
+    for map, baseline in baselines.items():
+        for name, digest in baseline["snapshot"]["files"].items():
+            if snap["files"].setdefault(name, digest) != digest:
+                sys.exit(f"the baselines name different {name}: refresh them on one snapshot")
+    # both chats' files live in the folder named after the active snapshot's day
+    prefix = SNAPSHOT_PREFIX.format(as_of=next(iter(baselines.values()))["snapshot"].get("folder")
+                                    or next(iter(baselines.values()))["snapshot"]["as_of"])
     dest = Path(args.dest) if args.dest else harness.SNAPSHOT_DIR
     dest.mkdir(parents=True, exist_ok=True)
     try:
@@ -301,11 +353,12 @@ def cmd_fetch_snapshot(args):
         raise
     except Exception as exc:
         sys.exit(f"could not download the eval snapshot ({type(exc).__name__}); check the {SAS_ENV} secret "
-                 f"(expired? policy {SAS_POLICY} deleted?)")
+                 f"(expired? policy {SAS_POLICY} deleted?), and that `publish-snapshot` has been run since the "
+                 f"snapshot gained files")
     problems = verify_snapshot(dest, snap["files"])
     if problems:
         sys.exit(f"the downloaded snapshot is not the baseline's corpus: {problems}")
-    print(f"snapshot {snap['as_of']} ({snap['rows']} listings): {len(snap['files'])} files, hashes match")
+    print(f"snapshot for {', '.join(baselines)}: {len(snap['files'])} files, hashes match")
 
 
 def _account_from_conn():
@@ -353,62 +406,94 @@ def cmd_make_sas(args):
     print(f"SAS URL written to {out} (not printed). Paste it into the GitHub secret {SAS_ENV}, then delete the file.")
 
 
+def _prepare(map, write_baseline):
+    """One chat's part of a run: its subset, corpus, baseline and cost estimate. Exits when the corpus is not the one
+    its baseline was made on."""
+    ids, path = subset_of(map)
+    baseline = None if write_baseline else load_baseline(path)
+    reqs = select_subset(harness.load_requests(map=map), ids)
+    corpus = harness.load_corpus(map)
+    hashes = file_hashes(harness.SNAPSHOT_DIR)
+    if baseline:
+        if any(hashes.get(n) != h for n, h in baseline["snapshot"]["files"].items()):
+            sys.exit(f"the local snapshot is not the {map} baseline's corpus: scores would not be comparable")
+        if list(baseline["ids"]) != list(ids):
+            sys.exit(f"the {map} baseline was made on another subset: regenerate it with --write-baseline")
+    turns, _, usd = harness.estimate(corpus, reqs)
+    return {"map": map, "ids": ids, "path": path, "baseline": baseline, "reqs": reqs, "corpus": corpus,
+            "hashes": hashes, "turns": turns, "usd": usd}
+
+
+def _snapshot_record(part):
+    """What a baseline records about its corpus: the day, the row count and the hashes of the files it read."""
+    info = harness.manifest()
+    if part["map"] == "sold":
+        files = {n: part["hashes"][n] for n in harness.SOLD_CORPUS_FILES}
+        return {"as_of": part["corpus"].as_of, "folder": info["as_of"], "rows": part["corpus"].size, "files": files}
+    files = {n: h for n, h in info["files"].items() if n not in harness.SOLD_SNAPSHOT_FILES}
+    return {"as_of": info["as_of"], "rows": info["rows"], "files": files}
+
+
 def cmd_run(args):
     from redfin.search import llm
-    baseline = None if args.write_baseline else load_baseline()
-    reqs = select_subset(harness.load_requests())
-    corpus = harness.load_corpus()
-    snap = harness.manifest()
-    if baseline and snap["files"] != baseline["snapshot"]["files"]:
-        sys.exit("the local snapshot is not the baseline's corpus: scores would not be comparable")
-    turns, _, usd = harness.estimate(corpus, reqs)
+    maps = parse_maps(args.maps)
+    parts = [_prepare(m, args.write_baseline) for m in maps]
+    usd = sum(p["usd"] for p in parts)
     worst = 2 * usd                                       # every request retried once
-    print(f"CI eval: {len(reqs)} requests, {turns} turns, ~${usd:.4f} (worst case with retries ${worst:.4f}), "
+    print(f"CI eval ({', '.join(maps)}): {sum(len(p['reqs']) for p in parts)} requests, "
+          f"{sum(p['turns'] for p in parts)} turns, ~${usd:.4f} (worst case with retries ${worst:.4f}), "
           f"cap ${args.max_usd}")
     ledger = harness.check_spend(worst, args.max_usd)     # exits when the estimate passes the cap or the ledger budget
-    turn_usd = usd / turns
     rec = harness.Recorder(llm.LLM(llm.make_client(), ledger=ledger, run_id=f"eval-ci-{time.strftime('%Y%m%d-%H%M')}"))
-    mls_index = {m: i for i, m in enumerate(corpus.frame["mls"])}
-    spent = [0.0]
-
-    def run_once(r):
-        done, cost = harness.run_request(corpus, rec, r, spent_before=spent[0], max_usd=args.max_usd,
-                                         turn_usd=turn_usd)
-        spent[0] += cost
-        out = []
-        for i, t in enumerate(r["turns"]):
-            turn = done[i] if i < len(done) else {"error": "not run (an earlier turn failed)"}
-            out.append(failed_checks(harness.check_turn(corpus, mls_index, turn, t["expect"])))
-        return out
-
-    def can_retry(r):
-        return spent[0] + turn_usd * len(r["turns"]) < args.max_usd
-
-    try:
-        results = evaluate(reqs, run_once, can_retry)
-    except llm.BudgetExceeded as exc:
-        sys.exit(f"stopped at the cap, no verdict: {exc}; spent ${spent[0]:.4f}")
-    metrics = aggregate(results)
-    fails = failures(results)
-    print(f"spent ${spent[0]:.4f} (estimate ${usd:.4f})")
+    spent = [0.0]                                         # one cap for every subset of this run
     versions = llm.prompt_versions()
-    if args.write_baseline:
-        out = {"about": "CI eval baseline (D45): aggregates of the CI subset on master's prompts, code checks only, "
-                        "after the retry rule. No listing or message text.",
-               "made": time.strftime("%Y-%m-%d"), "model": llm.HAIKU, "ids": list(CI_IDS),
-               "prompt_versions": versions, "snapshot": {k: snap[k] for k in ("as_of", "rows", "files")},
-               "metrics": metrics, "failures": fails, "spend_usd": round(spent[0], 5)}
-        harness.save_json(BASELINE, out)
-        print(json.dumps({"metrics": metrics, "failures": fails}, indent=1))
-        print(f"baseline -> {BASELINE}")
-        return
-    if list(baseline["ids"]) != list(CI_IDS):
-        sys.exit("the baseline was made on another subset: regenerate it with --write-baseline")
     base_versions = json.loads(Path(args.base_versions).read_text(encoding="utf-8")) if args.base_versions else None
-    rows, passed = compare(baseline["metrics"], metrics)
-    write_summary(render_summary(rows, passed, fails, metrics, spent[0], usd,
-                                 baseline_notes(baseline, base_versions, versions)), args.summary)
-    if not passed:
+    all_passed = True
+    for part in parts:
+        corpus, turn_usd = part["corpus"], part["usd"] / part["turns"]
+        mls_index = {m: i for i, m in enumerate(corpus.frame["mls"])}
+
+        def run_once(r):
+            done, cost = harness.run_request(corpus, rec, r, spent_before=spent[0], max_usd=args.max_usd,
+                                             turn_usd=turn_usd)
+            spent[0] += cost
+            out = []
+            for i, t in enumerate(r["turns"]):
+                turn = done[i] if i < len(done) else {"error": "not run (an earlier turn failed)"}
+                out.append(failed_checks(harness.check_turn(corpus, mls_index, turn, t["expect"])))
+            return out
+
+        def can_retry(r):
+            return spent[0] + turn_usd * len(r["turns"]) < args.max_usd
+
+        before = spent[0]
+        try:
+            results = evaluate(part["reqs"], run_once, can_retry)
+        except llm.BudgetExceeded as exc:
+            sys.exit(f"stopped at the cap, no verdict: {exc}; spent ${spent[0]:.4f}")
+        metrics = aggregate(results)
+        fails = failures(results)
+        cost = spent[0] - before
+        print(f"{part['map']}: spent ${cost:.4f} (estimate ${part['usd']:.4f})")
+        if args.write_baseline:
+            about = ("CI eval baseline (D45): aggregates of the CI subset on master's prompts, code checks only, after "
+                     "the retry rule. No listing or message text.")
+            if part["map"] == "sold":
+                about = about.replace("CI eval baseline (D45)", "Sold chat CI eval baseline (D48)")
+            out = {"about": about, "made": time.strftime("%Y-%m-%d"), "model": llm.HAIKU, "ids": list(part["ids"]),
+                   "prompt_versions": _own_versions(versions, part["map"]), "snapshot": _snapshot_record(part),
+                   "metrics": metrics, "failures": fails, "spend_usd": round(cost, 5)}
+            harness.save_json(part["path"], out)
+            print(json.dumps({"metrics": metrics, "failures": fails}, indent=1))
+            print(f"baseline -> {part['path']}")
+            continue
+        rows, passed = compare(part["baseline"]["metrics"], metrics)
+        title = "Chat eval" if part["map"] == "active" else "Sold chat eval"
+        write_summary(render_summary(rows, passed, fails, metrics, cost, part["usd"],
+                                     baseline_notes(part["baseline"], base_versions, versions, part["map"]),
+                                     title=title), args.summary)
+        all_passed &= passed
+    if not all_passed:
         sys.exit(1)
 
 
@@ -427,6 +512,7 @@ def main(argv=None):
     p.set_defaults(fn=cmd_diff)
     p = sub.add_parser("fetch-snapshot")
     p.add_argument("--dest", help="folder to download into (default: the harness snapshot folder)")
+    p.add_argument("--maps", default="active", help="active, sold or active,sold")
     p.set_defaults(fn=cmd_fetch_snapshot)
     p = sub.add_parser("publish-snapshot")
     p.add_argument("--days", type=int, default=365, help="how long the read-only policy lasts (default 365)")
@@ -437,6 +523,7 @@ def main(argv=None):
     p = sub.add_parser("run")
     p.add_argument("--max-usd", type=float, default=DEFAULT_MAX_USD)
     p.add_argument("--write-baseline", action="store_true")
+    p.add_argument("--maps", default="active", help="active, sold or active,sold (--write-baseline writes only these)")
     p.add_argument("--base-versions", help="JSON from `versions` on the merge base (for the stale-baseline note)")
     p.add_argument("--summary", help="markdown file to append to (default: $GITHUB_STEP_SUMMARY, if set)")
     p.set_defaults(fn=cmd_run)

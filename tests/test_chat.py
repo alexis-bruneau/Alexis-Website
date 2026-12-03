@@ -2,6 +2,7 @@
 signed-in session (the accounts themselves: test_accounts.py). A fake model client and a tiny in-memory corpus: no network, no Azure, no API spend."""
 import json
 import os
+import time
 from pathlib import Path
 
 # Before anything imports redfin.config (which loads .env): no test may reach Azure or pick up a real key or secret.
@@ -362,3 +363,189 @@ def test_the_active_page_has_the_chat_and_the_map_still_works(main_app):
     assert PASSWORD not in page
     assert client.post("/active-points", json={}).status_code == 200
     assert client.get("/ask/status").status_code == 200
+
+
+# ---------------- the two-step answer: "stream": true (D47) --------------------------------------------------------
+
+import threading  # noqa: E402
+
+WISH = criteria.to_wire(criteria.normalise({"max_price": 900_000, "soft": [{"text": "hot tub", "terms": ["hot", "tub"]}]}))
+PICKS = {"picks": [{"position": 1, "quote": "hot tub", "reason": "Has a hot tub.", "wishes_met": [1]}]}
+
+
+def tub_tables():
+    """Eight homes whose descriptions mention a hot tub: enough for the rerank route (more than five matches)."""
+    t = tiny_tables()
+    base = t["listings"].iloc[0].to_dict()
+    rows = [{**base, "mls": f"T{i}", "property_id": f"PT{i}", "address": f"T{i} Test St", "days_on_market": i,
+             "photo_blob": None} for i in range(8)]
+    t["listings"] = pd.DataFrame(rows)
+    t["features"] = pd.DataFrame([{**t["features"].iloc[0].to_dict(), "mls": r["mls"]} for r in rows])
+    t["text"] = pd.DataFrame([{"mls": r["mls"], "description": f"Home {i} with a hot tub out back.",
+                               "highlight_tags": [], "key_facts": []} for i, r in enumerate(rows)])
+    t["location"] = pd.DataFrame([{**t["location"].iloc[0].to_dict(), "property_id": r["property_id"]} for r in rows])
+    return t
+
+
+class RankedMessages:
+    """Criteria -> a wish; rerank -> one pick (or an error / a wait, to test what happens after the progress line)."""
+
+    def __init__(self, rerank="ok"):
+        self.rerank, self.calls, self.release = rerank, [], threading.Event()
+
+    def create(self, **kwargs):
+        purpose = "criteria" if kwargs["system"][0]["text"] == criteria.SYSTEM else "rerank"
+        self.calls.append(purpose)
+        if purpose == "rerank":
+            if self.rerank == "boom":
+                raise RuntimeError("rerank down")
+            if self.rerank == "wait":
+                assert self.release.wait(5)
+        body = WISH if purpose == "criteria" else PICKS
+        return SimpleNamespace(content=[SimpleNamespace(type="text", text=json.dumps(body))], stop_reason="end_turn",
+                               usage=SimpleNamespace(input_tokens=1000, output_tokens=200, cache_read_input_tokens=0,
+                                                     cache_creation_input_tokens=0))
+
+
+@pytest.fixture
+def turns(monkeypatch):
+    """Every telemetry write_turn call, in order (the real one does nothing without Azure)."""
+    calls = []
+    monkeypatch.setattr(chat.telemetry, "write_turn", lambda turn_id, **f: calls.append({"turn_id": turn_id, **f}))
+    return calls
+
+
+def ranked(rerank="ok", **kw):
+    client, service, counting, logs = make(allow_rerank=True, **kw)
+    counting.messages = RankedMessages(rerank)
+    service.loader = data.CorpusLoader(tub_tables, load_neighbourhoods(FIXTURE), log=lambda *_: None)
+    login(client)
+    return client, service, counting, logs
+
+
+def lines(response):
+    return [json.loads(line) for line in response.get_data(as_text=True).splitlines() if line.strip()]
+
+
+def slot_free(service, timeout=5.0):
+    if service.slots.acquire(timeout=timeout):
+        service.slots.release()
+        return True
+    return False
+
+
+def wait_for(cond, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return cond()
+
+
+@pytest.mark.parametrize("flag", [None, False, "yes", 1])
+def test_without_stream_true_the_answer_is_the_same_json(flag, turns):
+    """stream missing, false or anything but true: the plain JSON, byte for byte (turn ids differ, nothing else)."""
+    bodies = []
+    for extra in ({}, {"stream": flag}):
+        client, *_ = make()
+        login(client)
+        response = ask(client, {"message": "homes under 650k", "state": {}, **extra})
+        assert response.status_code == 200 and response.mimetype == "application/json"
+        payload = response.get_json()
+        bodies.append(response.get_data(as_text=True).replace(payload["turn_id"], "ID"))
+    assert bodies[0] == bodies[1]
+    assert all(not t["streamed"] and t["progress_seconds"] is None for t in turns)
+
+
+def test_stream_on_a_ranked_search_sends_progress_then_final(turns):
+    client, service, counting, logs = ranked()
+    response = ask(client, {"message": "a hot tub", "stream": True})
+    assert response.status_code == 200 and response.mimetype == "application/x-ndjson"
+    assert response.headers["Cache-Control"] == "no-cache" and response.headers["X-Accel-Buffering"] == "no"
+    progress, final = lines(response)
+    assert progress["type"] == "progress" and final["type"] == "final"
+    assert progress["turn_id"] == final["turn_id"]
+    assert progress["headline"] == "8 homes match. Checking them for “hot tub”…"
+    assert progress["counts"]["matched"] == 8 and progress["chips"] == final["chips"]
+    # (the turn_id is left out of the search for listing ids: it is a timestamp, "...T0..." before 10:00 UTC)
+    assert "results" not in progress and "ranked_mls" not in progress
+    assert "T0" not in json.dumps({k: v for k, v in progress.items() if k != "turn_id"})
+    assert final["route"] == "rerank" and final["ranked_mls"] and "usage" not in final
+    assert counting.messages.calls == ["criteria", "rerank"]
+    assert len(turns) == 1 and turns[0]["streamed"] is True and turns[0]["progress_seconds"] >= 0
+    assert json.loads(logs[-1])["chat"] == "rerank" and "progress_seconds" in json.loads(logs[-1])
+    assert slot_free(service)
+    # the final line is the usual payload: the same keys as the plain JSON answer
+    plain = ask(client, {"message": "a hot tub"}).get_json()
+    assert set(plain) == set(final) - {"type"}
+
+
+def test_stream_on_a_filter_turn_sends_the_final_line_only(turns):
+    client, service, *_ = make()
+    login(client)
+    response = ask(client, {"message": "homes under 650k", "stream": True})
+    assert response.mimetype == "application/x-ndjson"
+    (final,) = lines(response)
+    assert final["type"] == "final" and final["route"] == "filters_only" and final["turn_id"]
+    assert len(turns) == 1 and turns[0]["progress_seconds"] is None and slot_free(service)
+
+
+def test_an_error_after_progress_is_an_error_line_with_the_turn_id(turns):
+    client, service, counting, logs = ranked(rerank="boom")
+    response = ask(client, {"message": "a hot tub", "stream": True})
+    assert response.status_code == 200                         # the status went out with the first line
+    progress, error = lines(response)
+    assert progress["type"] == "progress"
+    assert error == {"type": "error", "error": chat.GENERIC_ERROR, "turn_id": progress["turn_id"]}
+    assert len(turns) == 1 and turns[0]["error_type"] == "RuntimeError" and turns[0]["http_status"] == 500
+    assert turns[0]["turn_id"] == progress["turn_id"] and slot_free(service)
+
+
+def test_an_error_before_any_line_keeps_its_status_code(turns):
+    client, service, counting, _ = make(daily_usd=0.0002)
+    login(client)
+    assert ask(client, {"message": "a"}).status_code == 200
+    blocked = ask(client, {"message": "b", "stream": True})
+    assert blocked.status_code == 429 and blocked.mimetype == "application/json"
+    assert "budget" in blocked.get_json()["error"] and blocked.get_json()["turn_id"]
+    assert turns[-1]["error_type"] == "BudgetExceeded" and len(turns) == 2 and slot_free(service)
+
+
+def test_the_slot_is_held_until_the_turn_ends_even_when_the_visitor_leaves(turns):
+    client, service, counting, _ = ranked(rerank="wait", concurrency=1)
+    response = client.post("/ask", json={"message": "a hot tub", "stream": True}, base_url="https://example.test",
+                           headers=HEADERS, buffered=False)
+    first = json.loads(next(iter(response.response)))
+    assert first["type"] == "progress"
+    response.close()                                           # the tab is closed while the rerank runs
+    assert not slot_free(service, timeout=0.2)                 # the turn still holds its slot...
+    assert ask(client, {"action": {"type": "restore"}}).status_code == 503
+    counting.messages.release.set()                            # ...until the rerank call returns
+    assert wait_for(lambda: len(turns) == 1) and slot_free(service)
+    assert turns[0]["turn_id"] == first["turn_id"] and turns[0]["error_type"] == ""
+    time.sleep(0.1)
+    assert len(turns) == 1                                     # logged exactly once
+
+
+@pytest.mark.parametrize("body, status", [
+    ({"message": "", "stream": True}, 400), ({"message": "x" * 201, "stream": True}, 400),
+    ({"action": "nope", "stream": True}, 400), ({"action": {"type": "no-such-action"}, "stream": True}, 400),
+])
+def test_refusals_never_stream(body, status, turns):
+    client, service, *_ = make()
+    login(client)
+    response = ask(client, body)
+    assert response.status_code == status and response.mimetype == "application/json"
+    assert turns == [] and slot_free(service)
+
+
+def test_no_cookie_refusal_never_streams(turns):
+    client, *_ = make()
+    response = ask(client, {"message": "a hot tub", "stream": True})
+    assert response.status_code == 401 and response.mimetype == "application/json" and turns == []
+
+
+def test_the_main_app_does_not_compress_the_stream(main_app):
+    """Flask-Compress gzips JSON; a gzipped stream would hold the progress line back. NDJSON must stay out of its list."""
+    assert chat.NDJSON not in main_app.app.config["COMPRESS_MIMETYPES"]

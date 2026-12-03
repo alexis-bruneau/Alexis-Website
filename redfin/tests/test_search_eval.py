@@ -147,3 +147,67 @@ def test_scores_file_holds_no_listing_data():
     """The committed aggregate writer only reads counts: no MLS, address or quote keys."""
     source = harness.cmd_score.__code__.co_consts
     assert not any(isinstance(c, str) and c in ("address", "quote", "url") for c in source)
+
+
+# ---------------- percentages (D50) ----------------------------------------------------------------------------------
+
+def test_the_percentage_requests_cover_both_maps_and_survive_the_cleanup():
+    sold = json.loads(harness.REQUESTS_SOLD.read_text(encoding="utf-8"))["requests"]
+    messages = {map: [t["message"] for r in reqs for t in r["turns"]] for map, reqs in (("active", REQS), ("sold", sold))}
+    assert "Show me a listing with a 20% drop" in messages["active"]                      # the two reported sentences
+    assert "Show me a place that sold for 10% under asking in Orleans, that had a pool" in messages["sold"]
+    for map, reqs in (("active", REQS), ("sold", sold)):
+        turns = [t for r in reqs if r["category"] == "percent" for t in r["turns"]]
+        assert {t["expect"].get("language") for t in turns} == {None, "fr"}
+        assert {t["expect"]["hard"].get("diff_basis") for t in turns} >= {"last", "original"}
+        assert {t["expect"]["hard"].get("diff_direction") for t in turns} >= {"down", "up"}
+        for t in turns:
+            hard = t["expect"]["hard"]
+            kept = criteria.normalise(hard, map)
+            assert all(kept[key] == value for key, value in hard.items()), t["message"]  # a gold the code would keep
+
+
+def test_the_recorder_cleans_criteria_like_the_engine():
+    class Inner:
+        def call(self, **kwargs):
+            return {"price_cut": True, "diff_min_pct": 20, "diff_direction": "down"}, {}
+
+    rec = harness.Recorder(Inner())
+    rec.call(purpose="criteria", system=criteria.SYSTEM)
+    assert rec.criteria["diff_min_pct"] == 20 and rec.criteria["price_cut"] is None
+
+
+# ---------------- the sold requests (D48) ----------------------------------------------------------------------------
+
+SOLD_REQS = json.loads(harness.REQUESTS_SOLD.read_text(encoding="utf-8"))["requests"]
+
+
+def test_sold_request_set_mix_ids_and_holdouts():
+    assert 20 <= len(SOLD_REQS) <= 45                                  # 30 of D48 plus the percentage ones (D50)
+    ids = [r["id"] for r in SOLD_REQS]
+    assert len(set(ids)) == len(ids) and not set(ids) & {r["id"] for r in REQS}       # one judge cache, no clash
+    assert {r["category"] for r in SOLD_REQS} >= {"filters", "dates", "asking", "soft", "one_home", "market", "french",
+                                                   "off_topic", "unanswerable"}
+    assert sum(r["holdout"] for r in SOLD_REQS) >= 8
+    asked = {u for r in SOLD_REQS for t in r["turns"] for u in t["expect"].get("unanswerable", [])}
+    assert asked >= {"square_footage", "year_built", "sold_unavailable"}
+
+
+def test_sold_expectations_use_real_routes_keys_and_pass_their_own_comparison():
+    for r in SOLD_REQS:
+        for t in r["turns"]:
+            e = t["expect"]
+            assert e["route"] in route.ROUTES, r["id"]
+            for key in (*e["hard"], *e.get("any", {}), *e.get("range", {}), *e.get("optional", [])):
+                assert key in metrics.HARD_KEYS, (r["id"], key)
+            assert set(e.get("unanswerable", [])) <= set(criteria.SOLD_UNANSWERABLE)
+            assert e.get("focus") in (None, *criteria.SOLD_FOCUS_KINDS)
+            gold = criteria.empty_state("sold")
+            gold.update(e["hard"])
+            for key, (lo, hi) in e.get("range", {}).items():
+                gold[key] = hi
+            gold.update(soft=[{"text": w, "terms": []} for w in e.get("soft", [])], language=e.get("language", "en"),
+                        steering=["x"] if e.get("steering") else [], unanswerable=e.get("unanswerable", []),
+                        focus={"kind": e["focus"]} if e.get("focus") else None)
+            assert metrics.criteria_diff(gold, e) == [], r["id"]
+            assert criteria.normalise(gold, "sold")["sold_vs_ask"] == e["hard"].get("sold_vs_ask")

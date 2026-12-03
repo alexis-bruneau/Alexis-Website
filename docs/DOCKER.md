@@ -222,6 +222,9 @@ Measured for this app with the data loaded and the maps used: **about 250 MB** s
 briefly holds two copies). Choose the Azure container size from the peak, with headroom (for example 1 GB).
 It grows with the amount of data in `silver/`.
 
+With the listing chats used, much more: each chat builds its own data on its first question (about 525 MiB with both,
+D48; the table and what to watch are in [AZURE_DEPLOY.md](AZURE_DEPLOY.md), "Memory").
+
 ### Image size
 
 ```powershell

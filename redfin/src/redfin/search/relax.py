@@ -3,7 +3,8 @@
 Order (LISTING_AGENT.md §1, stage 2b): soft wishes (handled in engine.py: when no matched listing mentions them, they are
 dropped and the answer says so), then area widened by about 2 km, price +5%, price +10%, bedrooms -1. Steps accumulate
 (price +10% replaces +5%) and stop at the first that matches anything. Structured requirements (garage, basement, rail
-distance, tax...) are never relaxed: dropping one silently would answer a different question.
+distance, tax...) and a percentage ("10% under asking", D50) are never relaxed: dropping or lowering one silently would
+answer a different question. The other steps keep it, and when nothing meets it the answer says nothing matches.
 
 Step labels are text.render notes ({"key": "relax_price", ...}), so they read in the answer's language.
 """
