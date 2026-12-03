@@ -22,6 +22,9 @@ property_location. Sale rows carry no Redfin neighbourhood or city, so the area 
 "Nepean") come from the active snapshot, per City of Ottawa neighbourhood (`area_names`). `azure_sold_tables()` /
 `local_sold_tables(dir)` read what it needs.
 """
+import ctypes
+import gc
+import sys
 import threading
 import time
 from collections.abc import Sequence
@@ -361,6 +364,23 @@ def build_sold_corpus(tables, neighbourhoods=None):
     return corpus
 
 
+def release_memory():
+    """Hands memory freed by a build or a dropped corpus back to the operating system. Without it glibc and Arrow keep
+    the pages, and each reload (/refresh-data) leaves the process bigger: with two corpora that matters in the 1 GiB
+    container (D48). Changes no data; a platform without malloc_trim just skips it."""
+    gc.collect()
+    try:
+        import pyarrow
+        pyarrow.default_memory_pool().release_unused()
+    except Exception:
+        pass
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (OSError, AttributeError):
+            pass
+
+
 class CorpusLoader:
     """Loads the corpus on first `get()`, once, under a lock. `clear()` drops it; the next `get()` rebuilds it.
     One loader per map: `build` is build_corpus (homes for sale) or build_sold_corpus (sales), so neither map's tables
@@ -392,9 +412,12 @@ class CorpusLoader:
                 what = "sales" if self._corpus.map == "sold" else "listings"
                 self._log(f"search corpus: {self._corpus.size} {what} as of {self._corpus.as_of}, "
                           f"{memory_mb:.0f} MB frame, built in {time.perf_counter() - started:.1f}s")
+                release_memory()          # the raw tables the build read are garbage now
             return self._corpus
 
     def clear(self):
         with self._lock:
-            self._corpus = None
+            dropped, self._corpus = self._corpus is not None, None
+        if dropped:
+            release_memory()
 
