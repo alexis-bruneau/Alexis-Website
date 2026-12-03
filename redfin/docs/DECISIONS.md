@@ -1128,7 +1128,7 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
 - **Measured, real turns (web image, gunicorn, 1 GiB, 0.5 CPU, telemetry off)**: ranked: progress line at 4.2 to 4.3 s,
   answer at 6.9 to 9.8 s (3 turns, one in French); a filter turn 4.1 s; a market figure 3.9 s. Active and sold filter
   turns run alternately in the same container both took 3.8 to 4.3 s, so this is the environment, not the sold map. The
-  first sold request after a start or reload also waits 19 to 21 s for the corpus.
+  first sold request after a start or reload also waits 14 to 21 s for the corpus.
 - **Measured, memory (same container)**: both corpora loaded, `anon` 513 to 528 MiB (the sold corpus adds about 140);
   after 3 back-to-back reloads at most 595, after 10 675 (cgroup peak 839). A cold image charged enough file cache to
   touch 1,024 MiB after 3 reloads (reclaimed, no OOM kill). Before the fixes: 1,024 MiB with the limit hit 461 times.
