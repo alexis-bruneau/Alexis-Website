@@ -657,6 +657,9 @@ def comparable_sales(area, filters):
     return df["dom"].dropna().tolist(), window_start.date().isoformat(), window_end.date().isoformat()
 
 
+# Active listings: a current price more than this factor above or below the first asking price is a data error (a $1
+# placeholder first ask), not a price change. Set far past any real change; static/js/active.js uses the same factor.
+MAX_ACTIVE_PRICE_RATIO = 10
 MAX_MLS_IN = 3000   # the most listings the chat can hand to the map (redfin.search.engine.MAX_MAP)
 
 
@@ -693,6 +696,9 @@ def active_points():
         points = df[out_cols].astype(object).where(pd.notnull(df[out_cols]), None).to_dict(orient="records")
 
         changed = df[df["price_changes"].fillna(0) > 0]
+        # A first asking price far off the current one (a $1 placeholder) is a data error; keep it out of the average
+        ratio = changed["price"] / changed["original_price"]
+        changed = changed[ratio.between(1 / MAX_ACTIVE_PRICE_RATIO, MAX_ACTIVE_PRICE_RATIO)]
         has_dom = df["dom"].notna().any()
         summary = {
             "count": int(len(df)),

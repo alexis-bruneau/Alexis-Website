@@ -388,13 +388,23 @@ const CUT_BUCKETS = [
   { label: "5–10%", desc: "5% to under 10% below the first asking price", test: (v) => v >= 5 && v < 10 },
   { label: ">10%", desc: "10% or more below the first asking price", test: (v) => v >= 10 }
 ];
+/** A first asking price this far from the current one is a data error, not a price change: a placeholder $1 first ask
+ *  makes an $8M listing "+800,000,000%" and flattens the scatter. Only a factor no real price change reaches counts
+ *  (10x up or down: +900% / -90%), so every plausible change, however large, is kept. Such listings get no difference:
+ *  they stay on the map and in the list but are left off the scatter and the cut buckets. Same rule as app/main.py. */
+const MAX_PRICE_RATIO = 10;
 /** Cut depth: how far the asking price is below the FIRST asking price (original_price), as a % of it. This is the
  *  total cut over the listing's life, not last_change_pct (only the latest change): a listing cut twice counts once,
  *  at its total. Null when there is no first asking price, so such a listing is in no cut bucket. */
-const cutPct = (pt) => (pt.original_price > 0 && pt.price != null) ? (pt.original_price - pt.price) / pt.original_price * 100 : null;
+const cutPct = (pt) => { const d = priceDiffPct(pt); return d == null ? null : -d; };
 /** Price difference: the asking price against the FIRST asking price, as a signed % (negative = cut, positive = raised,
  *  0 = unchanged). The scatter's y value. Null when there is no first asking price. */
-const priceDiffPct = (pt) => (pt.original_price > 0 && pt.price != null) ? (pt.price - pt.original_price) / pt.original_price * 100 : null;
+const priceDiffPct = (pt) => {
+  if (!(pt.original_price > 0) || pt.price == null) return null;
+  const ratio = pt.price / pt.original_price;
+  if (!(ratio > 0) || ratio > MAX_PRICE_RATIO || ratio < 1 / MAX_PRICE_RATIO) return null;
+  return (ratio - 1) * 100;
+};
 const bucketIndex = (buckets, value) => value == null ? -1 : buckets.findIndex((b) => b.test(value));
 const inBrush = (pt, b) => {
   const diff = priceDiffPct(pt);
