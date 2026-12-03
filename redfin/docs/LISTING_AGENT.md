@@ -53,7 +53,19 @@ Turns passing every check, by category: filters 3/3, dates 4/4, asking 3/3, soft
 
 ## How much a price differs (2026-12-02, D50)
 
-Both maps filter on a percentage. The model reads four fields; code does the arithmetic (`search/percent.py`).
+Both maps filter on a percentage. The model extracts one `percent` object (min, max, direction, basis; 0 = no bound);
+code turns it into four state fields and does the arithmetic (`search/percent.py`).
+
+**Two prompts per map, picked by code** (`criteria.wants_percent`): the percentage prompt (`criteria_pct`,
+`criteria_sold_pct`) is used only when the search holds a percentage or the visitor wrote "%", "percent" or "pour cent"
+in this or a recent message. Any other turn is sent the plain prompt, unchanged by D50. Keep it that way: adding the
+percentage rules to the plain prompt changed unrelated answers (D50). CI's subsets do not reach the percentage prompts;
+test a change to them with the `percent` requests:
+
+```bash
+python -m redfin.search.eval run --allow-api --ids P1,P2,P3,P4,P5,P6,P7,P8
+python -m redfin.search.eval run --map sold --allow-api --ids SP1,SP2,SP3,SP4,SP5,SP6,SP7,SP8,SP9,SP10,SP11
+```
 
 | Field | Values |
 |---|---|

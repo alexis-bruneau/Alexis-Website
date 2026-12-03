@@ -241,7 +241,9 @@ def test_the_sold_subset_exists_and_covers_the_categories():
 
 def test_the_sold_baseline_matches_its_subset_and_holds_no_text():
     base = json.loads(ci.BASELINE_SOLD.read_text(encoding="utf-8"))
-    assert base["ids"] == list(ci.CI_SOLD_IDS) and set(base["prompt_versions"]) == set(ci.SOLD_PURPOSES)
+    assert base["ids"] == list(ci.CI_SOLD_IDS)
+    # a baseline made before D50 has no percentage prompt; the subset never uses it
+    assert {"criteria_sold", "rerank_sold"} <= set(base["prompt_versions"]) <= set(ci.SOLD_PURPOSES)
     assert set(base["snapshot"]) == {"as_of", "folder", "rows", "files"}
     assert set(base["snapshot"]["files"]) == set(harness.SOLD_CORPUS_FILES)
     active = json.loads(ci.BASELINE.read_text(encoding="utf-8"))

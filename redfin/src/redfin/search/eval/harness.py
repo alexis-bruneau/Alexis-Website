@@ -189,7 +189,7 @@ class Recorder:
     def call(self, **kwargs):
         raw, record = self.inner.call(**kwargs)
         if kwargs.get("purpose") == "criteria":
-            map = "sold" if kwargs.get("system") is criteria.SOLD_SYSTEM else "active"
+            map = "sold" if kwargs.get("system") in (criteria.SOLD_SYSTEM, criteria.SOLD_SYSTEM_PCT) else "active"
             self.criteria = criteria.settle_diff(criteria.normalise(criteria.from_wire(raw, map), map),
                                                  self.previous, map)
         return raw, record

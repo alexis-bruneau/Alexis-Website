@@ -4,6 +4,7 @@ Fixtures are test_sold_search's (sales) and test_search's (listings). A percenta
 price (sold) or today's asking price against an earlier one (active), on one of two bases: "original" (the first asking
 price) or "last" (the asking price when it sold / the most recent price change).
 """
+import json
 import re
 from pathlib import Path
 
@@ -92,11 +93,15 @@ def found(corpus, **kw):
 # ---------------- the two reported sentences -------------------------------------------------------------------------
 
 def test_the_schemas_have_a_place_for_a_percentage():
-    for schema in (criteria.schema(), criteria.sold_schema()):
-        fields = schema["properties"]["numbers"]["items"]["properties"]["field"]["enum"]
-        assert {"diff_min_pct", "diff_max_pct"} <= set(fields)
-        assert schema["properties"]["diff_direction"]["enum"] == ["none", "down", "up"]
-        assert schema["properties"]["diff_basis"]["enum"] == ["none", "last", "original"]
+    for build in (criteria.schema, criteria.sold_schema):
+        plain, schema = build(), build(percent=True)
+        percent = schema["properties"]["percent"]
+        assert percent["required"] == ["min", "max", "direction", "basis"] and not percent["additionalProperties"]
+        assert percent["properties"]["direction"]["enum"] == ["none", "down", "up"]
+        assert percent["properties"]["basis"]["enum"] == ["none", "last", "original"]
+        assert "percent" in schema["required"]                            # required: an optional size was left out
+        assert list(schema["properties"]) == [*plain["properties"], "percent"]        # last: the order matters
+        assert "diff_" not in json.dumps(schema) and "percent" not in plain["properties"]
 
 
 def test_sold_ten_percent_under_asking_with_a_pool(sold):
@@ -231,16 +236,32 @@ def test_the_wire_format_round_trips(map):
     for s in (state(map, diff_min_pct=8, diff_max_pct=12, diff_direction="down", diff_basis="last"),
               state(map, diff_max_pct=5), state(map, max_price=500_000)):
         wire = criteria.to_wire(s, map)
-        schema = criteria.sold_schema() if map == "sold" else criteria.schema()
+        build = criteria.sold_schema if map == "sold" else criteria.schema
+        schema = build(percent=criteria.has_diff(s))
         assert set(wire) == set(schema["required"])
-        assert wire["diff_basis"] == (s["diff_basis"] or "none") and wire["diff_direction"] == (s["diff_direction"] or "none")
+        if criteria.has_diff(s):
+            assert wire["percent"] == {"min": s["diff_min_pct"] or 0, "max": s["diff_max_pct"] or 0,
+                                       "direction": s["diff_direction"] or "none", "basis": s["diff_basis"]}
+        assert not any(n["field"].startswith("diff_") for n in wire["numbers"])
         assert criteria.normalise(criteria.from_wire(wire, map), map) == s
 
 
+def test_the_percent_object_becomes_the_four_state_fields():
+    wire = criteria.to_wire(None, "sold", percent=True)
+    wire["percent"] = {"min": 10, "max": 0, "direction": "down", "basis": "last"}
+    s = criteria.normalise(criteria.from_wire(wire, "sold"), "sold")
+    assert [s[k] for k in ("diff_min_pct", "diff_max_pct", "diff_direction", "diff_basis")] == [10.0, None, "down", "last"]
+    wire["percent"] = {"min": 0, "max": 0, "direction": "none", "basis": "none"}          # no percentage after all
+    assert not criteria.has_diff(criteria.normalise(criteria.from_wire(wire, "sold"), "sold"))
+
+
 def test_the_prompts_ask_for_numbers_and_a_basis():
-    for prompt in (criteria.SYSTEM, criteria.SOLD_SYSTEM):
-        for phrase in ("diff_min_pct", "diff_max_pct", "diff_direction", "diff_basis", "since the last", "make it 15%",
-                       "diff_min_pct 8 and diff_max_pct 12", "baisse"):
+    assert "diff_" not in criteria.SYSTEM + criteria.SOLD_SYSTEM
+    for plain, prompt in ((criteria.SYSTEM, criteria.SYSTEM_PCT), (criteria.SOLD_SYSTEM, criteria.SOLD_SYSTEM_PCT)):
+        start, end = prompt.index("THE PERCENTAGE."), prompt.index("numbers: a list of {field, value}")
+        assert prompt[:start] + prompt[end:] == plain                                  # one block added, nothing moved
+        for phrase in ("percent.min", "percent.max", "percent.direction", "percent.basis", "since the last",
+                       "make it 15%", '"around 10%" -> 8 and 12', "baisse"):
             assert phrase in prompt, phrase
 
 
@@ -284,7 +305,44 @@ def test_follow_ups_through_the_engine(sold):
     two = engine.run_turn(sold, model, "make it 15% under the first price instead", state=one["state"], map="sold")
     assert sorted(two["matched_mls"]) == ["P3", "P4"]
     assert two["changes"] == {"added": ["≥15% under first ask"], "removed": ["≥10% under final ask"]}
-    assert '"diff_basis": "last"' in messages.calls[0][1]["messages"][0]["content"]   # the model saw the previous one
+    assert '"basis": "last"' in messages.calls[0][1]["messages"][0]["content"]        # the model saw the previous one
+
+
+# ---------------- which prompt a turn gets ------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("message, wanted", [
+    ("a 20% drop", True), ("sold 10 percent under asking", True), ("10 per cent over", True), ("5 pct off", True),
+    ("une baisse de 10 pour cent", True), ("Baisse de 5 %", True), ("sold under asking", False),
+    ("townhouses sold in Kanata in 2025", False), ("homes in Percy Street", False), ("price cuts only", False),
+])
+def test_only_a_percentage_asks_for_the_percentage_prompt(message, wanted):
+    assert criteria.wants_percent(message) is wanted
+
+
+def test_a_conversation_with_a_percentage_keeps_the_percentage_prompt():
+    assert criteria.wants_percent("more recent", state(diff_min_pct=3))
+    asked = [{"role": "user", "content": "how many sold 10% under asking?"}]
+    assert criteria.wants_percent("same for the last 6 months", state(), asked)
+    answered = [{"role": "assistant", "content": "Sales in Ottawa: typically 1.2% under the last asking price."}]
+    assert not criteria.wants_percent("same for the last 6 months", state(), answered)
+
+
+@pytest.mark.parametrize("map", criteria.MAPS)
+def test_without_a_percentage_the_model_is_sent_nothing_about_one(map, sold, active):
+    corpus, sold_map = (sold, True) if map == "sold" else (active, False)
+    plain = criteria.SOLD_SYSTEM if sold_map else criteria.SYSTEM
+    percent = criteria.SOLD_SYSTEM_PCT if sold_map else criteria.SYSTEM_PCT
+    build = criteria.sold_schema if sold_map else criteria.schema
+    version = ((criteria.PROMPT_VERSION_SOLD, criteria.PROMPT_VERSION_SOLD_PCT) if sold_map else
+               (criteria.PROMPT_VERSION, criteria.PROMPT_VERSION_PCT))
+    for message, system, schema, expected in (("homes under 650k", plain, build(), version[0]),
+                                              ("a 10% drop", percent, build(percent=True), version[1])):
+        model, messages = fake(criteria_out={"max_price": 650_000})
+        out = engine.run_turn(corpus, model, message, map=map)
+        sent = messages.calls[0][1]
+        assert sent["system"][0]["text"] == system and sent["output_config"]["format"]["schema"] == schema
+        assert ('"percent"' in sent["messages"][0]["content"]) is (system is percent)
+        assert out["usage"][0]["prompt_version"] == expected
 
 
 # ---------------- never relaxed ---------------------------------------------------------------------------------------

@@ -140,6 +140,9 @@
        "expect": {"route": "market_stats", "hard": {"diff_min_pct": 10, "diff_direction": "down", "diff_basis": "last"}}}]},
     {"id": "P7", "category": "percent", "holdout": true, "turns": [
       {"message": "Listings in Barrhaven reduced by between 5 and 10% since they were listed",
-       "expect": {"route": "filters_only", "hard": {"areas": ["Barrhaven"], "diff_min_pct": 5, "diff_max_pct": 10, "diff_direction": "down", "diff_basis": "original"}}}]}
+       "expect": {"route": "filters_only", "hard": {"areas": ["Barrhaven"], "diff_min_pct": 5, "diff_max_pct": 10, "diff_direction": "down", "diff_basis": "original"}}}]},
+    {"id": "P8", "category": "percent", "holdout": false, "turns": [
+      {"message": "How many homes in Orleans sold at least 5% over asking?",
+       "expect": {"route": "market_stats", "hard": {"areas": ["Orleans"], "diff_min_pct": 5, "diff_direction": "up", "diff_basis": "last"}}}]}
   ]
 }

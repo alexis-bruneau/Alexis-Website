@@ -183,7 +183,7 @@ SOLD_REQS = json.loads(harness.REQUESTS_SOLD.read_text(encoding="utf-8"))["reque
 
 
 def test_sold_request_set_mix_ids_and_holdouts():
-    assert 20 <= len(SOLD_REQS) <= 40                                  # 30 of D48 plus the percentage ones (D50)
+    assert 20 <= len(SOLD_REQS) <= 45                                  # 30 of D48 plus the percentage ones (D50)
     ids = [r["id"] for r in SOLD_REQS]
     assert len(set(ids)) == len(ids) and not set(ids) & {r["id"] for r in REQS}       # one judge cache, no clash
     assert {r["category"] for r in SOLD_REQS} >= {"filters", "dates", "asking", "soft", "one_home", "market", "french",

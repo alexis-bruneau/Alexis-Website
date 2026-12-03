@@ -84,6 +84,22 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Log
 
+### 2026-12-03 — Isolating an LLM prompt change: code picks the prompt, so unrelated requests are byte-identical
+**Area:** algorithm
+**Decision / what:** To let the listing chat filter on percentages ("sold 10% under asking"), code detects a percentage
+and only then sends a second prompt and schema (the old ones plus one block and one required object). Every other turn is
+sent the previous request byte for byte, checked against the previous version.
+**Why / trade-offs:** With one prompt, the CI eval caught two unrelated requests getting worse (a lost area; "more
+recent" also lowering the price). Testing prompt text, schema and conversation state one at a time showed one failure
+came from schema field order and the other from the added text, and rewording only moved the breakage. An optional field
+was also left out by the model (12 of 22 wrong); a required object with 0 as "none" fixed it (0 of 33). Costs: two more
+prompts to maintain, and the CI subset does not reach them. Alternatives: one prompt tuned by rewording; code-only
+parsing of the percentage (follow-ups and French need the model).
+**Tech:** Python, Anthropic structured outputs (Claude Haiku), prompt-version hashes, code-graded eval.
+**Impact:** 0 problems on 27 percentage turns run twice; 36 of 36 on cases where no percentage should be added or kept;
+requests without a percentage unchanged. $0.125 to diagnose and verify.
+**Refs:** redfin/docs/DECISIONS.md D50; `redfin/src/redfin/search/criteria.py` (`wants_percent`).
+
 ### 2026-12-02 — The same LLM search agent over a second corpus, inside a 1 GiB container
 **Area:** architecture | data | algorithm | devops
 **Decision / what:** Extended the listing chat from homes for sale to 10,556 past sales: one engine with a `map` switch,

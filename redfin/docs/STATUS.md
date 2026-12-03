@@ -6,10 +6,12 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 ## Done
 
 - **The chat filters on how much a price differs** (D50, branch `feature/chat-price-pct`, 2026-12-02, tested offline and
-  in a browser with a fake model; **not merged**): "sold 10% under asking" and "a listing with a 20% drop" used to drop
+  in a browser with a fake model; **not merged**; real Haiku 2026-12-03): "sold 10% under asking" and "a listing with a 20% drop" used to drop
   the number. Both maps now take a size (at least / at most / between / around), a direction and a basis ("since first
   asking" or "since the last update"). Chips name both ("≥10% under final ask"), cards and one-home sheets show the
-  percentage for that basis, market questions apply it, and it is never relaxed. Real model eval: PENDING.
+  percentage for that basis, market questions apply it, and it is never relaxed. Only a turn with a percentage gets
+  the percentage prompt; every other turn is sent exactly what master sends. The `percent` eval requests (27 turns) ran
+  twice with 0 problems; ranking not judged.
 
 - **The listing chat on the sold map** (D48, branch `feature/sold-chat`, 2026-12-02, tested offline, with real Haiku and
   in a browser; **not merged**, off in production like the active chat until its secrets are set): a Chat panel and an
@@ -224,6 +226,10 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
    neighbourhood has more listings; decide P5 (store the id) once gold or the Q&A layer needs the assignment.
 
 ## Known issues
+
+- **CI does not test the percentage prompts** (D50): its subsets hold no percentage. After changing `criteria_pct` or
+  `criteria_sold_pct`, run the `percent` requests locally (`eval run --ids P1,...`, `--map sold --ids SP1,...`).
+- **A percentage written without "%", "percent" or "pour cent"** ("a tenth under asking") is not recognised (D50).
 
 - **A percentage and exact thresholds** (D50): "at least 10%" means 10.000% or more. A home that sold 9.994% under
   asking is left out although a card would round it to 10.0%.
