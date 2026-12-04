@@ -38,7 +38,8 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 - Built user accounts on Azure Tables with no unique constraints: race-free email and username uniqueness through
   insert-only index rows with rollback, email-code verification (Azure Communication Services, HMAC-stored codes with
-  expiry and per-email limits) behind Cloudflare Turnstile, and signed-cookie sessions revocable on password change.
+  expiry and per-email limits) behind Cloudflare Turnstile, and signed-cookie sessions revocable on password change;
+  then capped each account's LLM spend per local day and week (DST-correct windows) with a live usage meter.
 - Extended an LLM search agent to a corpus four times larger inside the same 1 GiB container by replacing per-document
   term counts with an inverted index (identical BM25 scores) and rendering model context on demand, halving that corpus's
   memory; a code-graded eval on 36 turns showed 0 invented listings and 0 filter violations.
@@ -86,6 +87,27 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 ---
 
 ## Log
+
+### 2026-12-03 — Per-user LLM spend allowances with calendar windows in the users' time zone
+**Area:** security | product
+**Decision / what:** Each account may spend $0.15 a day and $0.35 a week on the chat's model calls. The day and week are
+Ottawa's (midnight; Monday), not UTC, with the right length on daylight-saving days (23 and 25 hours). Spend is one row
+per user per local date in Azure Tables. The week is the sum of its days, so there is no second counter to keep in step.
+A turn is checked before it runs and charged after with everything it was billed, including a call that failed after
+it was billed. A whole-app daily cap ($2) moved to the same local day; after a restart it re-reads that day's spend from
+the turn log, which spans two UTC partitions. A two-row meter under the chat input shows percent used and the reset
+time. Every answer returns it, so it updates after each turn without polling.
+**Why / trade-offs:** Fixed calendar windows give the user a reset time to read ("resets at midnight") where rolling
+windows cannot. Counting dollars rather than turns charges an expensive ranked search more than a cheap filter turn.
+Allowing one turn past the limit avoids estimating cost before the model runs. Button turns are gated at the first
+model call rather than up front, so free filter buttons keep working once the allowance is used. One process (by
+design) keeps each user's spend in memory after one read; a failed read allows the turn but never writes, so it cannot
+overwrite a larger stored total. Alternatives: rolling 24 h / 7 d windows, per-turn counts, a UTC day (resets in the
+evening in Ottawa).
+**Tech:** Python `zoneinfo` (America/Toronto), Azure Tables, Flask, NDJSON streaming, vanilla JS.
+**Impact:** TBD in production. Offline, 32 tests cover both 2026 DST changes, day and week boundaries, the one-turn
+overshoot, billed-then-failed turns and a restart; a golden-bytes test shows the answers are otherwise unchanged.
+**Refs:** D52, `app/allowance.py`, `app/chat.py`, `tests/test_allowance.py`
 
 ### 2026-12-03 — User accounts on a key-value store: email-code sign-up, race-free uniqueness, revocable sessions
 **Area:** security

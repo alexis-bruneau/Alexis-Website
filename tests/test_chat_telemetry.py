@@ -9,7 +9,8 @@ from types import SimpleNamespace
 import pytest
 from azure.core.exceptions import ResourceExistsError
 
-from app import chat, chat_telemetry as telemetry
+from app import allowance, chat, chat_telemetry as telemetry
+from app.allowance import GLOBAL_USED
 from redfin.search import criteria, engine
 from test_chat import HEADERS, PASSWORD, ask, login, logout, make  # the chat test helpers (tiny corpus, fake model)
 
@@ -167,7 +168,7 @@ def test_no_connection_string_means_no_op(monkeypatch):
     client, *_ = make()
     login(client)
     body = ask(client, {"message": "under 650k"}).get_json()
-    assert body["turn_id"] and telemetry.write_turn(body["turn_id"]) is False and telemetry.today_spend() == 0.0
+    assert body["turn_id"] and telemetry.write_turn(body["turn_id"]) is False and telemetry.spend_between(*allowance.day_bounds(allowance.utcnow())) == 0.0
 
 
 def test_no_ip_user_agent_cookie_or_password_is_stored(tables):
@@ -208,22 +209,38 @@ def test_content_fields_are_scrubbed_and_cut():
 # ---------------- the daily cap survives a restart -----------------------------------------------------------------
 
 def test_spend_seed_from_todays_rows_reaches_the_cap(tables):
-    today = datetime.now(timezone.utc).date().isoformat()
+    now = allowance.utcnow()
+    today = now.date().isoformat()
     for i, usd in enumerate((0.4, 0.35, 0.3)):
-        tables["chatturns"].create_entity({"PartitionKey": today, "RowKey": f"r{i}", "usd": usd})
-    tables["chatturns"].create_entity({"PartitionKey": "2000-01-01", "RowKey": "old", "usd": 50.0})   # another day
-    assert telemetry.today_spend() == pytest.approx(1.05)
+        tables["chatturns"].create_entity({"PartitionKey": today, "RowKey": f"r{i}", "usd": usd,
+                                           "created_at": now.isoformat()})
+    tables["chatturns"].create_entity({"PartitionKey": "2000-01-01", "RowKey": "old", "usd": 50.0,
+                                       "created_at": "2000-01-01T12:00:00+00:00"})   # another day
+    assert telemetry.spend_between(*allowance.day_bounds(now)) == pytest.approx(1.05)
     client, service, counting, _ = make(daily_usd=1.0)        # a fresh process: its own ledger is empty
     login(client)
     blocked = ask(client, {"message": "a"})
-    assert blocked.status_code == 429 and "budget" in blocked.get_json()["error"]
+    assert blocked.status_code == 429 and blocked.get_json()["error"] == GLOBAL_USED
     assert counting.messages.calls == 0 and service.ledger.total() == pytest.approx(1.05)
     ask(client, {"message": "b"})
     assert service.ledger.total() == pytest.approx(1.05)      # seeded once, not on every turn
 
 
+def test_the_seed_reads_the_ottawa_day_across_two_utc_dates(tables):
+    """Ottawa 2026-12-03 runs from 05:00 UTC on the 3rd to 05:00 UTC on the 4th (EST, UTC-5)."""
+    def turn(pk, rk, at, usd):
+        tables["chatturns"].create_entity({"PartitionKey": pk, "RowKey": rk, "usd": usd, "created_at": at})
+    turn("2026-12-03", "a", "2026-12-03T04:59:59+00:00", 5.0)     # Dec 2, 23:59 in Ottawa: not counted
+    turn("2026-12-03", "b", "2026-12-03T05:00:00+00:00", 0.25)    # Dec 3, 00:00 in Ottawa
+    turn("2026-12-03", "c", "2026-12-03T23:30:00+00:00", 0.5)
+    turn("2026-12-04", "d", "2026-12-04T04:59:00+00:00", 0.125)   # Dec 3, 23:59 in Ottawa, a UTC date later
+    turn("2026-12-04", "e", "2026-12-04T05:00:00+00:00", 9.0)     # Dec 4 in Ottawa: not counted
+    noon = datetime(2026, 12, 3, 17, 0, tzinfo=timezone.utc)
+    assert telemetry.spend_between(*allowance.day_bounds(noon)) == pytest.approx(0.875)
+
+
 def test_a_failed_seed_does_not_block_the_chat(tables, monkeypatch):
-    monkeypatch.setattr(telemetry, "today_spend", lambda: (_ for _ in ()).throw(OSError("azure down")))
+    monkeypatch.setattr(telemetry, "spend_between", lambda *a: (_ for _ in ()).throw(OSError("azure down")))
     client, *_ = make()
     login(client)
     assert ask(client, {"message": "under 650k"}).status_code == 200

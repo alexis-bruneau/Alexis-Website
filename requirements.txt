@@ -3,6 +3,7 @@ Flask-Compress==1.26
 gunicorn==20.1.0
 numpy
 pandas
+tzdata   # America/Toronto for zoneinfo (app/allowance.py, D52); pandas pulls it in too
 duckdb
 azure-storage-blob
 python-dotenv

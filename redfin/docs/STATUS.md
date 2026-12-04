@@ -5,9 +5,16 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Chat allowance and usage meter, accounts phase 2** (D52, branch `feature/user-accounts-2-limits`, 2026-12-03,
+  tested offline (tests/test_allowance.py) and in a local browser with a fake model at desktop and phone widths;
+  **not merged**): each user may spend $0.15 per Ottawa day and $0.35 per Ottawa week (Monday) on chat model calls
+  (`userspend` table; admin exempt), the global cap `CHAT_DAILY_USD` is 2.00 by default and counts the Ottawa day, the
+  hourly/daily question limits count per account, and a two-row meter under the chat bar shows today's and this week's
+  use with the reset time (both maps). Code: `app/allowance.py`.
+
 - **User accounts, phase 1** (D51, branch `feature/user-accounts`, 2026-12-03, tested offline (new tests in
-  tests/test_accounts.py) and in a local browser with the codes printed to the console; **not merged**, needs the
-  secrets of docs/ACCOUNTS_SETUP.md first): sign-up with email + username + password + Cloudflare Turnstile and a
+  tests/test_accounts.py) and in a local browser with the codes printed to the console; merged 2026-12-03 (PR #41);
+  its secrets: docs/ACCOUNTS_SETUP.md): sign-up with email + username + password + Cloudflare Turnstile and a
   6-digit emailed code (Azure Communication Services Email), sign-in by email or username, password reset by code,
   change password, delete account, an `admin` login from `ADMIN_PASSWORD_HASH`, a session cookie signed with
   `SECRET_KEY` (a restart no longer signs anyone out), `/account` and `/privacy`. `CHAT_PASSWORD` and `/ask/login` are
@@ -281,7 +288,7 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 | Rail-station distance is known for only 11% of sales | `property_location` | a "near a station" filter on sold homes drops the rest and says how many |
 | Answers about one sold home use the answer prompt written for homes for sale | `search/answer.py` | evidence is the sale card, features and description (no attribute table). No sold question set; `CHAT_ANSWERS` is off |
 | Active chat: result pins can sit under the open chat panel | `static/js/neighbourhoods.js` `visibleMapPadding` | it does not count the chat panel. Fixed for the sold map only (the active page was not to change) |
-| Chat and login limits are counted in memory | `app/chat.py`, `app/accounts.py` | right for one worker and one replica (D24/D28); a restart resets the hourly and daily turn counters and the login-try counters (accounts, codes and their per-email send counts are in Tables, and sign-in survives a restart since D51). The Anthropic Console spend limit is the hard cap |
+| Chat and login limits are counted in memory | `app/chat.py`, `app/accounts.py` | right for one worker and one replica (D24/D28); a restart resets the hourly and daily turn counters and the login-try counters (accounts, codes and their per-email send counts are in Tables, and sign-in survives a restart since D51; each user's chat spend is in `userspend` and the app's daily spend is re-read from `chatturns`, D52). The Anthropic Console spend limit is the hard cap |
 | Yes/no filters drop listings whose field is empty, even when the description states it | `search/retrieve.py` | "houses with pools": about 84 of 914 empty pool fields describe a private pool (2026-11-28 snapshot, rough regex). The note says "don't mention a pool" when it means the field is empty (D43) |
 | "Chat results" mode ends when the area is moved by hand | `static/js/chat.js` | the chat's filters stay in its strip; the next question searches all of Ottawa again. Neighbourhood mode switches to Circle while the chat owns the map |
 | An area name can match a listing in a neighbouring City neighbourhood | `search/retrieve.py` | names match the City neighbourhood, Redfin's neighbourhood or the city; Redfin files some homes under a wider name (a "Barrhaven" home the City places in Rideaucrest - Davidson Heights, seen 2026-11-29) |

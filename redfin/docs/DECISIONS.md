@@ -1258,4 +1258,53 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   either chat (the password no longer works). New dependency `azure-communication-email` (requirements.txt). The chat
   telemetry tables get no email, username or user id. `daily_scrape.yml` and `deploy_pages.yml` are unaffected
   (`build_site.py` leaves `/account` and `/privacy` out of GitHub Pages).
+- **Status**: accepted (built to the plan); merged 2026-12-03 (PR #41)
+
+## D52. Per-user chat allowance on the Ottawa day and week, the global cap on the Ottawa day, a usage meter
+- **Date**: 2026-12-03 (branch `feature/user-accounts-2-limits`, phase 2 of docs/ACCOUNTS_PLAN.md, from master with D51).
+- **Problem**: with accounts (D51), one user could use the whole app's daily model budget, and the cap's day was the UTC
+  day (it reset at 7 or 8 p.m. in Ottawa). Users had no way to see how much chat they had left.
+- **Decision** (the plan's rules, built as written; code `app/allowance.py`, wired in `app/chat.py`):
+  - Each user may spend **$0.15 per Ottawa day** and **$0.35 per Ottawa week** (Monday 00:00), in the Azure table
+    `userspend` (PartitionKey = user id, RowKey = Ottawa date, `usd`); the week is the sum of its days. Checked before a
+    turn; the turn's billed cost, also a call billed and then failed, is added after it. One turn may go past a limit;
+    the next is refused. The admin has no allowance and is not stopped by the global cap; its spend is still recorded.
+  - `CHAT_DAILY_USD` default 1.00 -> **2.00**, on the **Ottawa day**; the restart seed (`seed_spend`) reads the Ottawa
+    day's turns from `chatturns`, which spans two UTC partitions, each row kept by its `created_at`.
+  - The hourly and daily typed-message limits (30, 100) key on the **user id** instead of the IP.
+  - The plan's three messages, word for word (no money or budget): day used, week used (checked first: the day
+    resetting would not help), global cap.
+  - The **meter**: every `/ask` answer (also its errors, and the streamed final or error line) and `/ask/status` carry
+    `meter` = `{admin: false, day: {percent, resets_at}, week: {percent, resets_at}}` or `{admin: true}`. The page draws
+    two rows under the chat bar, "Today [bar] 23% used · resets in 5 h 12 min" and "This week [bar] 9% used · resets Mon
+    12:00 a.m.", on both maps' chats, phone and desktop; the admin sees "Admin: no limit".
+- **Choices the plan left open** (made here; change any by asking):
+  - **Button turns**: checked only when they need a model call (a gate in the per-turn model raises `AllowanceUsed`,
+    429 with the same message, logged in telemetry), so filter buttons keep working after the allowance is used. A
+    typed message is refused before anything runs (writes nothing, and uses none of the hourly questions).
+  - **The sold map's chat** shares the same allowance (it needs sign-in since D51; one spend per user, not per map).
+  - **Percent**: whole percent, at least 1% once anything is spent, and 100% only when the limit is reached, so the bar
+    never shows 100% while the next turn would still be allowed. "resets in" is counted down on the page from the
+    server's `resets_at`; past it the page asks `/ask/status` once.
+  - **Retry-After** on the three refusals: the seconds until the limit resets.
+  - **Storage failure**: a user's rows are read once per process and kept in memory; when the read fails the turn is
+    allowed and nothing is written (writing would overwrite the day's row with a smaller sum); a failed write is logged
+    and memory still counts until the next restart.
+  - The `userspend` table is created on first use (with the accounts' tables). Rows are kept until the account is
+    deleted; no retention sweep yet (one small row per user per day of use).
+  - Fixed on the way: the daily ledger never forgot earlier days (its `entries` override had ended up on `IssuedTurns`).
+- **Alternatives**: rolling 24 h / 7 d windows (no fixed reset time to show); a per-user count of turns instead of
+  dollars (a ranked search costs several times a filter turn); keeping the global cap on UTC (resets mid-evening in
+  Ottawa).
+- **Measured**: offline. `tests/test_allowance.py` (32): Ottawa day and week boundaries including both DST changes of
+  2026 (a 25 h and a 23 h day), one turn past the limit then refusal, a billed-then-failed turn counted, restart keeps
+  the spend, admin unlimited and counted, the global-cap message, turn limits per account, the meter in `/ask`, the
+  streamed line and `/ask/status`. The active chat's golden-bytes test still matches with the meter cut out. A local
+  browser run (fake model, tiny corpus, small limits) at 1280, 390 and 320 px wide: 0% -> 40% -> 80% -> 100%, then the
+  day message; the same numbers on the sold map; the admin sees "Admin: no limit".
+- **Consequences**: changes the deployed web app (`deploy_azure.yml`). No new secret; `tzdata` is listed in
+  requirements.txt (pandas already installs it). `/privacy` now says the per-day chat-use totals are kept until the
+  account is deleted. If the Container App sets
+  `CHAT_DAILY_USD` explicitly, that value stays (the new 2.00 default applies only when it is unset). The cap and the
+  allowances now reset at midnight Ottawa time. `daily_scrape.yml` and `deploy_pages.yml` are unaffected.
 - **Status**: accepted (built to the plan); not merged

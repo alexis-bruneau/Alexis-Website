@@ -8,15 +8,19 @@ Same storage account and the same pattern as the page-view analytics ([ANALYTICS
 
 ## How a turn is logged
 
-1. `/ask` checks the sign-in (D51, a signed-in account; [ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md)), the header, the input and the limits first. A refusal there (400, 401, 403, 415, 429 for the hourly / daily /
-   button limits, 503 "busy" or "no API key") does no work and writes nothing.
+1. `/ask` checks the sign-in (D51, a signed-in account; [ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md)), the header, the input and the limits first. A refusal there (400, 401, 403, 415, 429 for the user's day or
+   week allowance on a typed message (D52), the hourly / daily / button limits, 503 "busy" or "no API key") does no
+   work and writes nothing.
 2. Then the server makes a `turn_id` (`20261201T153012123456-1a2b3c4d`: UTC time to the microsecond + 8 random hex
    characters, so ids sort by time and never collide).
-3. The turn runs. Its outcome is written whether it succeeds or fails: success (200), today's budget used up
-   (`BudgetExceeded`, 429), the model gave no usable JSON (`ModelOutputError`, 502), or any other exception (its class
-   name, 500). A refused button (`ValueError`, 400) writes nothing.
+3. The turn runs. Its outcome is written whether it succeeds or fails: success (200), the app's daily cap reached
+   (`BudgetExceeded`, 429), a button turn that needed a model call after the user's allowance was used
+   (`AllowanceUsed`, 429, D52), the model gave no usable JSON (`ModelOutputError`, 502), or any other exception (its
+   class name, 500). A refused button (`ValueError`, 400) writes nothing.
 4. The answer carries `turn_id` (also the error JSON of a failed turn). The page shows 👍/👎 under the answer and sends
    the rating to `/ask/feedback` with that id.
+5. The turn's dollars (`usd`, the same sum as the `chatturns` row) are added to the user's allowance in `userspend`
+   (below), and the answer carries the user's `meter` after that.
 
 A streamed turn (`"stream": true`, D47) is logged the same way, once, by the thread that runs it (not by the response),
 so it is still written when the visitor closes the tab before the answer arrives. Its progress line carries the same
@@ -116,9 +120,36 @@ The page shows "Conversations are kept for 30 days to improve answers." under th
 
 ## The daily cap survives a restart
 
-`CHAT_DAILY_USD` is checked against an in-memory ledger. On the first turn after a start, `ChatService.seed_spend` adds
-today's `usd` sum from `chatturns` to that ledger, once. If the read fails, the chat keeps working and the cap counts this
-process's turns only (as before).
+`CHAT_DAILY_USD` (default 2.00 since D52) is checked against an in-memory ledger of the **Ottawa day** (America/Toronto,
+midnight to midnight; it was the UTC day before D52). On the first turn after a start, `ChatService.seed_spend` adds the
+Ottawa day's `usd` sum from `chatturns` to that ledger, once (`chat_telemetry.spend_between`). An Ottawa day covers two
+UTC dates, so both partitions are read and each row is kept by its `created_at`. If the read fails, the chat keeps
+working and the cap counts this process's turns only (as before). The admin is not stopped by the cap; its turns
+still count toward it.
+
+## Per-user allowance and the usage meter (D52)
+
+Not telemetry, but fed by the same per-turn cost. Code: [app/allowance.py](../app/allowance.py).
+
+- Each signed-in user may spend **$0.15 per Ottawa day** and **$0.35 per Ottawa week** (Monday 00:00). Table `userspend`
+  (same storage account, created on first use): PartitionKey = user id, RowKey = Ottawa date (`2026-12-03`), `usd`. The
+  week is the sum of its days. A user's rows are read once per process, then kept in memory and written on every turn
+  that cost something, so a restart keeps the spend.
+- Checked before a turn; the turn's billed cost (every call, also one that was billed and then failed) is added after
+  it. One turn may go past a limit, the next is refused (429, `Retry-After` = seconds to the reset). A typed message is
+  refused before anything runs (nothing written); a button turn only if it needs a model call (`AllowanceUsed`, logged).
+- Messages: "You've used today's chat allowance. It resets at midnight (Ottawa time)." / "You've used this week's chat
+  allowance. It resets Monday at midnight (Ottawa time)." (checked first) / for the app's cap: "The chat has reached
+  its usage limit for today. We're looking at adding more for tomorrow. Please check back after midnight (Ottawa
+  time)."
+- `meter` in every `/ask` answer (and its errors, and the streamed `final` / `error` line) and in `/ask/status`:
+  `{"admin": false, "day": {"percent", "resets_at"}, "week": {"percent", "resets_at"}}` (UTC ISO times) or
+  `{"admin": true}`. Percent is whole, capped at 100, at least 1 once anything is spent, and 100 only when the limit is
+  reached. The page draws it under the chat bar: "Today [bar] 23% used · resets in 5 h 12 min" and "This week [bar] 9%
+  used · resets Mon 12:00 a.m."; the admin sees "Admin: no limit".
+- The hourly and daily typed-message limits (`CHAT_PER_HOUR`, `CHAT_PER_DAY`) count per user id, not per IP.
+- The admin (`admin`) has no allowance; its spend is still recorded in `userspend` and counts toward the app's cap.
+- Deleting an account deletes its `userspend` rows (D51). `userspend` holds no email, username or message.
 
 ## Dashboard
 
@@ -199,10 +230,13 @@ be added before relying on the 30-day promise.
 
 - **Async writes**: rows wait in memory for the writer thread. A crash or a kill loses the rows still queued (typically
   the last few turns), and those turns' cost is then missing from the spend seed after the restart.
-- **One replica, one worker**: the issued-turn map, the rate limits and the seeded ledger are per process (D24/D28). With
-  more replicas, feedback for a turn answered by another replica would be refused, and each replica would seed the full
-  day's spend and then count on its own.
+- **One replica, one worker**: the issued-turn map, the rate limits, the seeded ledger and the in-memory copy of each
+  user's spend are per process (D24/D28). With more replicas, feedback for a turn answered by another replica would be
+  refused, each replica would seed the full day's spend and then count on its own, and two replicas would overwrite
+  each other's `userspend` rows.
 - **A restart forgets the issued turn ids**: an answer shown before a redeploy can no longer be rated (404).
 - **The seed is read once**: spend written by another process later the same day is not added.
+- **Two turns of one user at once** (`CHAT_CONCURRENCY` is 2) can both pass the allowance check, the same one-turn
+  overshoot the plan allows.
 - The scrubbing is a regex: it catches the usual email and North American phone forms, not every way to write them, and
   no names or street addresses (a typed address of a listing is expected text here).

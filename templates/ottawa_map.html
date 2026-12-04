@@ -230,6 +230,12 @@
           <span id="chatCount" class="chat-count">0/{{ chat_max_message }}</span>
           <button type="submit" id="chatSend">Send</button>
         </form>
+        <!-- usage meter (D52): filled from /ask/status and every /ask answer -->
+        <div id="chatMeter" class="chat-meter" aria-label="Chat usage" hidden>
+          <div class="meter-row"><span class="meter-lab">Today</span><span class="meter-bar" id="meterDayBar" role="progressbar" aria-label="Today's chat use" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="meter-fill" id="meterDayFill"></span></span><span class="meter-text" id="meterDayText"></span></div>
+          <div class="meter-row"><span class="meter-lab">This week</span><span class="meter-bar" id="meterWeekBar" role="progressbar" aria-label="This week's chat use" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="meter-fill" id="meterWeekFill"></span></span><span class="meter-text" id="meterWeekText"></span></div>
+          <p class="meter-admin" id="meterAdmin" hidden>Admin: no limit</p>
+        </div>
         <p class="chat-notice">Signed in as <b id="chatWho"></b> · <a href="/account">Account</a> · Conversations are kept for 30 days to improve answers. <a href="/privacy">Privacy</a></p>
       </div>
     </div>
