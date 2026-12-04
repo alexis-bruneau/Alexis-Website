@@ -26,7 +26,8 @@ connection string in the repo, a workflow or a log**: it lives only in the Conta
 
 **Visitor analytics** for the sold map (cookieless page views and daily uniques in Azure Tables, report script, privacy design):
 [docs/ANALYTICS.md](docs/ANALYTICS.md).
-**User accounts** (sign-up with an emailed code, login, reset, admin; both chats need sign-in): plan
+**User accounts** (sign-up with an emailed code, login, reset, admin; both chats need sign-in beyond a few free
+questions, `app/free_chat.py`, D58): plan
 [docs/ACCOUNTS_PLAN.md](docs/ACCOUNTS_PLAN.md) (the owner's decisions, four phases), setup and secrets
 [docs/ACCOUNTS_SETUP.md](docs/ACCOUNTS_SETUP.md), code `app/accounts.py` (D51), the chat allowance `app/allowance.py` (D52),
 favourites `app/favourites.py` (D53), saved searches `app/searches.py` + `redfin/src/redfin/saved/` (D54; the daily run is

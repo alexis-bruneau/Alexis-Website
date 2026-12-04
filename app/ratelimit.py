@@ -65,12 +65,18 @@ class RateLimiter:
             if times:
                 times.pop()
 
+    def count(self, key):
+        """How many requests of `key` are inside the window now. Counts nothing and remembers nothing new."""
+        with self._lock:
+            cutoff = self._clock() - self.window
+            return sum(1 for t in self._hits.get(key, ()) if t > cutoff)
+
     def _sweep(self, now):
         """Once per window, forgets every key with nothing left inside it, so memory holds only recent visitors."""
         if now - self._swept < self.window:
             return
         self._swept = now
-        for key in [k for k, times in self._hits.items() if times[-1] <= now - self.window]:
+        for key in [k for k, times in self._hits.items() if not times or times[-1] <= now - self.window]:   # empty after undo()
             del self._hits[key]
 
     def reset(self):

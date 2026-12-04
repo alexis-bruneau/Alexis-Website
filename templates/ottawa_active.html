@@ -225,6 +225,7 @@
         <div id="chatSignIn" class="chat-signin" hidden>
           <p class="chat-signin-title">Sign in to ask about listings</p>
           <p class="chat-signin-text">Free with an account, which also saves homes and searches.</p>
+          <div class="chat-signin-perks" hidden>{% include "_account_perks.html" %}</div>
           <div class="chat-signin-actions">
             <a class="chat-signin-btn" href="/account?next=/ottawa_active%23chat#signin">Sign in</a>
             <a class="chat-signin-btn ghost" href="/account?next=/ottawa_active%23chat#signup">Create account</a>
@@ -253,6 +254,8 @@
         <div id="chatThread" class="chat-thread" aria-live="polite"></div>
         <div id="chatSelected" class="chat-selected" hidden></div>
         <div id="chatSug" class="chat-sug"></div>
+        <!-- the check on a free question (D58): empty unless Cloudflare needs the visitor to click -->
+        <div id="chatTurnstile" class="chat-turnstile"></div>
         <form id="chatForm" class="chat-input">
           <label for="chatBox" class="sr-only">Ask about homes</label>
           <textarea id="chatBox" rows="1" maxlength="{{ chat_max_message }}" aria-describedby="chatCount" placeholder="Ask about homes for sale in Ottawa"></textarea>
@@ -262,6 +265,8 @@
         <div class="chat-foot">
           <!-- usage (D52): one line, filled from /ask/status and every /ask answer; opens About this chat with both bars -->
           <button type="button" id="chatUsage" class="chat-usage" aria-haspopup="dialog" hidden><span class="usage-bar" aria-hidden="true"><span id="chatUsageFill"></span></span><span id="chatUsageText"></span></button>
+          <!-- signed out (D58): how many free questions are left, in the usage line's place -->
+          <p id="chatFree" class="chat-free" hidden><span id="chatFreeText"></span> · <a id="chatFreeSignUp" href="/account?next=/ottawa_active%23chat#signup">Sign up for more</a></p>
           <span class="chat-hint" id="chatHint">Enter to send · Shift+Enter for a new line</span>
         </div>
       </div>

@@ -410,8 +410,13 @@ class AccountService:
                    privacy_contact=os.getenv("PRIVACY_CONTACT_EMAIL", ""))
 
     # ---- small helpers ---------------------------------------------------------------------------------------------
+    def sign(self, text):
+        """HMAC-SHA256 of `text` with SECRET_KEY, in hex. Start the text with what it is for, so one use's signature is
+        never good for another (codes here; the free-question cookie, app/free_chat.py)."""
+        return hmac.new(self._key, text.encode("utf-8"), hashlib.sha256).hexdigest()
+
     def code_hash(self, purpose, email, code):
-        return hmac.new(self._key, f"{purpose}|{email}|{code}".encode("utf-8"), hashlib.sha256).hexdigest()
+        return self.sign(f"{purpose}|{email}|{code}")
 
     def mail_available(self):
         if self.mailer is None:

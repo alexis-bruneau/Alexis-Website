@@ -202,7 +202,8 @@ it a signed-in user's typed question answers "The chat isn't set up on this serv
    secrets belong to the app, not to a revision.
 3. Optional limits (environment variables, same command, plain values): `CHAT_PER_HOUR` (30), `CHAT_PER_DAY` (100),
    `CHAT_DAILY_USD` (2.00 since D52, for the whole app per Ottawa day; per-user allowances are fixed in
-   `app/allowance.py`), `CHAT_CONCURRENCY` (2). `CHAT_RERANK=1` switches on wish ranking (the phase b eval met its targets on the current prompts, D46; to
+   `app/allowance.py`), `CHAT_CONCURRENCY` (2). Free questions when signed out (D58): `FREE_QUESTIONS` (2), `FREE_PER_NETWORK` (6),
+   `CHAT_ANON_DAILY_USD` (0.50). `CHAT_RERANK=1` switches on wish ranking (the phase b eval met its targets on the current prompts, D46; to
    switch it off again: `--remove-env-vars CHAT_RERANK`, then run **Deploy to Azure**). `CHAT_ANSWERS=1`
    switches on answers to questions about one home (D41); leave it off until its evaluation meets the targets. A variable
    set this way creates a revision that gets no traffic until the next **Deploy to Azure** run (it pins the traffic to a

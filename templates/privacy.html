@@ -23,7 +23,7 @@
     <article class="card">
       <h1>Privacy</h1>
       <p>QuartierInsights is a personal, non-commercial project about Ottawa real estate. This page says what it stores
-        about you, why, and how to have it deleted. Last updated December 3, 2026.</p>
+        about you, why, and how to have it deleted. Last updated December 4, 2026.</p>
 
       <h2>If you create an account</h2>
       <ul>
@@ -44,8 +44,9 @@
         day after they expire.</p>
 
       <h2>The listing chat</h2>
-      <p>Only signed-in accounts can use the chat. To answer, your messages are sent to Anthropic, which runs the
-        model. We keep each message, after removing email addresses and phone numbers, with the answer, for 30 days to
+      <p>The chat is for signed-in accounts, after a few free questions without one. Free questions are limited per
+        browser (a cookie) and per connection for 24 hours, and no address is stored. To answer, your messages are sent
+        to Anthropic, which runs the model. We keep each message, after removing email addresses and phone numbers, with the answer, for 30 days to
         improve the answers (180 days if you rated that answer). Usage numbers (cost, timing, which listings were
         returned) are kept for a year. These records carry a random id per browser tab, not your email or username.</p>
       <p>A search you save in words is also sent to Anthropic: once to understand it, then your wishes together with the
@@ -55,17 +56,19 @@
         what that day's chat use cost. No message is in it. It is kept until you delete your account.</p>
 
       <h2>Cookies</h2>
-      <p>There is one cookie, <code>qi_session</code>, set only when you sign in. It keeps you signed in for 30 days and
-        holds your account id and a version number, signed so it cannot be forged. It is strictly necessary for
-        signing in, so there is no cookie banner. Visitor statistics on the sold-homes map use no cookie: they keep a
+      <p>There are two cookies, each strictly necessary for what you asked for, so there is no cookie banner.
+        <code>qi_session</code> is set only when you sign in: it keeps you signed in for 30 days and holds your account id
+        and a version number. <code>qi_free</code> is set only when you ask a free chat question without an account: for 7
+        days it holds the number of free questions used, when it expires and the time and random id of the latest one.
+        Both are signed so they cannot be forged. Visitor statistics on the sold-homes map use no cookie: they keep a
         daily anonymous hash and never your IP address. We do not store IP addresses.</p>
 
       <h2>Who processes your data</h2>
       <ul>
         <li><b>Microsoft Azure</b>: stores the account rows and the chat records, and sends the code emails (Azure
           Communication Services).</li>
-        <li><b>Cloudflare Turnstile</b>: the check on the sign-up and password-reset forms that keeps bots out. It runs
-          in your browser on those two forms only.</li>
+        <li><b>Cloudflare Turnstile</b>: the check that keeps bots out of the sign-up and password-reset forms and the
+          free chat questions. It runs in your browser on those two forms, and in the chat when you are signed out.</li>
         <li><b>Anthropic</b>: processes chat messages to answer them, and typed saved searches.</li>
         <li><b>GitHub</b>: runs the daily job that checks saved searches. It reads them from Azure while it runs and
           keeps no copy; its log holds counts only.</li>

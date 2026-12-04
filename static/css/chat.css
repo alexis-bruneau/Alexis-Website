@@ -13,7 +13,8 @@
 .c-ico { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
 /* login gate */
-.chat-login { padding: 18px 16px; display: flex; flex-direction: column; gap: 12px; }
+.chat-login { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 16px; display: flex; flex-direction: column; gap: 12px; }
+.chat-login > * { flex: none; }
 .chat-wip { margin: 0; padding: 10px 12px; border-radius: 12px; background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; line-height: 1.45; }
 .chat-signin { display: flex; flex-direction: column; gap: 10px; }
 .chat-signin-title { margin: 0; font-weight: 700; font-size: 15px; }
@@ -22,6 +23,16 @@
 .chat-signin-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border-radius: 8px; background: var(--accent, #0f6b5c); color: #fff; font-weight: 600; text-decoration: none; }
 .chat-signin-btn.ghost { background: var(--surface, #fff); color: var(--ink, #171717); border: 1px solid var(--control-line, rgba(23,23,23,.24)); }
 .chat-gate-note { margin: 0; color: var(--down, #b91c1c); font-weight: 600; min-height: 1em; }
+
+/* free questions for signed-out visitors (D58): the line under the box, the check above it, and the sign-up prompt that
+   takes the box's place at the end of the thread (a copy of the gate's, with what an account adds) */
+.chat-signin-perks { margin: 2px 0; }
+.chat-join { flex: none; margin-top: 4px; padding: 14px; border: 1px solid var(--line, rgba(23,23,23,.12)); border-radius: 12px; background: var(--surface, #fff); }
+.chat-join .chat-signin-btn { color: #fff; }
+.chat-join .chat-signin-btn.ghost { color: var(--ink, #171717); }
+.chat-free { margin: 0; padding: 4px 0; }
+.chat-free a { color: var(--accent-ink, #0b5447); font-weight: 600; white-space: nowrap; }
+.chat-turnstile { flex: none; display: flex; justify-content: center; margin: 0 12px; }
 
 /* main */
 .chat-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -264,6 +275,9 @@
   .chat-count { font-size: 12px; line-height: 40px; }
   .chat-foot { padding: 0 16px; font-size: 12px; }
   .chat-usage { min-height: var(--tap); padding: 0; }
+  .chat-free { min-height: var(--tap); display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; padding: 0; }
+  .chat-free a { display: inline-flex; align-items: center; min-height: var(--tap); }
+  .chat-signin-btn { min-height: var(--tap); }
   .usage-bar { width: 44px; }
   .chat-hint { display: none; }
 
@@ -294,6 +308,20 @@
   }
   .homes-areas button { flex: 1; min-height: var(--tap); border: 0; border-radius: 10px; background: transparent; font: inherit; font-weight: 700; color: var(--ink-2); }
   .homes-areas button.on { background: #fff; color: #3730a3; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.15); }
+}
+
+/* phone on its side: the starters are one scrolling row (four full-width rows covered the bottom tabs), and the sign-up
+   prompt lists only the three names, as the header's popover does, so its buttons are in view (D58) */
+@media (max-height: 500px) and (orientation: landscape) {
+  .chat-sug.starters { flex-direction: row; overflow-x: auto; padding-bottom: 8px; }
+  .chat-sug.starters button { flex: none; min-height: var(--tap); }
+  .chat-login { padding: 10px 16px; gap: 8px; }
+  .chat-login:has(.chat-signin-perks:not([hidden])) .chat-wip { display: none; }
+  .chat-signin { gap: 8px; }
+  .chat-signin-perks .perk-why { display: none; }
+  .chat-signin-perks .acct-perks { flex-direction: row; flex-wrap: wrap; gap: 8px 20px; }
+  .chat-signin-perks .acct-perks li { align-items: center; }
+  .chat-signin-perks .acct-perks b { margin: 0; }
 }
 
 /* The home card that opens on the map when a row of the List is picked in chat mode (chat.js openOnMap) */

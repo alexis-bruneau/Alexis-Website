@@ -1451,3 +1451,40 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   rebuildable from bronze. Census days are read only as far back as a listing needs.
 - **Measured**: the 155 rows recomputed read-only land on 2026-11-21 to 2026-12-04, 22 of them on 2026-12-04.
 - **Status**: accepted
+
+## D58. Free chat questions for signed-out visitors, behind layered limits
+
+- **Problem**: both chats need sign-in (D51), so a visitor cannot see what an account's chat does before making one.
+  Letting anyone ask costs money per question, and the site promises that no IP address is stored.
+- **Decision** (the user's design): a signed-out visitor gets `FREE_QUESTIONS` (2) per browser, counted in a cookie
+  `qi_free` signed with `SECRET_KEY` (HttpOnly, SameSite=Lax, Secure except on local http, 7 days from the first
+  question; a cookie we did not sign counts as used up). Also `FREE_PER_NETWORK` (6) per connection per rolling 24 hours,
+  counted in memory under `ratelimit.client_key` (IPv4 address or IPv6 /64), higher because campuses, offices and mobile
+  carriers share addresses. Also a Turnstile token, checked on the server before any model call. Also a budget for all
+  signed-out turns together, `CHAT_ANON_DAILY_USD` (0.50 per Ottawa day), inside `CHAT_DAILY_USD`; signed-in users and
+  the admin are not stopped by it. Only an answer from a billed call uses a try; anything else gives it back, while what
+  was billed still counts toward both budgets. Same engine and prompts, two-step answer included; no allowance meter.
+- **Decided while building**:
+  - Free questions are **off unless `TURNSTILE_SECRET` and `TURNSTILE_SITE_KEY` are both set**: the accounts' check
+    passes everything when unconfigured. Any of the three limits at 0 also switches them off; an unreadable value is the
+    default, never "no limit".
+  - The page opts in with `"free": true`, so a signed-in page whose session ended still gets 401.
+  - A signed-out **button** costs no try and never calls the model (no ranking), so it needs no Turnstile token.
+  - Signed-out turns may hold all but one of the `CHAT_CONCURRENCY` slots (with 1 slot there is nothing to reserve).
+  - Typed signed-out requests also count against `CHAT_PER_HOUR` per connection, which bounds tries that are given back.
+  - On a two-step answer the headers (and cookie) leave before the turn is over: a failure after that is remembered by
+    turn id in memory and the cookie reads one lower.
+  - No 👍/👎 when signed out (`/ask/feedback` stays sign-in only). `chatturns` rows get `anon`; the per-tab `session_id`
+    is kept as before; no address and no hash of one is written or logged.
+  - Fixed on the way: `RateLimiter`'s sweep raised on a key emptied by `undo()` (reachable by a successful sign-in).
+- **Known limits**: the connection count and the refunds are per process (one worker, one replica; D28): a restart
+  forgets them, more replicas would multiply them. A visitor who clears cookies gets up to the connection's 6; one who
+  drops the response before it arrives keeps the browser count but not the connection's. Budget checks run before a turn
+  and spend is added after it, so concurrent turns can pass it by one turn each. The anonymous spend is re-read from
+  `chatturns` after a restart; rows are written in the background, so a crash can lose the last few.
+- **Rejected**: browser fingerprinting (privacy, PIPEDA); hashed addresses in Azure Tables (only if we ever run more
+  than one replica); a per-network limit alone (shared addresses); a cookie alone (cleared in a click).
+- **Measured**: offline. Web and Redfin tests pass (47 new in `tests/test_free_chat.py`). Browser check with a fake
+  model, no Azure and Cloudflare's public test site key, both maps at 1280x800, 390x844 and 844x390. Effect on sign-ups:
+  TBD. Daily cost of signed-out use: TBD.
+- **Status**: accepted; not merged

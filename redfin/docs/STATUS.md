@@ -5,6 +5,14 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Free chat questions for signed-out visitors** (D58, branch `feature/chat-free-questions`, 2026-12-04, tested offline
+  (tests/test_free_chat.py) and in a local browser with a fake model at desktop, phone and landscape widths; **not
+  merged**): 2 per browser (signed cookie), 6 per connection per 24 h (memory only), a Turnstile token, and
+  `CHAT_ANON_DAILY_USD` (0.50 per Ottawa day) for all of them; then the sign-up prompt. Env: `FREE_QUESTIONS`,
+  `FREE_PER_NETWORK`, `CHAT_ANON_DAILY_USD` (defaults apply; 0 switches off). Off without both Turnstile variables.
+  **Not checked against the live Turnstile widget.** Code: `app/free_chat.py`. Landscape phones now show the chat's
+  starters in one scrolling row (they covered the bottom tabs).
+
 - **Saved searches, accounts phase 4** (D54, branch `feature/user-accounts-4-saved-searches`, 2026-12-03, tested offline
   (redfin/tests/test_saved.py, tests/test_searches.py), in a local browser at desktop and phone widths with a fake model,
   and costed with real Haiku on a local copy of the snapshot; **not merged**): up to 2 per account, from the map's
