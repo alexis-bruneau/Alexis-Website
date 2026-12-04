@@ -1,0 +1,14 @@
+<!-- Account entry for a signed-out visitor (D56; static/js/accountnav.js): "Sign in" in the header opens this, so a
+     returning visitor is one click from the form and a new one sees what an account adds before being asked for anything.
+     accountnav.js fills the links' ?next= with the page they came from. -->
+<div id="acctPop" class="acct-pop" role="dialog" aria-modal="false" aria-labelledby="acctPopTitle" hidden>
+  <button type="button" class="acct-pop-x" aria-label="Close"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  <p id="acctPopTitle" class="acct-pop-title">Sign in or create a free account</p>
+  <p class="acct-pop-lead">An account keeps your Ottawa home search in one place</p>
+  {% include "_account_perks.html" %}
+  <div class="acct-pop-actions">
+    <a class="acct-pop-btn ghost" data-acct-href="signin" href="/account#signin">Sign in</a>
+    <a class="acct-pop-btn" data-acct-href="signup" href="/account#signup">Create account</a>
+  </div>
+  <p class="acct-pop-fine">An email, a username and a password. <a href="/privacy">Privacy</a></p>
+</div>

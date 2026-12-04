@@ -34,6 +34,7 @@
   <link rel="stylesheet" href="/static/css/period.css" />
   <link rel="stylesheet" href="/static/css/v2.css" />
   <link rel="stylesheet" href="/static/css/chat.css" />
+  <link rel="stylesheet" href="/static/css/accountnav.css" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
   <link rel="stylesheet" href="/static/css/theme.css" />
@@ -58,7 +59,10 @@
   <nav class="mode-tabs" aria-label="Listing type">
     <a href="/ottawa_map" class="active" aria-current="page">Sold</a>
     <a href="/ottawa_active">Active</a>
+    <!-- Sign in / Create account, or Account when signed in (accountnav.js, D56) -->
+    <span id="acctNav"></span>
   </nav>
+  {% include "_account_join.html" %}
 
   <!-- ─── The page's heading; a short introduction opens under it ── -->
   <details id="aboutMap" class="about-map">
@@ -206,6 +210,7 @@
         <p class="chat-wip">Work in progress: this chat is being tested.</p>
         <div id="chatSignIn" class="chat-signin" hidden>
           <p class="chat-signin-title">Sign in to ask about sales</p>
+          <p class="chat-signin-text">Free with an account, which also saves homes and searches on the active map.</p>
           <div class="chat-signin-actions">
             <a class="chat-signin-btn" href="/account?next=/ottawa_map%23chat#signin">Sign in</a>
             <a class="chat-signin-btn ghost" href="/account?next=/ottawa_map%23chat#signup">Create account</a>
@@ -405,6 +410,7 @@
   <script src="/static/js/period.js"></script>
   <script src="/static/js/v2.js"></script>
   <script src="/static/js/chat.js"></script>
+  <script src="/static/js/accountnav.js"></script>
     <script>
       // Simple script to handle chart toggle UI state (logic in map.js)
       document.querySelectorAll('.chart-btn[data-metric]').forEach(btn => {

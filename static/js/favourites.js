@@ -1,6 +1,6 @@
 /* Favourites on the active map (D53, app/favourites.py): a heart at the top right of the opened listing (the
-   highlighted row of the desktop list, the pinned "Selected listing" card on a phone) and the Account link in the
-   header. Filled when the home is saved; a click toggles it. Signed out, a click opens a small sign-in prompt.
+   highlighted row of the desktop list, the pinned "Selected listing" card on a phone). The header's account entry is
+   accountnav.js. Filled when the home is saved; a click toggles it. Signed out, a click opens a small sign-in prompt.
    active.js calls window._decorateOpened(card, pt) each time it draws the opened card. */
 (function favourites() {
   const saved = new Set();
@@ -105,8 +105,6 @@
     .then((data) => {
       signedIn = !!data.signed_in;
       (data.mls || []).forEach((m) => saved.add(String(m)));
-      const link = document.getElementById("accountLink");
-      if (link) link.hidden = !signedIn;
       paintAll();
     })
     .catch(() => { /* the map works without favourites */ });

@@ -17,6 +17,7 @@
 .chat-wip { margin: 0; padding: 10px 12px; border-radius: 12px; background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; line-height: 1.45; }
 .chat-signin { display: flex; flex-direction: column; gap: 10px; }
 .chat-signin-title { margin: 0; font-weight: 700; font-size: 15px; }
+.chat-signin-text { margin: -6px 0 0; font-size: 13px; color: var(--muted, #666); }
 .chat-signin-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .chat-signin-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border-radius: 8px; background: var(--accent, #0f6b5c); color: #fff; font-weight: 600; text-decoration: none; }
 .chat-signin-btn.ghost { background: var(--surface, #fff); color: var(--ink, #171717); border: 1px solid var(--control-line, rgba(23,23,23,.24)); }
