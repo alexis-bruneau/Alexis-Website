@@ -11,6 +11,7 @@ import re
 from datetime import date
 
 from redfin.search import llm
+from redfin.search.limits import apply_limits
 from redfin.search.percent import DIFF_CHOICES, DIFF_KEYS, DIFF_NUMBERS, has_diff
 from redfin.search.stats import METRICS, PERIODS
 
@@ -204,7 +205,12 @@ buyer did not ask for.
 numbers: a list of {field, value}, one per number the buyer asked for (leave a field out when not asked):
 - min_price, max_price: asking price in CAD dollars ("under 650k" -> max_price 650000; "around 500k" -> 450000-550000).
   "cheaper" without a number: max_price = 90% of the previous max_price.
-- beds_min, beds_max, baths_min: "3 bed" -> beds_min 3; "exactly 2 bedrooms" -> beds_min 2, beds_max 2.
+- beds_min, beds_max: "rooms" and "chambres" mean bedrooms. A bedroom count is a MINIMUM by default ("4 bedrooms",
+  "minimum 4", "at least 4", "4+", "4 or more", "au moins 4") -> beds_min only. beds_max ONLY for an explicit upper limit
+  ("at most", "up to", "no more than", "or fewer", "max", "maximum", "au plus"). "exactly N" -> both. Each limit applies
+  only to the thing it names: "minimum 4 rooms less than 700k" -> beds_min 4, max_price 700000 (the "less than" is about
+  the price, never the bedrooms).
+- baths_min: "2 bathrooms" -> baths_min 2.
 - max_dom: days on market. A named period wins: "today" -> 1, "this week" / "past week" -> 7, "this month" -> 30.
   "new listings" with no period -> 14. max_tax: annual property tax. max_fee: monthly condo fee.
 - min_parking: parking spaces. min_stories / max_stories: "one level" -> max_stories 1. "bungalow(s)" / "plain-pied"
@@ -297,7 +303,8 @@ def wants_percent(message, state=None, history=None):
 def extract(model_client, message, state=None, history=None, model=llm.HAIKU, route=None, selected=False,
             map="active", as_of=None):
     """(normalised new state, ledger record). One API call. `selected`: the buyer has a home picked on the page. On the
-    sold map: the sold prompt and schema, and `as_of` (the newest sale) to count periods from."""
+    sold map: the sold prompt and schema, and `as_of` (the newest sale) to count periods from. The bedroom and price
+    limits the message spells out are then applied in code (clean_state)."""
     sold = map == "sold"
     percent = wants_percent(message, state, history)
     system = (SOLD_SYSTEM_PCT if percent else SOLD_SYSTEM) if sold else (SYSTEM_PCT if percent else SYSTEM)
@@ -305,7 +312,14 @@ def extract(model_client, message, state=None, history=None, model=llm.HAIKU, ro
                                     user=build_user(message, state, history, selected, map, as_of, percent),
                                     schema=sold_schema(percent) if sold else schema(percent), max_tokens=3000,
                                     effort="low", route=route)
-    return settle_diff(normalise(from_wire(raw, map), map), state, map), record
+    return clean_state(raw, message, state, map), record
+
+
+def clean_state(raw, message, previous=None, map="active"):
+    """The model's raw output -> the state the search runs on: normalised, one filter per wording (settle_diff), and
+    the bedroom and price limits as the visitor's own words put them (limits.py, D55). Pure; the eval uses it too."""
+    state = settle_diff(normalise(from_wire(raw, map), map), previous, map)
+    return apply_limits(state, message, previous)
 
 
 # ---------------- normalisation (pure) -----------------------------------------------------------------------------
@@ -628,7 +642,12 @@ asking price, else "none". It compares the sold price with the asking price when
 numbers: a list of {field, value}, one per number the visitor asked for (leave a field out when not asked):
 - min_price, max_price: the SOLD price in CAD dollars ("under 650k" -> max_price 650000; "around 500k" -> 450000-550000).
   "cheaper" without a number: max_price = 90% of the previous max_price.
-- beds_min, beds_max, baths_min: "3 bed" -> beds_min 3; "exactly 2 bedrooms" -> beds_min 2, beds_max 2.
+- beds_min, beds_max: "rooms" and "chambres" mean bedrooms. A bedroom count is a MINIMUM by default ("4 bedrooms",
+  "minimum 4", "at least 4", "4+", "4 or more", "au moins 4") -> beds_min only. beds_max ONLY for an explicit upper limit
+  ("at most", "up to", "no more than", "or fewer", "max", "maximum", "au plus"). "exactly N" -> both. Each limit applies
+  only to the thing it names: "minimum 4 rooms less than 700k" -> beds_min 4, max_price 700000 (the "less than" is about
+  the price, never the bedrooms).
+- baths_min: "2 bathrooms" -> baths_min 2.
 - max_dom: days it took to SELL ("sold in under 10 days" -> 10, "sold within a week" -> 7, "sold fast" -> 14). This is
   not a period: "sold this week" or "sold in the last 10 days" is a period (sold_after), not max_dom.
 - max_tax: annual property tax. max_fee: monthly condo fee. min_parking: parking spaces.

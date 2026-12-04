@@ -677,6 +677,9 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
         tail = text.render({"key": _key("matches", map), "matched": found.matched, "shown": len(results),
                             "widened": bool(real_relax), "newest": route == "filters_only",
                             "unchecked": unchecked}, lang)
+    # the reply says which bedroom and price filters it applied, so a misread one is visible (D55)
+    if phrase := text.limits_phrase(effective, lang, map):
+        tail = f"{tail} {text.render({'key': 'limits', 'phrase': phrase}, lang)}"
     out = {"route": route, "cached": False, "state": state, "effective_state": effective, "results": results,
            "question": None, "summary": f"{searched} {tail}", "headline": tail, "data_note": searched, "notes": notes,
            "relaxed": [text.render(r, lang) for r in relaxed], "issues": issues, "as_of": corpus.as_of,

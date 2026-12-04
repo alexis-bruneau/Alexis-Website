@@ -143,6 +143,15 @@
        "expect": {"route": "filters_only", "hard": {"areas": ["Barrhaven"], "diff_min_pct": 5, "diff_max_pct": 10, "diff_direction": "down", "diff_basis": "original"}}}]},
     {"id": "P8", "category": "percent", "holdout": false, "turns": [
       {"message": "How many homes in Orleans sold at least 5% over asking?",
-       "expect": {"route": "market_stats", "hard": {"areas": ["Orleans"], "diff_min_pct": 5, "diff_direction": "up", "diff_basis": "last"}}}]}
+       "expect": {"route": "market_stats", "hard": {"areas": ["Orleans"], "diff_min_pct": 5, "diff_direction": "up", "diff_basis": "last"}}}]},
+    {"id": "L1", "category": "limits", "holdout": false, "turns": [
+      {"message": "show me a house with minimum 4 rooms that is less than 700k",
+       "expect": {"route": "filters_only", "hard": {"ptypes": ["Single-family"], "beds_min": 4, "max_price": 700000}}}]},
+    {"id": "L2", "category": "limits", "holdout": false, "turns": [
+      {"message": "4 bedrooms or more, below $700,000",
+       "expect": {"route": "filters_only", "hard": {"beds_min": 4, "max_price": 700000}}}]},
+    {"id": "L3", "category": "limits", "holdout": false, "turns": [
+      {"message": "Maison avec au moins 4 chambres à moins de 700 000 $",
+       "expect": {"route": "filters_only", "language": "fr", "hard": {"ptypes": ["Single-family"], "beds_min": 4, "max_price": 700000}}}]}
   ]
 }

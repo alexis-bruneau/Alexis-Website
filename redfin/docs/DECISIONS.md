@@ -1399,3 +1399,38 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   daily cap is seeded after a restart from `chatturns`, which does not include saved-search calls. Many broad searches
   share the job's cap: their backlog takes more days.
 - **Status**: accepted (built to the plan); not merged
+
+## D55. Bedroom and price limits are read from the visitor's words in code, and never relaxed
+
+- **Date**: 2026-12-04
+- **Context**: "show me a house with minimum 4 rooms that is less than 700k" returned homes with 4 bedrooms **or fewer**.
+  Followed offline with a stubbed model: retrieval compares the right way, relaxation runs only on no match and never
+  made a maximum, verification only checks the filtered set, and the reply's chips showed the state it was given. Only a
+  criteria state with `beds_max` 4 and no `beds_min` gives that result, so the extraction is the cause: the "less than"
+  of the price reached the bedrooms. The prompt had one line on bedrooms ("3 bed" and "exactly 2"). The model's actual
+  output for that turn was not looked up.
+- **Decision**:
+  - **Prompt** (both criteria prompts, so all four prompt versions change): "rooms" / "chambres" are bedrooms; a count
+    is a minimum unless the visitor says an upper limit; "exactly N" is both; a limit word applies only to what it names.
+  - **Code** (`search/limits.py`, applied by `criteria.clean_state` to every model result: chat, saved-search preview,
+    eval): reads bedroom and price limits from the message itself, English and French, and sets the state's side. A word
+    counts only when it touches its number. The other side is cleared unless an earlier turn set it, the model kept it
+    and it still leaves room. It reads nothing when unsure (a removal or negation, "3+1 bedrooms", a part of the home, a
+    down payment or fee, two different minimums, a word that could belong to either of two numbers).
+  - "more than 3 bedrooms" is 4 and up, "fewer than 3" is up to 2. Prices stay inclusive ("under 700k" includes
+    $700,000).
+  - **Relaxation** widens only the area (and drops unmentioned wishes). The price +5% / +10% and bedrooms -1 steps are
+    removed; nothing matching says so, with the "Without X: N homes" buttons. Supersedes stage 2b's order in
+    LISTING_AGENT.md.
+  - **Reply**: a search's headline ends with the filters applied ("Filters: 4+ bedrooms, up to $700,000.").
+- **Why**: a limit is a number with a direction, which code can check and a prompt can only make likely. Relaxing a
+  price limit or a bedroom minimum, even when stated, shows homes the visitor ruled out.
+- **Alternatives**: prompt only (nothing guarantees the next wording); keep the relaxation and state it (it was already
+  stated; the requirement is that no listing is outside the limits); a second model call to check the first (cost,
+  latency and the same kind of error).
+- **Limits**: the guard covers the wordings it knows; others rest on the prompt. It does not run on a question about one
+  home or a market question. A saved search already stored with a wrong bedroom filter keeps it until edited.
+- **Measured**: offline only (redfin/tests/test_search_limits.py). The new prompts were **not** run against the real
+  model; the eval requests L1-L3 and SL1-SL3 are new and unrun. On the local snapshot every gold search still gets its
+  expected match / no-match result without the removed steps.
+- **Status**: accepted; not merged

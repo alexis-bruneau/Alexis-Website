@@ -85,7 +85,7 @@ def filters(c, name="Mine", filters_=None, area=None):
                  "area": area or {"type": "all"}})
 
 
-def preview(c, prompt="3 bed with a renovated kitchen under 650k", **kw):
+def preview(c, prompt="a home with a renovated kitchen under 650k", **kw):
     return post(c, "/account/searches/preview", {"prompt": prompt, **kw})
 
 
@@ -229,7 +229,7 @@ def test_a_text_search_shows_what_was_understood_then_judges_on_save():
     search = body["search"]
     assert w.model.judge_calls == 1 and spent(w) == 0.0004 and body["note"] is None
     assert sorted(h["mls"] for h in search["homes"]) == ["A1", "B1"] and search["pending"] == 0
-    assert search["prompt"] == "3 bed with a renovated kitchen under 650k" and search["new"] == 0
+    assert search["prompt"] == "a home with a renovated kitchen under 650k" and search["new"] == 0
     assert w.rows("savedsearches")[0]["prompt"] == search["prompt"]
     assert w.model.criteria_calls == 1                                        # understood once, at save time
 
@@ -328,7 +328,8 @@ def test_a_new_name_keeps_the_matches_and_new_criteria_start_over():
     renamed = post(c, f"/account/searches/{search_id}/update", {"name": "Other"}).get_json()["search"]
     assert renamed["name"] == "Other" and renamed["matched"] == 2 and w.model.judge_calls == 1
     w.model.wire = criteria.to_wire(criteria.normalise({"max_price": 560_000, "soft": WISH["soft"]}))
-    token = preview(c, id=search_id).get_json()["token"]                       # allowed when this one is at the cap
+    token = preview(c, "a home with a renovated kitchen under 560k",
+                    id=search_id).get_json()["token"]                          # allowed when this one is at the cap
     changed = post(c, f"/account/searches/{search_id}/update", {"token": token}).get_json()["search"]
     assert w.model.judge_calls == 2 and [h["mls"] for h in changed["homes"]] == ["A1"] and changed["new"] == 0
     assert {r["v"] for r in w.rows("searchmatches")} == {2} == {r["v"] for r in w.rows("searchranked")}

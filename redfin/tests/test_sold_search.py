@@ -286,7 +286,10 @@ def test_active_corpus_and_answers_are_byte_identical(active):
 
     Answers hash updated for D50 (percentage filter): every state now carries diff_min_pct, diff_max_pct,
     diff_direction and diff_basis, null without a percentage. With those four keys removed the answers still hash to the
-    earlier 6205f51a84020e8f; the cards and columns are unchanged."""
+    earlier 6205f51a84020e8f; the cards and columns are unchanged.
+
+    Answers hash updated for D55: the headline and summary end with the bedroom and price filters applied, and a price
+    limit is no longer loosened (the $1,000 search lists no +5% / +10% step). Nothing else differs."""
     h = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
     assert h("\n\n".join(active.cards)) == "7be08bcd53c6fc8d"
     assert h(",".join(active.frame.columns)) == "7f651509c066e5ea"
@@ -298,7 +301,7 @@ def test_active_corpus_and_answers_are_byte_identical(active):
     for out in answers:
         out.pop("seconds", None)
         out.pop("timings", None)
-    assert h(json.dumps(answers, sort_keys=True, default=str)) == "b7245d457ab72bd1"
+    assert h(json.dumps(answers, sort_keys=True, default=str)) == "3f10e68752a25c7e"
 
 
 def test_a_map_must_match_its_corpus(sold, active):
@@ -343,7 +346,7 @@ def test_headlines_in_english_and_french(sold):
     fr = search(sold, language="fr")
     assert fr["headline"] == "6 propriétés vendues ; voici les 5 ventes les plus récentes."
     assert fr["data_note"] == "J'ai cherché parmi 6 propriétés vendues (ventes jusqu'au 1 décembre 2026)."
-    assert search(sold, max_price=10)["headline"] == "No sale matches even after widening the search."
+    assert search(sold, max_price=10)["headline"] == "No sale matches. Filters: sold price up to $10."
     assert text.render({"key": "checking_sold", "matched": 120, "shortlist": 40, "wishes": "hot tub"}) == \
         "120 homes sold. Checking 40 of them for “hot tub”…"
     assert text.render({"key": "checking_sold", "matched": 120, "shortlist": 40, "wishes": "spa"}, "fr") == \
