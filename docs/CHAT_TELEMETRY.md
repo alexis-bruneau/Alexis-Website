@@ -8,7 +8,7 @@ Same storage account and the same pattern as the page-view analytics ([ANALYTICS
 
 ## How a turn is logged
 
-1. `/ask` checks the cookie, the input and the limits first. A refusal there (400, 401, 415, 429 for the hourly / daily /
+1. `/ask` checks the sign-in (D51, a signed-in account; [ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md)), the header, the input and the limits first. A refusal there (400, 401, 403, 415, 429 for the hourly / daily /
    button limits, 503 "busy" or "no API key") does no work and writes nothing.
 2. Then the server makes a `turn_id` (`20261201T153012123456-1a2b3c4d`: UTC time to the microsecond + 8 random hex
    characters, so ids sort by time and never collide).
@@ -92,14 +92,15 @@ left alone). Every field is cut far below the 64 KiB property limit (message 1,0
 
 ## `/ask/feedback`
 
-`POST {"turn_id", "rating", "reasons"?, "comment"?}` -> `204`. It requires the chat cookie, JSON only, and validates every
+`POST {"turn_id", "rating", "reasons"?, "comment"?}` -> `204`. It requires a signed-in session, the `X-Requested-With` header, JSON only, and validates every
 field (400 otherwise). It accepts only turn ids **this process issued in the last 24 hours** (an in-memory map, at most
 20,000 ids, oldest forgotten first; 404 for any other id), so nobody can rate turns that do not exist. 30 ratings per
 minute per visitor (429 with `Retry-After`). The page sends a 👎 at once, then again with the reasons and the comment.
 
 ## Never stored
 
-The IP address, the user agent, the cookie and the password are not written to any table (a test checks it). The
+The IP address, the user agent, the cookie, the password, and the account's email, username and user id are not
+written to any table (a test checks the first four). A turn carries only the per-tab `session_id`, as before accounts. The
 message is stored only after scrubbing, and only for 30 days.
 
 ## Switches

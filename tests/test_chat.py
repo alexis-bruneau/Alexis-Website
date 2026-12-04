@@ -1,26 +1,27 @@
-"""The private listing chat routes (app/chat.py): password, cookie, limits, budget, and that nothing loads or is called
-without a session. A fake model client and a tiny in-memory corpus: no network, no Azure, no API spend."""
+"""The listing chat routes (app/chat.py): sign-in gate, limits, budget, and that nothing loads or is called without a
+signed-in session (the accounts themselves: test_accounts.py). A fake model client and a tiny in-memory corpus: no network, no Azure, no API spend."""
 import json
 import os
 import time
 from pathlib import Path
 
-# Before anything imports redfin.config (which loads .env): no test may reach Azure or pick up a real key or password.
+# Before anything imports redfin.config (which loads .env): no test may reach Azure or pick up a real key or secret.
 os.environ["AZURE_STORAGE_CONNECTION_STRING"] = ""
 os.environ["ANTHROPIC_API_KEY"] = ""
-os.environ["CHAT_PASSWORD"] = ""
+os.environ["SECRET_KEY"] = ""
+os.environ["ADMIN_PASSWORD_HASH"] = ""
 from types import SimpleNamespace
 
 import pandas as pd
 import pytest
-from flask import Flask
-from itsdangerous import URLSafeTimedSerializer
+from flask import Flask, session
 
 from app import chat
 from redfin.analytics.neighbourhoods import load_neighbourhoods
 from redfin.search import criteria, data
 
-PASSWORD = "correct horse battery staple"          # a test value, not the real one
+PASSWORD = "correct horse battery staple"          # a test value typed into a message: it must never be stored as-is
+HEADERS = {"X-Requested-With": "fetch"}             # what the page sends; a cross-site form cannot (accounts.CSRF_HEADER)
 FIXTURE = Path(__file__).resolve().parents[1] / "redfin" / "tests" / "fixtures" / "neighbourhoods_tiny.geojson"
 
 
@@ -72,71 +73,64 @@ class Counting:
         return SimpleNamespace(messages=self.messages)
 
 
-def make(password=PASSWORD, criteria_out=None, with_key=True, **kw):
+def session_user():
+    """The signed-in user as app/accounts.py would give it, from the session the test put there."""
+    return {"id": session["uid"], "username": "tester", "admin": False} if session.get("uid") else None
+
+
+def make(criteria_out=None, with_key=True, **kw):
     counting = Counting(criteria_out or criteria.to_wire(criteria.normalise({"max_price": 650_000})))
     logs = []
-    service = chat.ChatService(password=password, loader=data.CorpusLoader(counting.tables, load_neighbourhoods(FIXTURE),
+    service = chat.ChatService(current_user=session_user, loader=data.CorpusLoader(counting.tables, load_neighbourhoods(FIXTURE),
                                                                           log=lambda *_: None),
                                client_factory=counting.client if with_key else None, log=logs.append, **kw)
     app = Flask(__name__)
+    app.secret_key = "test-only-secret-key-0123456789abcdef"
     app.register_blueprint(chat.make_blueprint(service))
     return app.test_client(), service, counting, logs
 
 
-def login(client, password=PASSWORD, host="example.test"):
-    return client.post("/ask/login", json={"password": password}, base_url=f"https://{host}")
+def login(client, host="example.test"):
+    """Signs the test client in (a session with a user id) and returns the session cookie's value."""
+    with client.session_transaction(base_url=f"https://{host}") as s:
+        s["uid"] = "u-test"
+    return client.get_cookie("session", domain=host).value
 
 
-def ask(client, body, host="example.test"):
-    return client.post("/ask", json=body, base_url=f"https://{host}")
+def logout(client, host="example.test"):
+    with client.session_transaction(base_url=f"https://{host}") as s:
+        s.clear()
 
 
-# ---------------- switched off unless a long enough password is set -----------------------------------------------
-
-@pytest.mark.parametrize("password", [None, "", "short-pass"])
-def test_disabled_without_a_long_password(password):
-    client, service, counting, _ = make(password=password)
-    assert client.get("/ask/status").get_json()["enabled"] is False
-    assert login(client, "short-pass").status_code == 503
-    assert ask(client, {"message": "hi"}).status_code == 503
-    assert counting.loads == 0 and counting.clients == 0
+def ask(client, body, host="example.test", headers=HEADERS):
+    return client.post("/ask", json=body, base_url=f"https://{host}", headers=headers)
 
 
-# ---------------- login and the cookie ------------------------------------------------------------------------------
+# ---------------- /ask checks the session first --------------------------------------------------------------------
 
-def test_wrong_then_right_password_and_cookie_flags():
-    client, *_ = make()
-    assert login(client, "wrong password!!").status_code == 401
-    response = login(client)
-    assert response.status_code == 200
-    cookie = response.headers["Set-Cookie"]
-    assert "qi_chat=" in cookie and "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Path=/ask" in cookie
-    assert "Secure" in cookie and "Max-Age=604800" in cookie
-    assert PASSWORD not in cookie and PASSWORD not in response.get_data(as_text=True)
-    assert client.get("/ask/status", base_url="https://example.test").get_json()["authed"] is True
-
-
-def test_cookie_is_not_secure_on_localhost():
-    client, *_ = make()
-    assert "Secure" not in login(client, host="localhost").headers["Set-Cookie"]
-
-
-def test_five_tries_per_fifteen_minutes():
-    client, *_ = make()
-    for _ in range(5):
-        assert login(client, "nope nope nope").status_code == 401
-    blocked = login(client)
-    assert blocked.status_code == 429 and int(blocked.headers["Retry-After"]) > 0
-
-
-def test_logout_clears_the_cookie():
+def test_signed_out_after_logout():
     client, *_ = make()
     login(client)
-    client.post("/ask/logout", base_url="https://example.test")
+    assert ask(client, {"action": {"type": "restore"}}).status_code == 200
+    logout(client)
     assert ask(client, {"action": {"type": "restore"}}).status_code == 401
 
 
-# ---------------- /ask checks the cookie first ---------------------------------------------------------------------
+def test_status_says_who_is_signed_in():
+    client, *_ = make()
+    assert client.get("/ask/status", base_url="https://example.test").get_json()["authed"] is False
+    login(client)
+    status = client.get("/ask/status", base_url="https://example.test").get_json()
+    assert status["authed"] is True and status["username"] == "tester"
+
+
+def test_posts_need_the_custom_header():
+    client, service, counting, _ = make()
+    login(client)
+    assert ask(client, {"message": "3 bed under 650k"}, headers={}).status_code == 403
+    assert client.post("/ask/feedback", json={"turn_id": "x", "rating": "up"},
+                       base_url="https://example.test").status_code == 403
+    assert counting.loads == 0 and counting.messages.calls == 0
 
 def test_no_cookie_means_no_load_no_call_no_budget():
     client, service, counting, logs = make()
@@ -145,23 +139,10 @@ def test_no_cookie_means_no_load_no_call_no_budget():
     assert service.ledger.total() == 0 and logs == []
 
 
-def test_tampered_and_expired_cookies_are_refused(monkeypatch):
-    client, service, counting, _ = make()
-    forged = URLSafeTimedSerializer(b"not the server key", salt="qi-chat-session").dumps({"v": 1})
-    client.set_cookie("qi_chat", forged, domain="example.test", path="/ask")
-    assert ask(client, {"message": "hi"}).status_code == 401
-    old = service.serializer.dumps({"v": 1})
-    client.set_cookie("qi_chat", old, domain="example.test", path="/ask")
-    real = time.time
-    monkeypatch.setattr(time, "time", lambda: real() + 8 * 86400)     # 8 days later: past the 7-day limit
-    assert ask(client, {"message": "hi"}).status_code == 401
-    assert counting.loads == 0 and counting.messages.calls == 0
-
-
 def test_json_only_and_one_of_message_or_action():
     client, *_ = make()
     login(client)
-    assert client.post("/ask", data="message=hi", base_url="https://example.test").status_code == 415
+    assert client.post("/ask", data="message=hi", base_url="https://example.test", headers=HEADERS).status_code == 415
     assert ask(client, {}).status_code == 400
     assert ask(client, {"message": "x" * (chat.MAX_MESSAGE + 1)}).status_code == 400
     assert ask(client, {"action": {"type": "nonsense"}}).status_code == 400
@@ -295,14 +276,6 @@ def test_busy_when_all_slots_are_taken():
         assert response.status_code == 503 and "busy" in response.get_json()["error"]
     finally:
         service.slots.release()
-
-
-def test_password_never_in_responses_or_logs():
-    client, service, counting, logs = make()
-    texts = [login(client, "wrong password!!").get_data(as_text=True), login(client).get_data(as_text=True),
-             ask(client, {"message": f"my password is {PASSWORD}"}).get_data(as_text=True),
-             client.get("/ask/status", base_url="https://example.test").get_data(as_text=True)]
-    assert all(PASSWORD not in t for t in texts) and all(PASSWORD not in line for line in logs)
 
 
 def test_daily_ledger_counts_today_only():
@@ -542,7 +515,7 @@ def test_an_error_before_any_line_keeps_its_status_code(turns):
 def test_the_slot_is_held_until_the_turn_ends_even_when_the_visitor_leaves(turns):
     client, service, counting, _ = ranked(rerank="wait", concurrency=1)
     response = client.post("/ask", json={"message": "a hot tub", "stream": True}, base_url="https://example.test",
-                           buffered=False)
+                           headers=HEADERS, buffered=False)
     first = json.loads(next(iter(response.response)))
     assert first["type"] == "progress"
     response.close()                                           # the tab is closed while the rerank runs

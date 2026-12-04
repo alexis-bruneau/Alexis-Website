@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════
-   LISTING CHAT (work in progress, password-protected): /ask routes in app/chat.py, D35.
+   LISTING CHAT (work in progress, for signed-in accounts): /ask routes in app/chat.py, D35; accounts D51.
    One script for both maps. #chatPanel[data-map="sold"] switches to the sold map's chat (D48): it asks with
    "map": "sold", draws sale cards and drives the sold map through window.soldChatPage (map.js).
    The chat drives the map: an answer carries the matching MLS numbers, the filters and the home to highlight, and this
@@ -57,7 +57,7 @@
   async function api(path, body, method = "POST") {
     const res = await fetch(path, {
       method, credentials: "same-origin", signal: S.controller ? S.controller.signal : undefined,
-      headers: method === "POST" ? { "Content-Type": "application/json" } : {},
+      headers: method === "POST" ? { "Content-Type": "application/json", "X-Requested-With": "fetch" } : {},
       body: method === "POST" ? JSON.stringify(body || {}) : undefined,
     });
     let data = {};
@@ -71,7 +71,7 @@
   async function askTurn(body, onProgress) {
     const res = await fetch("/ask", {
       method: "POST", credentials: "same-origin", signal: S.controller ? S.controller.signal : undefined,
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, stream: true }),
+      headers: { "Content-Type": "application/json", "X-Requested-With": "fetch" }, body: JSON.stringify({ ...body, stream: true }),
     });
     if (!(res.headers.get("Content-Type") || "").includes("application/x-ndjson") || !res.body) {
       let data = {};
@@ -183,15 +183,15 @@
   }).observe(document.body, { attributes: true, attributeFilter: ["data-mtab"] });
   $("chatBackPill").addEventListener("click", () => { delete document.body.dataset.chatReturn; goTab("ask"); });
 
-  // ───────── login ─────────
+  // ───────── sign-in gate (accounts: app/accounts.py, D51) ─────────
   let started = false;
   async function start() {
     if (started) return;
     started = true;
     try {
       const { data } = await api("/ask/status", null, "GET");
-      if (!data.enabled) return showGate("off");
-      if (!data.authed) return showGate("login");
+      if (!data.authed) return showGate("signin");
+      $("chatWho").textContent = data.username || "";
       showMain();
     } catch (e) {
       started = false;
@@ -201,29 +201,19 @@
   function showGate(kind, note) {
     $("chatMain").hidden = true;
     $("chatLogin").hidden = false;
-    $("chatLoginForm").hidden = kind !== "login";
-    $("chatGateNote").textContent = note || (kind === "off" ? "The chat is switched off on this server."
-      : kind === "error" ? "Couldn't reach the chat. Try again later." : "");
+    $("chatSignIn").hidden = kind !== "signin";
+    $("chatGateNote").textContent = note || (kind === "error" ? "Couldn't reach the chat. Try again later." : "");
   }
-  $("chatLoginForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const field = $("chatPassword");
-    const btn = $("chatLoginForm").querySelector("button");
-    btn.disabled = true;
-    try {
-      const { status, data } = await api("/ask/login", { password: field.value });
-      field.value = "";   // never kept in the page
-      if (status === 200) { showMain(); return; }
-      $("chatGateNote").textContent = data.error || "Couldn't log in.";
-    } catch (err) {
-      $("chatGateNote").textContent = "Couldn't reach the chat. Try again.";
-    } finally { btn.disabled = false; }
-  });
   $("chatLogout").addEventListener("click", async () => {
-    try { await api("/ask/logout", {}); } catch (e) { /* the cookie expires anyway */ }
+    try { await api("/account/logout", {}); } catch (e) { /* the cookie expires anyway */ }
     started = false;
-    showGate("login");
+    showGate("signin");
   });
+  // Back from the account page (/account?next=/ottawa_active#chat): open the chat.
+  if (location.hash === "#chat") {
+    history.replaceState(null, "", location.pathname + location.search);
+    setTimeout(() => openChat(), 0);
+  }
 
   function showMain() {
     $("chatLogin").hidden = true;
@@ -362,12 +352,12 @@
     fbRender(m);
     let status = 0;
     try {
-      const res = await fetch("/ask/feedback", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+      const res = await fetch("/ask/feedback", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Requested-With": "fetch" },
         body: JSON.stringify({ turn_id: m.payload.turn_id, rating: f.rating, reasons: f.rating === "down" ? f.reasons || [] : [],
           comment: f.rating === "down" ? (f.comment || "").slice(0, 300) : "" }) });
       status = res.status;
     } catch (e) { /* offline */ }
-    if (status === 401) { started = false; showGate("login", "Your session ended. Enter the password again."); return; }
+    if (status === 401) { started = false; showGate("signin", "Your session ended. Sign in again."); return; }
     f.state = status === 204 ? "sent" : "error";
     fbRender(m);
     save();
@@ -477,7 +467,7 @@
       const { status, data } = await askTurn({ ...body, ...(SOLD ? { map: "sold" } : {}), state: S.state || {},
         history: S.history.slice(-4), context: context(), session_id: sessionId() }, (event) => showProgress(work, event));
       work.remove();
-      if (status === 401) { started = false; showGate("login", "Your session ended. Enter the password again."); return; }
+      if (status === 401) { started = false; showGate("signin", "Your session ended. Sign in again."); return; }
       if (status !== 200) {
         renderChips();      // a progress line may have shown the new filters: back to the ones in use
         push({ who: "sys", text: data.error || "I couldn't answer that. Your filters didn't change." });

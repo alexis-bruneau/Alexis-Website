@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <title>Your account | QuartierInsights</title>
+  <link rel="icon" type="image/svg+xml" href="/static/images/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
+  <link rel="stylesheet" href="/static/css/account.css" />
+  {% if turnstile_site_key %}
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+  {% endif %}
+</head>
+
+<body data-turnstile="{{ turnstile_site_key }}" data-next="{{ next_path }}">
+  <header class="acct-top">
+    <a class="brand" href="/ottawa_active">QuartierInsights</a>
+    <a href="/ottawa_active">Back to the map</a>
+  </header>
+
+  <main class="acct">
+    <p id="acctNote" class="note" role="status" hidden></p>
+
+    <!-- Sign in -->
+    <section id="view-signin" class="card" hidden>
+      <h1>Sign in</h1>
+      <form id="signinForm" novalidate>
+        <label for="siLogin">Email or username</label>
+        <input id="siLogin" name="login" autocomplete="username" required maxlength="254" />
+        <label for="siPassword">Password</label>
+        <input id="siPassword" name="password" type="password" autocomplete="current-password" required maxlength="128" />
+        <button type="submit">Sign in</button>
+      </form>
+      <p class="links"><a href="#reset">Forgot your password?</a> · <a href="#signup">Create an account</a></p>
+    </section>
+
+    <!-- Sign up: details, then the code -->
+    <section id="view-signup" class="card" hidden>
+      <h1>Create an account</h1>
+      <form id="signupForm" novalidate>
+        <label for="suEmail">Email</label>
+        <input id="suEmail" name="email" type="email" autocomplete="email" required maxlength="254" />
+        <label for="suUsername">Username</label>
+        <input id="suUsername" name="username" autocomplete="username" required minlength="3" maxlength="20" pattern="[A-Za-z][A-Za-z0-9_]{2,19}" aria-describedby="suUsernameHelp" />
+        <small id="suUsernameHelp">3-20 letters, digits or _, starting with a letter. Only you see it.</small>
+        <label for="suPassword">Password</label>
+        <input id="suPassword" name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="128" aria-describedby="suPasswordHelp" />
+        <small id="suPasswordHelp">10 characters or more.</small>
+        <div class="ts" id="tsSignup"></div>
+        <button type="submit">Send me a code</button>
+        <small>We store your email, username and a hash of your password. <a href="/privacy">Privacy</a></small>
+      </form>
+      <form id="verifyForm" novalidate hidden>
+        <p>Enter the 6-digit code we sent to <b id="verifyEmail"></b>. It expires in 10 minutes.</p>
+        <label for="vCode">Code</label>
+        <input id="vCode" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="\d{6}" maxlength="6" required />
+        <button type="submit">Create my account</button>
+        <button type="button" class="ghost" id="resendSignup">Send a new code</button>
+      </form>
+      <p class="links"><a href="#signin">I already have an account</a></p>
+    </section>
+
+    <!-- Password reset: email, then the code and a new password -->
+    <section id="view-reset" class="card" hidden>
+      <h1>Reset your password</h1>
+      <form id="resetForm" novalidate>
+        <label for="rEmail">Email</label>
+        <input id="rEmail" name="email" type="email" autocomplete="email" required maxlength="254" />
+        <div class="ts" id="tsReset"></div>
+        <button type="submit">Send me a code</button>
+      </form>
+      <form id="resetConfirmForm" novalidate hidden>
+        <p>If an account exists for <b id="resetEmail"></b>, we sent it a code. It expires in 10 minutes.</p>
+        <label for="rCode">Code</label>
+        <input id="rCode" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="\d{6}" maxlength="6" required />
+        <label for="rPassword">New password</label>
+        <input id="rPassword" name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="128" />
+        <button type="submit">Set the new password</button>
+      </form>
+      <p class="links"><a href="#signin">Back to sign in</a></p>
+    </section>
+
+    <!-- Signed in: settings -->
+    <section id="view-settings" class="card" hidden>
+      <h1>Your account</h1>
+      <p>Signed in as <b id="whoName"></b>.</p>
+      <p class="links"><a id="toChat" href="/ottawa_active#chat">Ask about listings</a> · <a href="/privacy">Privacy</a></p>
+      <button type="button" class="ghost" id="logoutBtn">Sign out</button>
+
+      <div id="userSettings">
+        <h2>Change your password</h2>
+        <form id="passwordForm" novalidate>
+          <label for="pCurrent">Current password</label>
+          <input id="pCurrent" type="password" autocomplete="current-password" required maxlength="128" />
+          <label for="pNew">New password</label>
+          <input id="pNew" type="password" autocomplete="new-password" required minlength="10" maxlength="128" />
+          <button type="submit">Change password</button>
+          <small>Every other browser signed in to this account is signed out.</small>
+        </form>
+
+        <h2>Delete your account</h2>
+        <form id="deleteForm" novalidate>
+          <p>This deletes your account and everything stored with it, at once. It can't be undone.</p>
+          <label for="dPassword">Password</label>
+          <input id="dPassword" type="password" autocomplete="current-password" required maxlength="128" />
+          <label class="check"><input id="dConfirm" type="checkbox" required /> I want to delete my account</label>
+          <button type="submit" class="danger">Delete my account</button>
+        </form>
+      </div>
+      <p id="adminNote" hidden>The admin account's password is set on the server.</p>
+    </section>
+  </main>
+
+  <script src="/static/js/account.js"></script>
+</body>
+
+</html>

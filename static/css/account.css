@@ -1,0 +1,40 @@
+/* The account page and the privacy page (templates/account.html, privacy.html). Same palette as theme.css. */
+:root {
+  --ink: #171717; --ink-2: #404040; --muted: #666666; --surface: #ffffff; --raised: #f7f7f5;
+  --line: rgba(23, 23, 23, 0.12); --control-line: rgba(23, 23, 23, 0.24);
+  --accent: #0f6b5c; --accent-ink: #0b5246; --down: #b42318;
+  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--raised); color: var(--ink); font: 15px/1.5 var(--font); }
+a { color: var(--accent-ink); }
+[hidden] { display: none !important; }
+
+.acct-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.acct-top .brand { font-weight: 600; color: var(--ink); text-decoration: none; }
+.acct { max-width: 440px; margin: 32px auto; padding: 0 16px; }
+.doc { max-width: 720px; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 24px; }
+h1 { margin: 0 0 16px; font-size: 22px; font-weight: 600; }
+h2 { margin: 28px 0 12px; font-size: 17px; font-weight: 600; }
+.doc h2 { margin-top: 24px; }
+.doc li { margin-bottom: 4px; }
+p { margin: 0 0 12px; }
+
+form { display: flex; flex-direction: column; gap: 6px; }
+label { font-size: 14px; font-weight: 500; margin-top: 8px; }
+label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
+input:not([type="checkbox"]) { min-height: 44px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: 8px; font: inherit; font-size: 16px; background: var(--surface); color: var(--ink); }
+input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+small { color: var(--muted); font-size: 13px; }
+button { min-height: 44px; margin-top: 12px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+button.ghost { background: var(--surface); color: var(--ink); border: 1px solid var(--control-line); }
+button.danger { background: var(--down); }
+.ts { margin-top: 12px; min-height: 0; }
+.links { margin: 16px 0 0; font-size: 14px; }
+
+.note { margin: 0 0 16px; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); }
+.note.error { border-color: rgba(180, 35, 24, .4); color: var(--down); }
+.note.ok { border-color: rgba(15, 107, 92, .4); color: var(--accent-ink); }

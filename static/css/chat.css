@@ -13,11 +13,11 @@
 /* login gate */
 .chat-login { padding: 18px 16px; display: flex; flex-direction: column; gap: 12px; }
 .chat-wip { margin: 0; padding: 10px 12px; border-radius: 12px; background: #fffbeb; border: 1px solid #fcd34d; color: #78350f; line-height: 1.45; }
-.chat-login-form { display: flex; flex-direction: column; gap: 6px; }
-.chat-login-form label { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #526071); }
-.chat-login-form input { min-height: 40px; padding: 0 12px; border: 1.5px solid #c4cddb; border-radius: 10px; font: inherit; font-size: 15px; }
-.chat-login-form button { min-height: 40px; border: 0; border-radius: 10px; background: var(--accent, #4f46e5); color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
-.chat-login-form button:disabled { opacity: .6; }
+.chat-signin { display: flex; flex-direction: column; gap: 10px; }
+.chat-signin-title { margin: 0; font-weight: 700; font-size: 15px; }
+.chat-signin-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.chat-signin-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border-radius: 8px; background: var(--accent, #0f6b5c); color: #fff; font-weight: 600; text-decoration: none; }
+.chat-signin-btn.ghost { background: var(--surface, #fff); color: var(--ink, #171717); border: 1px solid var(--control-line, rgba(23,23,23,.24)); }
 .chat-gate-note { margin: 0; color: var(--down, #b91c1c); font-weight: 600; min-height: 1em; }
 
 /* main */
@@ -145,7 +145,6 @@
   .fb-btn, .fb-reasons button, .fb-send { min-height: var(--tap); min-width: var(--tap); font-size: 16px; }
   .fb-reasons button { font-size: 13px; min-width: 0; }
   .fb-comment { font-size: 16px; }   /* iOS does not zoom into the field */
-  .chat-login-form input, .chat-login-form button { min-height: var(--tap); font-size: 16px; }
   .chat-map-banner { top: auto; bottom: calc(var(--m-nav-h) + 66px); position: fixed; z-index: 1240; }
   body:not([data-mtab="map"]) .chat-map-banner { display: none; }
   body[data-chat-return="1"]:not([data-mtab="ask"]) .chat-back-pill {

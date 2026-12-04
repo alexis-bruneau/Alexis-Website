@@ -11,7 +11,7 @@ from azure.core.exceptions import ResourceExistsError
 
 from app import chat, chat_telemetry as telemetry
 from redfin.search import criteria, engine
-from test_chat import PASSWORD, ask, login, make  # the chat test helpers (tiny corpus, fake model)
+from test_chat import HEADERS, PASSWORD, ask, login, logout, make  # the chat test helpers (tiny corpus, fake model)
 
 spec = importlib.util.spec_from_file_location(
     "chat_dashboard", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts", "chat_dashboard.py"))
@@ -172,10 +172,10 @@ def test_no_connection_string_means_no_op(monkeypatch):
 
 def test_no_ip_user_agent_cookie_or_password_is_stored(tables):
     client, *_ = make()
-    response = login(client)
-    cookie = response.headers["Set-Cookie"].split(";")[0].split("=", 1)[1]
+    cookie = login(client)
     client.post("/ask", json={"message": f"my password is {PASSWORD}"}, base_url="https://example.test",
-                headers={"User-Agent": "Mozilla/5.0 UniqueAgent/9.9"}, environ_base={"REMOTE_ADDR": "203.0.113.77"})
+                headers={**HEADERS, "User-Agent": "Mozilla/5.0 UniqueAgent/9.9"},
+                environ_base={"REMOTE_ADDR": "203.0.113.77"})
     stored = json.dumps([rows(t) for t in tables.values()])
     for secret in (cookie, "UniqueAgent", "203.0.113.77"):
         assert secret not in stored
@@ -232,7 +232,7 @@ def test_a_failed_seed_does_not_block_the_chat(tables, monkeypatch):
 # ---------------- feedback -----------------------------------------------------------------------------------------
 
 def rate(client, body, **kw):
-    return client.post("/ask/feedback", json=body, base_url="https://example.test", **kw)
+    return client.post("/ask/feedback", json=body, base_url="https://example.test", headers=HEADERS, **kw)
 
 
 def answered(client):
@@ -243,10 +243,10 @@ def answered(client):
 def test_feedback_needs_the_cookie_and_json(tables):
     client, *_ = make()
     turn_id = answered(client)
-    client.post("/ask/logout", base_url="https://example.test")
+    logout(client)
     assert rate(client, {"turn_id": turn_id, "rating": "up"}).status_code == 401
     login(client)
-    assert client.post("/ask/feedback", data="rating=up", base_url="https://example.test").status_code == 415
+    assert client.post("/ask/feedback", data="rating=up", base_url="https://example.test", headers=HEADERS).status_code == 415
     assert rows(tables["chatfeedback"]) == []
 
 

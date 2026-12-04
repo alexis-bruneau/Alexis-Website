@@ -144,3 +144,13 @@ def test_pages_and_other_routes_are_not_limited(client):
 
 def test_the_default_limit(main_app):
     assert main_app.DATA_REQUESTS_PER_MINUTE == 120
+
+
+def test_undo_takes_back_the_latest_request():
+    from app.ratelimit import RateLimiter
+    now = [0.0]
+    limiter = RateLimiter(2, window=60, clock=lambda: now[0])
+    assert limiter.hit("k") == 0 and limiter.hit("k") == 0 and limiter.hit("k") > 0
+    limiter.undo("k")
+    assert limiter.hit("k") == 0
+    limiter.undo("never-seen")   # no error

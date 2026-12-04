@@ -145,9 +145,9 @@ def test_an_unknown_map_is_refused_before_anything_runs(bad, turns):
     assert loads == {"active": 0, "sold": 0} and not counting.messages.calls and not turns
 
 
-def test_the_sold_chat_needs_the_same_cookie():
+def test_the_sold_chat_needs_the_same_sign_in():
     client, service, counting, loads, _ = make()
-    client.post("/ask/logout", json={}, base_url="https://example.test")
+    web.logout(client)
     assert web.ask(client, SOLD_TURN).status_code == 401
     assert loads == {"active": 0, "sold": 0} and not counting.messages.calls and service.ledger.total() == 0
 

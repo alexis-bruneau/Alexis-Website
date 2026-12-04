@@ -181,35 +181,35 @@ To change the token later: change the GitHub secret, then run **Deploy to Azure*
 until it gets a new revision). If `REFRESH_TOKEN` is missing from GitHub, the deploy still works (it prints a warning), the
 app refuses every refresh call, and the daily scrape stops at its first step with a message naming the missing secret.
 
-## Part 8: the listing chat's two secrets (only when you want the chat on the live site)
+## Part 8: the listing chat's API key (only when you want the chat on the live site)
 
-The chat on /ottawa_active (D35) is off until the Container App has a password and an Anthropic API key. Without them the
-page shows the Chat tab and answers "The chat is switched off" (503); the map is unaffected.
+The chat on /ottawa_active (D35) is for signed-in accounts (D51): sign-up, the email codes, Turnstile, the admin and
+the session key are set up in [ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md). The chat also needs an Anthropic API key; without
+it a signed-in user's typed question answers "The chat isn't set up on this server" (503); the map is unaffected.
 
 1. In the Anthropic Console, create an API key in a workspace with a spend limit (the one used for testing is fine).
-2. Make a chat password of 16 or more characters (a password manager, or the PowerShell line in Part 7).
-3. Store both as Container App secrets, then point two environment variables at them (Azure Cloud Shell or a terminal
-   logged in with `az login`; type the values only into this command, never into chat, a file or an issue):
+2. Store it as a Container App secret, then point the environment variable at it (Azure Cloud Shell or a terminal logged
+   in with `az login`; `read -rs` keeps it off the screen and out of the shell history):
 
    ```bash
-   az containerapp secret set -n ca-alexis-web -g rg-alexis-web \
-     --secrets "chat-password=<the password>" "anthropic-key=<the API key>"
-   az containerapp update -n ca-alexis-web -g rg-alexis-web \
-     --set-env-vars "CHAT_PASSWORD=secretref:chat-password" "ANTHROPIC_API_KEY=secretref:anthropic-key"
+   read -rsp "Anthropic API key: " KEY; echo
+   az containerapp secret set -n ca-alexis-web -g rg-alexis-web --secrets "anthropic-key=$KEY"; unset KEY
+   az containerapp update -n ca-alexis-web -g rg-alexis-web --set-env-vars "ANTHROPIC_API_KEY=secretref:anthropic-key"
    ```
 
-   The second command creates a revision with the chat on. **Later deploys keep both**: `deploy_azure.yml` runs
+   The second command creates a revision with the chat on. **Later deploys keep it**: `deploy_azure.yml` runs
    `az containerapp update --image ...`, which carries the existing environment variables into the new revision, and the
    secrets belong to the app, not to a revision.
-4. Optional limits (environment variables, same command, plain values): `CHAT_PER_HOUR` (30), `CHAT_PER_DAY` (100),
+3. Optional limits (environment variables, same command, plain values): `CHAT_PER_HOUR` (30), `CHAT_PER_DAY` (100),
    `CHAT_DAILY_USD` (1.00), `CHAT_CONCURRENCY` (2). `CHAT_RERANK=1` switches on wish ranking (the phase b eval met its targets on the current prompts, D46; to
    switch it off again: `--remove-env-vars CHAT_RERANK`, then run **Deploy to Azure**). `CHAT_ANSWERS=1`
    switches on answers to questions about one home (D41); leave it off until its evaluation meets the targets. A variable
    set this way creates a revision that gets no traffic until the next **Deploy to Azure** run (it pins the traffic to a
    named revision), so run that workflow afterwards.
-5. To switch the chat off: `az containerapp update -n ca-alexis-web -g rg-alexis-web --remove-env-vars CHAT_PASSWORD`.
-   To change the password: `secret set` again, then restart the active revision (everyone is logged out).
-6. **After a deploy with `CHAT_RERANK=1`: check that the answer still arrives in two steps** (D47). On a ranked search the
+4. To switch the chat's model calls off: `az containerapp update -n ca-alexis-web -g rg-alexis-web --remove-env-vars
+   ANTHROPIC_API_KEY`, then run **Deploy to Azure**. `CHAT_PASSWORD` is no longer read (D51); ACCOUNTS_SETUP.md step 7
+   removes it.
+5. **After a deploy with `CHAT_RERANK=1`: check that the answer still arrives in two steps** (D47). On a ranked search the
    server sends a progress line about 2 s in and the answer a few seconds later. If anything between the app and the
    browser (Azure's ingress, a proxy, compression) holds the response back, both lines arrive together at the end and
    the page looks as slow as before, without any error. Check from a bash terminal (Git Bash, WSL, macOS, Cloud
@@ -217,15 +217,16 @@ page shows the Chat tab and answers "The chat is switched off" (503); the map is
 
    ```bash
    BASE=https://quartierinsights.ca
-   read -rs PW    # type the chat password, then Enter: it is not shown and not saved in the shell history
-   curl -s -c qi-cookie.txt -H 'Content-Type: application/json' --data "{\"password\": \"$PW\"}" "$BASE/ask/login"; unset PW
-   curl -sS --no-buffer -b qi-cookie.txt -H 'Content-Type: application/json' -H 'Accept-Encoding: gzip' \
+   read -r WHO    # your username or email
+   read -rs PW    # your account password, then Enter: it is not shown and not saved in the shell history
+   curl -s -c qi-cookie.txt -H 'Content-Type: application/json' -H 'X-Requested-With: curl'      --data "{\"login\": \"$WHO\", \"password\": \"$PW\"}" "$BASE/account/login"; unset PW
+   curl -sS --no-buffer -b qi-cookie.txt -H 'Content-Type: application/json' -H 'X-Requested-With: curl' -H 'Accept-Encoding: gzip' \
      --data '{"message": "homes with a hot tub", "stream": true}' "$BASE/ask" \
      | while IFS= read -r line; do echo "$(date +%T)  ${line:0:110}"; done
    rm qi-cookie.txt
    ```
 
-   The login prints `{"ok":true}` (a password with a `"` or `\` in it must be escaped in that JSON). Good, the two
+   The sign-in prints `{"admin":false,"ok":true,"username":...}` (a password with a `"` or `\` in it must be escaped in that JSON). Good, the two
    lines a few seconds apart:
 
    ```
@@ -237,19 +238,20 @@ page shows the Chat tab and answers "The chat is switched off" (503); the map is
    headers (`curl -sS -D - -o /dev/null ...` with the same request): `Content-Type: application/x-ndjson`, no
    `Content-Encoding`, no `Content-Length`. Other outcomes: one line `{"type":"final",...}` only means the turn did not
    rank (`CHAT_RERANK` is off, the wish matched no description, or the same question was asked before and came from the
-   cache; ask about another wish); `{"error": "Log in to use the chat."}` means the login line failed. Nothing here
+   cache; ask about another wish); `{"error": "Sign in to use the chat."}` means the sign-in line failed. Nothing here
    changes the Container App.
 
-7. **The sold map's chat (D48).** It uses the same two secrets and settings: nothing to configure. After the deploy,
+6. **The sold map's chat (D48).** It uses the same sign-in, API key and settings: nothing to configure. After the deploy,
    from the same kind of terminal, check that the sold route answers with sales (one typed search, about $0.0003, or
    $0.004 if `CHAT_RERANK=1` and the wish ranks; it counts against the hourly limit). The first sold request after a
    deploy or a data reload takes about 15-20 s while the sold data is prepared:
 
    ```bash
    BASE=https://quartierinsights.ca
-   read -rs PW    # type the chat password, then Enter
-   curl -s -c qi-cookie.txt -H 'Content-Type: application/json' --data "{\"password\": \"$PW\"}" "$BASE/ask/login"; unset PW
-   curl -sS -b qi-cookie.txt -H 'Content-Type: application/json' -w '\n%{http_code} in %{time_total}s\n' \
+   read -r WHO    # your username or email
+   read -rs PW    # your account password, then Enter
+   curl -s -c qi-cookie.txt -H 'Content-Type: application/json' -H 'X-Requested-With: curl'      --data "{\"login\": \"$WHO\", \"password\": \"$PW\"}" "$BASE/account/login"; unset PW
+   curl -sS -b qi-cookie.txt -H 'Content-Type: application/json' -H 'X-Requested-With: curl' -w '\n%{http_code} in %{time_total}s\n' \
      --data '{"map": "sold", "message": "townhouses sold in Orleans in the last 6 months"}' "$BASE/ask" | cut -c1-600
    rm qi-cookie.txt
    ```
@@ -276,7 +278,7 @@ No run had an out-of-memory kill. Reloads grow the process a little each time, w
 version before it went from 457 to 630 MiB over 10 reloads). **After this deploy, watch** Container App >
 **Monitoring** > **Metrics** > **Memory Working Set Bytes** for a few days, including after the daily scrape's reload.
 If it stays near 1 GiB, or **Revisions and replicas** shows restarts, raise the app to 1 CPU / 2 GiB (more cost), or
-turn the chat off (step 5 above): with no chat question, neither corpus is ever built.
+turn the chat's model calls off (step 4 above): with no chat question, neither corpus is ever built.
 
 ## Reading the Actions log
 

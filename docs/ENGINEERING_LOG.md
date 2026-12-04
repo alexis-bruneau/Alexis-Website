@@ -36,6 +36,9 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Resume bullets
 
+- Built user accounts on Azure Tables with no unique constraints: race-free email and username uniqueness through
+  insert-only index rows with rollback, email-code verification (Azure Communication Services, HMAC-stored codes with
+  expiry and per-email limits) behind Cloudflare Turnstile, and signed-cookie sessions revocable on password change.
 - Extended an LLM search agent to a corpus four times larger inside the same 1 GiB container by replacing per-document
   term counts with an inverted index (identical BM25 scores) and rendering model context on demand, halving that corpus's
   memory; a code-graded eval on 36 turns showed 0 invented listings and 0 filter violations.
@@ -83,6 +86,31 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 ---
 
 ## Log
+
+### 2026-12-03 — User accounts on a key-value store: email-code sign-up, race-free uniqueness, revocable sessions
+**Area:** security
+**Decision / what:** Replaced a shared chat password with user accounts: sign-up with email, username and password,
+confirmed by a 6-digit code sent through Azure Communication Services Email and gated by Cloudflare Turnstile; sign-in by
+email or username, password reset by code, change password, delete account, and an admin login from a hash kept as a
+platform secret. Accounts live in Azure Tables (no new database). Uniqueness of email and username comes from separate
+index tables written with insert-only `create_entity`, which fails if the row exists, so two simultaneous sign-ups can
+never claim the same name; the loser's partial rows are rolled back. Codes are stored only as an HMAC with the app key,
+with expiry, a try counter and per-email send counters in the row, so the limits survive a restart. Sessions are signed
+cookies (HttpOnly, Secure, SameSite=Lax) carrying a per-user generation number: a password change bumps it and signs
+out every other device without a server-side session store. State-changing routes need a custom header (cross-site
+forms cannot send it); passwords are scrypt; reset never reveals whether an account exists (same answer, email sent off
+the request thread so timing matches); only failed sign-in tries count toward the lockout, counted before the check so
+parallel guesses cannot slip past.
+**Why / trade-offs:** A hosted identity provider (Entra External ID, Auth0) avoids storing passwords but adds a vendor
+and a redirect flow for a one-person project; magic links avoid passwords but cost an email per sign-in. Azure Tables
+has no unique constraints or transactions across tables, hence insert-only index rows plus rollback, and a cleanup of
+index rows orphaned by a half-finished delete. In-memory rate limits are valid because the app runs as one process (a
+documented constraint); anything that must survive a restart is in Tables.
+**Tech:** Flask sessions, Werkzeug scrypt, HMAC-SHA256, Azure Tables, Azure Communication Services Email (SPF + DKIM on a
+custom domain), Cloudflare Turnstile, pytest with fakes for every external call.
+**Impact:** Sign-in now survives deploys (it did not with the per-process key). Offline tests cover codes, expiry, limits,
+uniqueness races, session revocation and full account deletion. Production sign-ups, email deliverability and cost: TBD.
+**Refs:** D51 in redfin/docs/DECISIONS.md, `app/accounts.py`, docs/ACCOUNTS_SETUP.md, docs/ACCOUNTS_PLAN.md
 
 ### 2026-12-03 — Isolating an LLM prompt change: code picks the prompt, so unrelated requests are byte-identical
 **Area:** algorithm

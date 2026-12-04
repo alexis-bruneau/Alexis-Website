@@ -1,16 +1,14 @@
-"""The listing chat on /ottawa_active and, since D48, on /ottawa_map (sold homes): private, password-protected, work
-in progress (P12, D35).
+"""The listing chat on /ottawa_active and, since D48, on /ottawa_map (sold homes): for signed-in users, work in
+progress (P12, D35; accounts D51).
 
 One set of routes serves both maps. `"map": "sold"` in the /ask body searches the sales; without it (or with "active")
-nothing changed. Password, cookie, limits, slots, budget, ledger, streaming and telemetry are shared; each map has its
+nothing changed. Sign-in, limits, slots, budget, ledger, streaming and telemetry are shared; each map has its
 own data loader and result cache, and neither map's tables are read until its own chat is used.
 
-Routes (all under /ask, so the session cookie is never sent anywhere else):
-    GET  /ask/status   {enabled, authed, ready}: whether the chat is switched on, this browser is logged in, the data loaded
-    POST /ask/login    {"password": "..."} -> sets the session cookie. 401 wrong, 429 after 5 tries in 15 min, 503 disabled
-    POST /ask/logout   clears the cookie
+Routes:
+    GET  /ask/status   {enabled, authed, ready, username}: this browser is signed in (app/accounts.py), the data loaded
     POST /ask          one turn: {"message": "..."} (at most MAX_MESSAGE characters; one Haiku call) or {"action": {...}} (a button, no API call), with
-                       {"state", "history", "context", "session_id", "map"?}. Checks the cookie FIRST: without it nothing loads,
+                       {"state", "history", "context", "session_id", "map"?}. Checks the session FIRST: signed out, nothing loads,
                        nothing is called and no budget is used (401). The answer, and the error of a turn that did
                        work, carries a server-made `turn_id`.
                        With "stream": true (D47) a turn that passed every check answers application/x-ndjson, one
@@ -20,13 +18,11 @@ Routes (all under /ask, so the session cookie is never sent anywhere else):
                        answer the usual JSON and status code. Without "stream", nothing changed.
     POST /ask/feedback {"turn_id", "rating": "up"|"down", "reasons"?, "comment"?} -> 204. Only turn ids this process
                        issued in the last 24 h; FEEDBACK_PER_MINUTE per visitor.
+Both POSTs need the X-Requested-With header (accounts.CSRF_HEADER), so a cross-site form cannot send them.
 
 Safety rules (from the build prompt):
-- The password is CHAT_PASSWORD, checked only here with hmac.compare_digest on bytes. Unset or under 12 characters: the
-  chat is disabled and every route answers 503 (fail closed). It never appears in responses or logs.
-- The cookie is signed (itsdangerous) with a random key made when the process starts, so a restart, a redeploy or a
-  password change (which needs a restart) logs everyone out. HttpOnly, SameSite=Strict, Path=/ask, 7 days, Secure
-  except on localhost.
+- Who may chat, on both maps: a signed-in user (D51, app/accounts.py), passed in as `current_user`. CHAT_PASSWORD and
+  /ask/login are gone. The session cookie is the accounts' one (Flask, signed with SECRET_KEY, 30 days).
 - Limits, in memory (one gunicorn worker and one replica, D24/D28; with more, each would count on its own):
   CHAT_PER_HOUR / CHAT_PER_DAY typed messages per visitor, CHAT_ACTIONS_PER_MINUTE button presses per visitor, at most
   CHAT_CONCURRENCY turns at once ("busy, try again"), and CHAT_DAILY_USD of API spend for the whole app per UTC day.
@@ -44,11 +40,9 @@ Safety rules (from the build prompt):
 - Answers to questions about one home (D41, the answer call) are off unless CHAT_ANSWERS=1: off, such a question gets
   the home's fact sheet. The verdict (never the question or the answer) is logged.
 """
-import hmac
 import json
 import os
 import queue
-import secrets
 import sys
 import threading
 import time
@@ -56,22 +50,18 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 
 from flask import Blueprint, Response, jsonify, request, stream_with_context
-from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 try:
-    from . import chat_telemetry as telemetry, ratelimit
+    from . import accounts, chat_telemetry as telemetry, ratelimit
 except ImportError:
+    import accounts
     import chat_telemetry as telemetry
     import ratelimit
 
 from redfin import config as redfin_config
 from redfin.search import data, engine, guard, llm
 
-COOKIE = "qi_chat"
-COOKIE_DAYS = 7
-MIN_PASSWORD = 12
 MAX_MESSAGE = 200          # characters per typed message; the page's textarea maxlength comes from here
-LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")
 ISSUED_KEEP_SECONDS = 24 * 3600   # feedback is accepted for turns this process answered in the last 24 h
 ISSUED_MAX = 20000                # turn ids remembered at most (the oldest are forgotten first)
 FEEDBACK_PER_MINUTE = 30
@@ -155,15 +145,14 @@ class IssuedTurns:
 
 
 class ChatService:
-    def __init__(self, password=None, loader=None, client_factory=None, per_hour=30, per_day=100,
+    def __init__(self, current_user=None, loader=None, client_factory=None, per_hour=30, per_day=100,
                  actions_per_minute=60, concurrency=2, daily_usd=1.0, allow_rerank=False, allow_answers=False,
                  log=None, sold_loader=None):
-        self.password = password.encode("utf-8") if password and len(password) >= MIN_PASSWORD else None
+        self.current_user = current_user or (lambda: None)   # the signed-in user (dict) or None
         self.loader = loader or data.CorpusLoader(data.azure_tables)
         # the sold map's chat (D48): built only when a sold turn needs it
         self.sold_loader = sold_loader or data.CorpusLoader(data.azure_sold_tables, build=data.build_sold_corpus)
         self.client_factory = client_factory
-        self.login_limiter = ratelimit.RateLimiter(5, window=15 * 60)
         self.hour_limiter = ratelimit.RateLimiter(per_hour, window=3600)
         self.day_limiter = ratelimit.RateLimiter(per_day, window=86400)
         self.action_limiter = ratelimit.RateLimiter(actions_per_minute, window=60)
@@ -178,14 +167,13 @@ class ChatService:
         self.allow_answers = allow_answers
         self.cache = engine.ResultCache()
         self.sold_cache = engine.ResultCache()
-        self.serializer = URLSafeTimedSerializer(secrets.token_bytes(32), salt="qi-chat-session")
         self.log = log or (lambda line: print(line, flush=True))
         self._client = None
 
     @classmethod
-    def from_env(cls):
+    def from_env(cls, current_user=None):
         has_key = bool(os.getenv("ANTHROPIC_API_KEY"))
-        return cls(password=os.getenv("CHAT_PASSWORD"),
+        return cls(current_user=current_user,
                    client_factory=llm.make_client if has_key else None,
                    per_hour=_env_int("CHAT_PER_HOUR", 30), per_day=_env_int("CHAT_PER_DAY", 100),
                    actions_per_minute=_env_int("CHAT_ACTIONS_PER_MINUTE", 60),
@@ -193,10 +181,6 @@ class ChatService:
                    daily_usd=float(os.getenv("CHAT_DAILY_USD", "1.00")),
                    allow_rerank=os.getenv("CHAT_RERANK", "0") == "1",
                    allow_answers=os.getenv("CHAT_ANSWERS", "0") == "1")
-
-    @property
-    def enabled(self):
-        return self.password is not None
 
     def clear(self):
         """After /refresh-data: the next authorised turn reloads the tables."""
@@ -211,19 +195,7 @@ class ChatService:
 
     # ---- session -------------------------------------------------------------------------------------------------
     def authed(self):
-        token = request.cookies.get(COOKIE)
-        if not token:
-            return False
-        try:
-            self.serializer.loads(token, max_age=COOKIE_DAYS * 86400)
-            return True
-        except (BadSignature, SignatureExpired):
-            return False
-
-    def password_ok(self, given):
-        if not isinstance(given, str) or not self.enabled:
-            return False
-        return hmac.compare_digest(given.encode("utf-8"), self.password)
+        return self.current_user() is not None
 
     def model(self):
         if self.client_factory is None:
@@ -258,10 +230,6 @@ class ChatService:
 
 def _visitor():
     return ratelimit.client_key(request.remote_addr)
-
-
-def _local():
-    return request.host.split(":")[0].lower() in LOCAL_HOSTS or request.host.startswith("[::1]")
 
 
 def _too_many(wait, message):
@@ -362,42 +330,20 @@ def _clean_context(context):
 def make_blueprint(service):
     bp = Blueprint("chat", __name__)
 
-    def set_cookie(response):
-        response.set_cookie(COOKIE, service.serializer.dumps({"v": 1}), max_age=COOKIE_DAYS * 86400, httponly=True,
-                            secure=not _local(), samesite="Strict", path="/ask")
-        return response
-
     @bp.route("/ask/status", methods=["GET"])
     def status():
-        return jsonify({"enabled": service.enabled, "authed": service.enabled and service.authed(),
-                        "ready": service.loader.ready})
-
-    @bp.route("/ask/login", methods=["POST"])
-    def login():
-        if not service.enabled:
-            return jsonify({"error": "The chat is switched off."}), 503
-        if not request.is_json:
-            return jsonify({"error": "Send JSON."}), 415
-        wait = service.login_limiter.hit(_visitor())
-        if wait:
-            return _too_many(wait, "Too many tries. Wait a few minutes, then try again.")
-        body = request.get_json(silent=True) or {}
-        if not service.password_ok(body.get("password")):
-            return jsonify({"error": "Wrong password."}), 401
-        return set_cookie(jsonify({"ok": True}))
-
-    @bp.route("/ask/logout", methods=["POST"])
-    def logout():
-        response = jsonify({"ok": True})
-        response.delete_cookie(COOKIE, path="/ask", samesite="Strict", secure=not _local(), httponly=True)
+        user = service.current_user()
+        response = jsonify({"enabled": True, "authed": user is not None, "username": user and user["username"],
+                            "ready": service.loader.ready})
+        response.headers["Cache-Control"] = "no-store"
         return response
 
     @bp.route("/ask", methods=["POST"])
     def ask():
-        if not service.enabled:
-            return jsonify({"error": "The chat is switched off."}), 503
-        if not service.authed():                       # first: nothing loads, nothing is called without the cookie
-            return jsonify({"error": "Log in to use the chat."}), 401
+        if not service.authed():                       # first: nothing loads, nothing is called when signed out
+            return jsonify({"error": "Sign in to use the chat."}), 401
+        if not request.headers.get(accounts.CSRF_HEADER):
+            return jsonify({"error": "Missing request header."}), 403
         if not request.is_json:
             return jsonify({"error": "Send JSON."}), 415
         body = request.get_json(silent=True) or {}
@@ -554,10 +500,10 @@ def make_blueprint(service):
 
     @bp.route("/ask/feedback", methods=["POST"])
     def feedback():
-        if not service.enabled:
-            return jsonify({"error": "The chat is switched off."}), 503
         if not service.authed():
-            return jsonify({"error": "Log in to use the chat."}), 401
+            return jsonify({"error": "Sign in to use the chat."}), 401
+        if not request.headers.get(accounts.CSRF_HEADER):
+            return jsonify({"error": "Missing request header."}), 403
         if not request.is_json:
             return jsonify({"error": "Send JSON."}), 415
         wait = service.feedback_limiter.hit(_visitor())

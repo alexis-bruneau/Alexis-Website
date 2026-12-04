@@ -113,10 +113,12 @@ python scripts/analytics_purge.py --older-than-days 400 --yes     # deletes them
 
 ## Privacy notice
 
-**The one cookie on the site** belongs to the private listing chat (`app/chat.py`, D35), not to analytics: `qi_chat`, set
-only after someone types the correct chat password, scoped to `/ask` (never sent with page or map requests), HttpOnly,
-SameSite=Strict, 7 days, and it holds only a signature (no identifier, nothing about the person). Analytics stays
-cookieless. The chat logs route, token counts, cost, latency and the MLS numbers it returned; never the message text or the
+**Visitor analytics stay cookieless.** The only cookie on the site is the **login cookie** of user accounts
+(`app/accounts.py`, D51): `qi_session`, set only when someone signs in (or finishes signing up). HttpOnly, Secure,
+SameSite=Lax, 30 days, signed with `SECRET_KEY`; it holds the account's random id and a version number that a password
+change bumps (which signs out other browsers). It is strictly necessary for signing in, so there is no cookie banner.
+Analytics never reads it: page views are counted the same way for signed-in and signed-out visitors, and the
+`pageviews` rows carry no account id. What accounts store and why: `/privacy` (templates/privacy.html). The chat logs route, token counts, cost, latency and the MLS numbers it returned; never the message text or the
 visitor's address.
 
 This is designed to need no consent banner (no cookies or other identifiers on the device, no IP kept, no profile across

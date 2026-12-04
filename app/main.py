@@ -13,8 +13,9 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 # Page-view counting for the sold map (docs/ANALYTICS.md). Imported as a package module under gunicorn (app.main:app)
 # and as a plain module under `python app/main.py`, where only the app/ folder is on the path.
 try:
-    from . import analytics, chat, ratelimit
+    from . import accounts, analytics, chat, ratelimit
 except ImportError:
+    import accounts
     import analytics
     import chat
     import ratelimit
@@ -215,8 +216,13 @@ app.config["COMPRESS_MIMETYPES"] = ["text/html", "text/css", "text/plain", "text
 app.config["COMPRESS_STREAMING_ENDPOINT_CONDITIONAL"] = ["static", "neighbourhood_boundaries", "serve_static_html"]
 Compress(app)
 
-# The private listing chat (app/chat.py, D35): /ask routes, password-protected, nothing loads until a logged-in turn.
-chat_service = chat.ChatService.from_env()
+# User accounts (app/accounts.py, D51): the session cookie is signed with SECRET_KEY, so a restart keeps people signed in.
+accounts.configure_session(app, accounts.secret_key_from_env())
+account_service = accounts.AccountService.from_env(app.secret_key)
+app.register_blueprint(accounts.make_blueprint(account_service))
+
+# The listing chat (app/chat.py, D35): /ask routes for signed-in users, nothing loads until a signed-in turn.
+chat_service = chat.ChatService.from_env(current_user=account_service.current_user)
 app.register_blueprint(chat.make_blueprint(chat_service))
 
 # How often one visitor may call the four data routes, counted together (D30). Far above what using a map sends (one
