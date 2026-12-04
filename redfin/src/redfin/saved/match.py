@@ -3,8 +3,8 @@
 Two kinds, each stored as one JSON `criteria` dict:
     "filters"   {"area": area, "filters": {...}}: the active map's area and filters, applied with the map's own function
                 (analytics.active_filters), so the tab and the map count the same listings. area is
-                {"type": "circle", "center": [lat, lng], "radius_km": r}, {"type": "neighbourhood", "id": n} or
-                {"type": "all"}.
+                {"type": "circle", "center": [lat, lng], "radius_km": r}, {"type": "neighbourhood", "id": n},
+                {"type": "polygon", "points": [[lat, lng], ...]} (drawn on the map, D59) or {"type": "all"}.
     "prompt"    {"state": search state}: what the chat's criteria call understood from the text, applied with the chat's
                 hard filters (search.retrieve). No relaxing: a saved search never widens itself. Its soft wishes are
                 judged by the model (judge.py).
@@ -13,6 +13,7 @@ import hashlib
 
 from redfin.analytics import neighbourhoods as nbh
 from redfin.analytics.active_filters import apply_active_filters, haversine_km
+from redfin.analytics.drawn_area import clean_polygon, inside
 from redfin.search import criteria as search_criteria
 from redfin.search import engine
 from redfin.search.retrieve import retrieve
@@ -82,6 +83,8 @@ def clean_area(raw, neighbourhoods):
         if isinstance(nid, bool) or not isinstance(nid, int) or nid not in neighbourhoods:
             raise ValueError("That neighbourhood isn't known.")
         return {"type": "neighbourhood", "id": nid}
+    if kind == "polygon":
+        return {"type": "polygon", "points": clean_polygon(raw.get("points"))}
     raise ValueError("That area isn't valid.")
 
 
@@ -108,6 +111,8 @@ def _filter_positions(corpus, criteria):
     elif area["type"] == "circle":
         lat, lng = area["center"]
         frame = frame[haversine_km(lng, lat, frame["longitude"], frame["latitude"]) <= area["radius_km"]]
+    elif area["type"] == "polygon":
+        frame = frame[inside(area["points"], frame["latitude"], frame["longitude"])]
     # the corpus frame has a positional index, newest on market first
     return [int(i) for i in apply_active_filters(frame, criteria.get("filters") or {}).index]
 
@@ -168,6 +173,8 @@ def describe(kind, criteria, neighbourhoods):
 
 
 def describe_area(area, neighbourhoods):
+    if area["type"] == "polygon":
+        return "Drawn area"
     if area["type"] == "neighbourhood":
         return f"In {neighbourhoods.name_of(area['id']) or 'a neighbourhood'}"
     if area["type"] == "circle":

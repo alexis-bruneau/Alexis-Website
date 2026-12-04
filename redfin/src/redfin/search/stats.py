@@ -15,6 +15,7 @@ from datetime import date, timedelta
 
 import pandas as pd
 
+from redfin.analytics.drawn_area import inside
 from redfin.analytics.property_types import property_group
 from redfin.analytics.sale_filters import add_asking_diffs
 from redfin.search import text
@@ -189,7 +190,11 @@ def compute(corpus, state):
         sign = {"over": 1, "under": -1, "at": 0}[state["sold_vs_ask"]]
         mask &= sold["diff_last"].notna() & (sold["diff_last"].apply(lambda v: (v > 0) - (v < 0)) == sign)
     where = "Ottawa"
-    if state.get("areas"):
+    drawn = state.get("drawn_area")
+    if drawn:                                          # the drawn shape wins over any name (D59)
+        mask &= inside(drawn, sold["latitude"], sold["longitude"])
+        where = "votre zone dessinée" if fr else "your drawn area"
+    elif state.get("areas"):
         ids, unresolved = area_ids(corpus, state["areas"])
         if not ids:
             return {"stats": None, "summary": "", "notes": [],
@@ -238,7 +243,7 @@ def compute(corpus, state):
     if fr:
         kind = " (" + ", ".join(state["ptypes"]) + ")" if state.get("ptypes") else ""
         kind += f" {phrase}," if phrase else ""
-        parts = [f"Ventes{kind} à {where}, {label} ({count} ventes recueillies) : moyenne {avg}, médiane {med}"]
+        parts = [f"Ventes{kind} {'dans' if drawn else 'à'} {where}, {label} ({count} ventes recueillies) : moyenne {avg}, médiane {med}"]
     else:
         kind = " / ".join(state["ptypes"]).lower() + " " if state.get("ptypes") else ""
         went = f" that went {phrase}," if phrase else ""

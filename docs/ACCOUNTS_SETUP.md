@@ -215,6 +215,12 @@ which starts when **Daily Redfin Scrape** succeeds on master.
 4. **Locally**, to see what a run would do without a model call or a write:
    `python -m redfin.saved.daily --dry-run` (needs the storage connection string in `.env`).
 
+A filter search's area is `all`, a `circle`, a `neighbourhood` or a drawn `polygon` (D59; checks:
+[drawn_area.py](../redfin/src/redfin/analytics/drawn_area.py)). The polygon needs no new setting, table or model call.
+It is stored in the search's `criteria`. **Before rolling back to a build without D59**, note that the old code does not
+know the area type and skips the area: a drawn search would then match all of Ottawa. Disable the daily workflow first,
+or delete those searches.
+
 Switch the daily run off: Actions → **Saved searches** → **···** → **Disable workflow**. Saved searches then keep the
 matches of their last run, and only saving or editing one runs it.
 

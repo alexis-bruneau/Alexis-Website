@@ -92,7 +92,10 @@ def test_without_map_the_answers_are_byte_for_byte_the_active_chats():
     Updated for D50 (percentage filter): the echoed state now carries diff_min_pct, diff_max_pct, diff_direction and
     diff_basis, null without a percentage. With those four keys removed the bytes still hash to the earlier
     fd5b56751f17ca8d. D52 adds the user's usage meter to every answer; it is cut out here (its reset times change with
-    the clock), and the rest is byte for byte as before."""
+    the clock), and the rest is byte for byte as before.
+
+    D59 (drawn area): the echoed state also carries drawn_area, null without a shape; with that key removed the bytes
+    still hash to the previous value, 6a7f9c258ac1a4d5."""
     client, *_ = web.make()
     web.login(client)
     out = []
@@ -104,7 +107,7 @@ def test_without_map_the_answers_are_byte_for_byte_the_active_chats():
         text = response.get_data(as_text=True).replace(response.get_json()["turn_id"], "ID")
         assert "meter" in response.get_json()
         out.append(METER.sub("", text))
-    assert hashlib.sha256("".join(out).encode()).hexdigest()[:16] == "6a7f9c258ac1a4d5"
+    assert hashlib.sha256("".join(out).encode()).hexdigest()[:16] == "d4fe410e964e7178"
 
 
 @pytest.mark.parametrize("extra", [{}, {"map": None}, {"map": ""}, {"map": "active"}])

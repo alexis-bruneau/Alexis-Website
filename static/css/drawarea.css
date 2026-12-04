@@ -1,0 +1,55 @@
+/* Draw an area (D59, static/js/drawarea.js): the toolbar, the points, and the map while drawing. */
+.draw-bar {
+  position: fixed; left: 50%; transform: translateX(-50%); top: 122px; z-index: 1170;
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 6px 10px;
+  max-width: min(640px, calc(100vw - 24px)); padding: 6px 6px 6px 14px; border-radius: 12px;
+  background: var(--surface, #fff); color: var(--ink, #171717); border: 1px solid var(--line, #dde4ee);
+  box-shadow: var(--shadow, 0 4px 18px rgba(15, 23, 42, 0.15)); font-size: 13px;
+}
+.draw-bar[hidden], .draw-bar [hidden] { display: none !important; }
+body.side-open .draw-bar, body.chat-open .draw-bar { left: calc(50% + 205px); max-width: min(640px, calc(100vw - 450px)); }
+.draw-error { flex-basis: 100%; order: 3; color: #b91c1c; font-weight: 600; text-align: center; }
+.draw-btns { display: flex; gap: 6px; }
+.draw-bar button {
+  min-height: 32px; padding: 4px 12px; border: 1px solid var(--line, #dde4ee); border-radius: 8px;
+  background: var(--surface, #fff); color: inherit; font: inherit; font-weight: 500; cursor: pointer;
+}
+.draw-bar button:hover:not(:disabled) { background: var(--raised, #f4f4f5); }
+.draw-bar button.primary { background: var(--accent, #0f6b5c); border-color: var(--accent, #0f6b5c); color: #fff; }
+.draw-bar button.primary:hover:not(:disabled) { filter: brightness(0.92); background: var(--accent, #0f6b5c); }
+.draw-bar button:disabled { opacity: 0.45; cursor: default; }
+.draw-bar button:focus-visible { outline: 2px solid var(--accent, #0f6b5c); outline-offset: 2px; }
+
+.draw-dot, .draw-handle { box-sizing: border-box; border-radius: 50%; background: #fff; border: 2px solid var(--accent, #0f6b5c); }
+.draw-dot.first { background: var(--accent, #0f6b5c); box-shadow: 0 0 0 4px rgba(15, 107, 92, 0.25); }
+.draw-handle { cursor: grab; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
+
+/* While drawing, every click goes to the map: pins, clusters and shapes must not take it */
+.leaflet-container.is-drawing, .leaflet-container.is-drawing.leaflet-grab { cursor: crosshair; }
+.leaflet-container.is-drawing .leaflet-interactive { pointer-events: none !important; }
+body.is-drawing .chat-map-banner, body.is-drawing .chat-back-pill { display: none !important; }
+
+@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
+  .draw-bar, body.side-open .draw-bar, body.chat-open .draw-bar {
+    top: auto; bottom: calc(var(--m-nav-h) + 10px); left: 10px; right: 10px; transform: none; max-width: none; z-index: 1240;
+    padding: 8px;
+  }
+  .draw-hint { flex-basis: 100%; text-align: center; }
+  .draw-btns { flex: 1; }
+  .draw-bar button { flex: 1; min-height: 44px; font-size: 15px; }
+  body:not([data-mtab="map"]) .draw-bar { display: none !important; }
+  /* the zoom buttons and the chat's banner move up, clear of the toolbar */
+  body.has-draw-bar .leaflet-bottom { margin-bottom: 108px; }
+  body.has-draw-bar .chat-map-banner { bottom: calc(var(--m-nav-h) + 124px); }
+}
+
+/* A phone on its side has little height: the toolbar is one row */
+@media (max-height: 500px) and (orientation: landscape) {
+  .draw-bar, body.side-open .draw-bar, body.chat-open .draw-bar { flex-wrap: nowrap; padding: 5px 5px 5px 12px; }
+  .draw-bar:has(.draw-error:not([hidden])) { flex-wrap: wrap; }
+  .draw-hint { flex-basis: auto; flex: 1; text-align: left; }
+  .draw-btns { flex: 0 0 auto; }
+  .draw-bar button { flex: 0 0 auto; min-width: 84px; min-height: 40px; }
+  body.has-draw-bar .leaflet-bottom { margin-bottom: 60px; }
+  body.has-draw-bar .chat-map-banner { bottom: calc(var(--m-nav-h) + 72px); }
+}

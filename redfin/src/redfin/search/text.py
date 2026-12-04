@@ -308,6 +308,9 @@ def render(note, lang="en"):
     if k == "area_partial":
         return (f"Je ne trouve pas {p['names']} ; j'ai cherché dans les autres secteurs." if fr else
                 f"I couldn't find {p['names']}; searched the other areas.")
+    if k == "drawn_wins":
+        return (f"Je cherche dans votre zone dessinée, et non selon « {p['names']} »." if fr else
+                f"Searching your drawn area, not {p['names']}.")
     if k == "unknown_dropped":
         n = p["n"]
         one = UNKNOWN_ONE.get(p["filter"]) if n == 1 else None

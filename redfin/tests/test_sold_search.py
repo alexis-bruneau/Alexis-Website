@@ -286,7 +286,10 @@ def test_active_corpus_and_answers_are_byte_identical(active):
 
     Answers hash updated for D50 (percentage filter): every state now carries diff_min_pct, diff_max_pct,
     diff_direction and diff_basis, null without a percentage. With those four keys removed the answers still hash to the
-    earlier 6205f51a84020e8f; the cards and columns are unchanged."""
+    earlier 6205f51a84020e8f; the cards and columns are unchanged.
+
+    Updated again for D59 (drawn area): every state now carries drawn_area, null without a shape. With that key removed
+    the answers still hash to the D50 value, b7245d457ab72bd1."""
     h = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
     assert h("\n\n".join(active.cards)) == "7be08bcd53c6fc8d"
     assert h(",".join(active.frame.columns)) == "7f651509c066e5ea"
@@ -298,7 +301,7 @@ def test_active_corpus_and_answers_are_byte_identical(active):
     for out in answers:
         out.pop("seconds", None)
         out.pop("timings", None)
-    assert h(json.dumps(answers, sort_keys=True, default=str)) == "b7245d457ab72bd1"
+    assert h(json.dumps(answers, sort_keys=True, default=str)) == "0ca1a63fe8c61407"
 
 
 def test_a_map_must_match_its_corpus(sold, active):

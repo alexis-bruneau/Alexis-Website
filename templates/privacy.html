@@ -35,7 +35,7 @@
           saved it (address, price, bedrooms, bathrooms, type, photo and listing links, neighbourhood), so it can still
           be shown after the listing leaves the map.</li>
         <li><b>Your saved searches</b> (at most 2): the name you give each one; its filters and area (for a circle on the
-          map, the point at its centre and the radius) or the sentence you typed and what was understood from it; the
+          map, the point at its centre and the radius; for an area you drew, its corner points) or the sentence you typed and what was understood from it; the
           homes that match, with the day each first matched; and, for a typed search, which homes were already checked
           against your wishes.</li>
       </ul>
@@ -48,7 +48,8 @@
         browser (a cookie) and per connection for 24 hours, and no address is stored. To answer, your messages are sent
         to Anthropic, which runs the model. We keep each message, after removing email addresses and phone numbers, with the answer, for 30 days to
         improve the answers (180 days if you rated that answer). Usage numbers (cost, timing, which listings were
-        returned) are kept for a year. These records carry a random id per browser tab, not your email or username.</p>
+        returned) are kept for a year. These records carry a random id per browser tab, not your email or username.
+        An area you draw on the map is not sent to Anthropic, and these records keep only how many points it had.</p>
       <p>A search you save in words is also sent to Anthropic: once to understand it, then your wishes together with the
         descriptions of listings, when it is saved and each day after the new listings arrive. Your name, email and
         username are not sent. These calls are not part of the chat records above.</p>

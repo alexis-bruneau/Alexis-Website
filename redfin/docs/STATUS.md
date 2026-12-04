@@ -5,6 +5,15 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Draw an area** (D59, branch `feature/draw-area`, 2026-12-04, tested offline
+  (redfin/tests/test_drawn_area.py, tests/test_drawn_area_web.py) and in a local browser with made-up listings and a
+  scripted model at desktop, phone and landscape widths; **not merged**): "Draw area" beside Circle | Neighbourhood on
+  `/ottawa_active`; the shape filters the map, the listing chat and saved searches. An answer that could not place a name
+  offers "Draw it on the map" (both chats) and redoes the search with no model call. Saved searches take
+  `{"type": "polygon"}`; the daily job needs no change to its workflow. Affects the web app deploy and
+  `saved_searches.yml`. **Not checked with the real model or on a real phone.** Code: `analytics/drawn_area.py`,
+  `static/js/drawarea.js`.
+
 - **Free chat questions for signed-out visitors** (D58, branch `feature/chat-free-questions`, 2026-12-04, tested offline
   (tests/test_free_chat.py) and in a local browser with a fake model at desktop, phone and landscape widths; **not
   merged**): 2 per browser (signed cookie), 6 per connection per 24 h (memory only), a Turnstile token, and

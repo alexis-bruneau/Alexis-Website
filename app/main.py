@@ -27,6 +27,7 @@ except ImportError:
 # The Redfin pipeline package (pip install -e redfin). These routes only read what it writes to Azure.
 from redfin import config as redfin_config
 from redfin.analytics import neighbourhoods as nbh
+from redfin.analytics.drawn_area import clean_polygon, inside
 from redfin.analytics.active_filters import (apply_active_filters, beds_mask, haversine_km, plausible_price_ratio,
                                              prepare_active_frame)
 from redfin.analytics.property_types import property_group
@@ -498,8 +499,9 @@ app.register_blueprint(searches.make_blueprint(saved_search_service, account_ser
 
 
 def parse_area(data):
-    """The area a request asks for, as a dict: {"type": "circle", "center": (lat, lng), "radius_km": r} or
-    {"type": "neighbourhood", "id": n}. Accepts the new `area` object and the old top-level `center` / `radius_km`
+    """The area a request asks for, as a dict: {"type": "circle", "center": (lat, lng), "radius_km": r},
+    {"type": "neighbourhood", "id": n} or {"type": "polygon", "points": [[lat, lng], ...]} (drawn on the map, D59;
+    checked by analytics.drawn_area). Accepts the new `area` object and the old top-level `center` / `radius_km`
     (which the page sent before neighbourhoods existed). Raises ValueError for anything else."""
     area = data.get("area")
     if area is None:
@@ -523,9 +525,11 @@ def parse_area(data):
         if nid not in get_neighbourhoods():
             raise ValueError(f"unknown neighbourhood id {nid}")
         return {"type": "neighbourhood", "id": nid}
+    if kind == "polygon":
+        return {"type": "polygon", "points": clean_polygon(area.get("points"))}   # DrawnAreaError is a ValueError
     if kind == "all":   # the whole snapshot: the listing chat restricts the listings itself (mls_in)
         return {"type": "all"}
-    raise ValueError(f"unknown area type {kind!r} (use 'circle', 'neighbourhood' or 'all')")
+    raise ValueError(f"unknown area type {kind!r} (use 'circle', 'neighbourhood', 'polygon' or 'all')")
 
 
 def select_area(df, area):
@@ -536,6 +540,8 @@ def select_area(df, area):
         return df[df["neighbourhood_id"] == area["id"]]
     if df.empty:
         return df
+    if area["type"] == "polygon":
+        return df[inside(area["points"], df["latitude"], df["longitude"])]
     lat, lng = area["center"]
     return df[haversine_km(lng, lat, df["longitude"], df["latitude"]) <= area["radius_km"]]
 

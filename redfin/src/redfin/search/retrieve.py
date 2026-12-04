@@ -12,6 +12,8 @@ A sold corpus (D48) goes through the sold map's filters instead (analytics.sale_
 type), then the fields only a sale has: days to sell, sold vs the asking price, sold below the first asking price. The
 home's own fields (beds, baths, garage, areas...) work the same on both.
 
+A drawn area (D59, state "drawn_area") replaces the names: the listings inside the shape, never widened.
+
 Areas are names the visitor typed, matched (accent- and case-insensitive substring) against the City of Ottawa
 neighbourhood (ONS), Redfin's neighbourhood and the city of each listing. `area_buffer_deg` > 0 widens a matched area to
 the listings within that distance of its neighbourhoods' polygons (relax.py).
@@ -25,6 +27,7 @@ import pandas as pd
 import shapely
 
 from redfin.analytics.active_filters import active_change, apply_active_filters
+from redfin.analytics.drawn_area import inside
 from redfin.analytics.sale_filters import apply_sale_filters
 from redfin.search.percent import has_diff, pct_matches
 
@@ -175,7 +178,9 @@ def retrieve(corpus, state, area_buffer_deg=0.0):
         mask &= frame["sub_type"].isin(state["sub_types"])
 
     unresolved = []
-    if state.get("areas"):
+    if state.get("drawn_area"):                            # the drawn shape wins over any name (D59)
+        mask &= inside(state["drawn_area"], frame["latitude"], frame["longitude"])
+    elif state.get("areas"):
         area, unresolved = _area_mask(frame, corpus, state["areas"], area_buffer_deg)
         mask &= area
 

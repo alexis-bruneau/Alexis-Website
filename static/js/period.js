@@ -130,6 +130,8 @@
       if (areaMode === "neighbourhood") {
         if (!selectedNeighbourhood) { set(() => "–"); return; }
         area = { type: "neighbourhood", id: selectedNeighbourhood.id };
+      } else if (areaMode === "draw") {
+        area = { type: "polygon", points: window.drawArea.points() };
       } else {
         const c = circle.getLatLng();
         area = { type: "circle", center: [c.lat, c.lng], radius_km: circle.getRadius() / 1000 };

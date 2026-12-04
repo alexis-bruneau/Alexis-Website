@@ -1,6 +1,7 @@
 /* Active listings map. Same layout and behaviour as map.js (the sold map), reading /active-points.
    Each listing shows an arrow for its last asking-price change: ▼ cut, ▲ increase.
-   The area is a draggable circle or one of Ottawa's neighbourhoods (neighbourhoods.js, loaded after this file). */
+   The area is a draggable circle, one of Ottawa's neighbourhoods (neighbourhoods.js) or a shape the visitor draws
+   (drawarea.js), both loaded after this file. */
 
 /************** STATE **************/
 let currentPoints = [];
@@ -12,7 +13,8 @@ let selectedPTypes = [];
 let selectedChanges = [];    // ["down"], ["up"], both, or none
 let selectedLocationKey = null;
 let currentView = "insights";   // "insights" | "listings" | "areas" (the neighbourhood table, Neighbourhood mode only)
-// How the area is picked (see neighbourhoods.js): a draggable "circle", or a fixed "neighbourhood".
+// How the area is picked (see neighbourhoods.js): a draggable "circle", a fixed "neighbourhood", or "draw": the shape
+// drawn on the map (drawarea.js; the mode is only on while there is one).
 let areaMode = "circle";
 let selectedNeighbourhood = null;   // {id, name} in Neighbourhood mode once one is clicked
 let basePoints = [];         // what the server returned, after the price-change filter, before the chart selections
@@ -309,6 +311,8 @@ async function fetchActivePoints() {
   let area;
   if (chat) {
     area = { type: "all" };
+  } else if (areaMode === "draw") {
+    area = { type: "polygon", points: window.drawArea.points() };
   } else if (areaMode === "neighbourhood") {
     // The table and the colours follow the filters too, whether or not a neighbourhood is selected. They also follow the
     // price-change buttons, so the table counts the same listings as the map.
@@ -1199,7 +1203,7 @@ function initCurve() {
 function updateCurve() {
   const { curve, sample, window: win } = soldInfo;
   const pt = focusedPoint();
-  const place = areaMode === "neighbourhood" ? "neighbourhood" : "search circle";
+  const place = areaMode === "neighbourhood" ? "neighbourhood" : areaMode === "draw" ? "drawn area" : "search circle";
   let note = "Click a listing on the map, in the list or in the scatter to see where it sits.";
   if (areaMode === "neighbourhood" && !selectedNeighbourhood) note = "Pick a neighbourhood to see how long comparable homes took to sell there.";
   else if (pt) note = sellNote(pt);
