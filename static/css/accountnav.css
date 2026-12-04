@@ -9,7 +9,7 @@
   background: var(--accent-wash, #e8f2ef); color: var(--accent-ink, #0b5447);
   fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vertical-align: 0;
 }
-.acct-perks span { font-size: 13px; line-height: 18px; color: var(--muted, #666); }
+.acct-perks > li > span { font-size: 13px; line-height: 18px; color: var(--muted, #666); }
 .acct-perks b { display: block; margin-bottom: 2px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--ink, #171717); }
 
 /* ── header: after Sold | Active, set apart by a hairline. Quiet, in the accent's ink, so it reads as the way in ── */
@@ -40,6 +40,7 @@
 /* ── the join popover, under the header ── */
 .acct-pop {
   position: fixed; top: 68px; left: 16px; z-index: 10002; width: 340px; box-sizing: border-box; padding: 20px;
+  max-height: calc(100dvh - 84px); overflow-y: auto; overscroll-behavior: contain;
   background: var(--surface, #fff); border: 1px solid var(--line, rgba(23, 23, 23, .12)); border-radius: 12px;
   box-shadow: var(--shadow, 0 1px 2px rgba(0, 0, 0, .08), 0 8px 24px rgba(0, 0, 0, .12));
   color: var(--ink, #171717); font-family: var(--font, "IBM Plex Sans", system-ui, sans-serif);
@@ -83,5 +84,17 @@
   .mode-tabs .mode-acct .ico { width: 20px; height: 20px; }
   .mode-tabs .mode-acct span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   body:has(#acctNav > *) .about-map { right: 62px; max-width: calc(100vw - 232px); }
-  .acct-pop { top: calc(var(--m-top, 0px) + 62px); left: 10px; right: 10px; width: auto; z-index: 1400; }
+  .acct-pop {
+    top: calc(var(--m-top, 0px) + 62px); left: 10px; right: 10px; width: auto; z-index: 1400;
+    max-height: calc(100dvh - var(--m-top, 0px) - 72px);
+  }
+}
+/* phone on its side: under the round button, and only the three names, so both buttons fit above the bottom tabs */
+@media (max-height: 500px) and (orientation: landscape) {
+  .acct-pop { left: auto; width: 380px; padding: 16px 20px; }
+  .acct-pop-lead, .acct-pop-fine, .acct-pop .perk-why { display: none; }
+  .acct-pop .acct-perks { margin-top: 12px; gap: 8px; }
+  .acct-pop .acct-perks li { align-items: center; }
+  .acct-pop .acct-perks b { margin: 0; }
+  .acct-pop .acct-pop-actions { margin-top: 16px; }
 }

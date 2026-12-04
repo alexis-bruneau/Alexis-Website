@@ -1401,16 +1401,18 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
 - **Status**: accepted (built to the plan); not merged
 
 ## D56. An account entry in both maps' header, and the account page says what an account adds
-- **Date**: 2026-12-04 (branch `feature/account-display`, from master after phase 4 merged). D55 is taken on
-  `fix/chat-bed-floor`.
+- **Date**: 2026-12-04 (branch `feature/account-entry`, from master after #47; first drafted on the unpushed
+  `feature/account-display`). D55 is taken on `fix/chat-bed-floor`; no branch has D57 or later.
 - **Problem**: signed out, nothing on the maps said accounts exist. The only ways in were three prompts that appear
   once you try a signed-in feature (the chat, the heart, "Save this search"), and the sign-up page was a bare form with
   no reason to fill it in. The sold map, where most visits start, never mentioned accounts.
 - **Decision** (the owner asked for it; it replaces D53's "Header link ... shown only when signed in"):
   - **Header, both maps** (`static/js/accountnav.js`, `static/css/accountnav.css`): after Sold | Active, signed out:
-    "Sign in" (person icon, accent ink). It opens a popover (`templates/_account_join.html`) that lists what an account
+    "Sign in" (person icon, accent ink), written into both map templates so every visitor sees it at once, even when
+    the sign-in check is slow or fails. It opens a popover (`templates/_account_join.html`) that lists what an account
     adds, then **Sign in** and **Create account** side by side; `?next=` is the page it was opened on. Signed in:
-    "Account", a link to `/account#favourites`. One request, `GET /account/me`. Escape, the close button or a click
+    "Account", a link to `/account#favourites`: the script swaps the entry after one request, `GET /account/me`, and
+    leaves "Sign in" if that request fails. The maps' HTML stays the same for everyone (no per-user rendering). Escape, the close button or a click
     outside closes it; focus goes to Create account on open and back to the button on Escape.
   - **What an account adds**: one list, `templates/_account_perks.html`, shown in the popover and beside the sign-in
     and sign-up forms: save homes (price changes, the sold price once it sells), save 2 searches (checked against each
@@ -1427,9 +1429,12 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
     labelled entry still touched the bar.
   - **Phone**: the round button at the top right (as D53 had for signed-in users); the page's heading pill moves 52px
     left of it (it used to sit under the signed-in button).
+  - **Phone on its side** (844x390): the popover sits under the round button and lists only the three names (no
+    descriptions, lead or fine print), so Sign in and Create account fit above the bottom tabs; it scrolls if still too
+    tall, at any size.
   - **No popover that opens by itself**: the entry, the existing prompts at the moment of use and the sign-up page carry
     the message; nothing interrupts the map.
-- **Measured**: offline. `tests/` 408 passed. Browser check (Playwright, local server without Azure): popover open,
-  Escape, click outside, sign-up with the dev-log code, back on `/ottawa_map` signed in; no overlap between the entry,
-  the controls bar and the heading at 1024, 1280, 1366, 1440, 1920, 390, 768 and 844x390, nor with the sidebar open.
+- **Measured**: offline. `tests/` 408 passed. Browser check (Playwright, local server without Azure): the entry shows
+  with `/account/me` blocked; popover open, focus on Create account, Escape (focus back on the entry), click outside,
+  sign-up with the dev-log code, back on `/ottawa_map` signed in; no overlap between the entry, the controls bar and the heading at 1024, 1280, 1366, 1440, 1920, 390, 768 and 844x390, nor with the sidebar open.
 - **Status**: accepted; not merged

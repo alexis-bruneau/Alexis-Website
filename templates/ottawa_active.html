@@ -61,8 +61,9 @@
   <nav class="mode-tabs" aria-label="Listing type">
     <a href="/ottawa_map">Sold</a>
     <a href="/ottawa_active" class="active" aria-current="page">Active</a>
-    <!-- Sign in / Create account, or Account when signed in (accountnav.js, D56) -->
-    <span id="acctNav"></span>
+    <!-- Always in the page: "Sign in" (opens the popover below); accountnav.js turns it into "Account" when signed in
+         and leaves it as it is if that check fails (D56) -->
+    <span id="acctNav"><button type="button" class="mode-acct mode-join" title="Sign in or create an account" aria-haspopup="dialog" aria-expanded="false" aria-controls="acctPop"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>Sign in</span></button></span>
   </nav>
   {% include "_account_join.html" %}
 
