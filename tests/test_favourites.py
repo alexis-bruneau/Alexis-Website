@@ -305,7 +305,7 @@ def test_main_active_cards_copy_the_snapshot(main, monkeypatch):
     assert set(out) == {"X1", "X2"}
     assert out["X1"] == {"address": "9 Pine St", "price": 700_000.0, "beds": 4.0, "baths": 3.0, "ptype": "Detached",
                          "photo": f"{main.BASE_IMG_URL}images/X1_1.jpg", "url": "https://www.redfin.ca/x1",
-                         "neighbourhood": None}                    # no coordinates: on no map, so no neighbourhood
+                         "neighbourhood": None, "dom": None}       # no coordinates: on no map, so no neighbourhood
     assert out["X2"]["price"] is None and out["X2"]["photo"] is None
 
 

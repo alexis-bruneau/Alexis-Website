@@ -49,6 +49,8 @@ from flask import Blueprint, g, jsonify, render_template, request, session
 from flask.sessions import SecureCookieSessionInterface
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from redfin.saved import store as saved_tables
+
 try:
     from . import ratelimit
 except ImportError:
@@ -59,11 +61,12 @@ USERS, EMAIL_INDEX, NAME_INDEX, PENDING, RESETS = "users", "useremail", "usernam
 USER_PK, EMAIL_PK, NAME_PK, SIGNUP_PK, RESET_PK = "user", "email", "username", "signup", "reset"
 TABLES = (USERS, EMAIL_INDEX, NAME_INDEX, PENDING, RESETS)
 # Tables of later phases whose rows have PartitionKey = user id. Deleting an account empties the user's partition in each
-# (a table that does not exist yet is skipped). Phase 4 adds its saved-search tables here.
+# (a table that does not exist yet is skipped). The saved searches (phase 4) have more than one level (a search's matches
+# are keyed by the search), so delete_user removes them through redfin.saved.store.
 USER_PARTITION_TABLES = ("userspend", "favourites")
-# Tables created on first use: this module's own, the per-user chat spend (app/allowance.py, phase 2) and the
-# favourites (app/favourites.py, phase 3).
-CREATE_ON_USE = TABLES + ("userspend", "favourites")
+# Tables created on first use: this module's own, the per-user chat spend (app/allowance.py, phase 2), the favourites
+# (app/favourites.py, phase 3) and the saved searches (app/searches.py, phase 4).
+CREATE_ON_USE = TABLES + ("userspend", "favourites") + saved_tables.TABLES
 
 RESERVED = frozenset({"admin", "administrator", "root", "support", "help", "system", "moderator", "mod", "staff",
                       "quartier", "quartierinsights", "null", "undefined", "me", "account", "api"})
@@ -194,6 +197,19 @@ class MemoryTable:
         with self._lock:
             return iter([dict(r) for (pk, _), r in sorted(self.rows.items()) if pk == parameters["pk"]])
 
+    def list_entities(self):
+        with self._lock:
+            return iter([dict(r) for _, r in sorted(self.rows.items())])
+
+    def submit_transaction(self, operations):
+        for operation in operations:
+            if operation[0] == "delete":
+                self.delete_entity(operation[1]["PartitionKey"], operation[1]["RowKey"])
+            elif operation[0] == "upsert":
+                self.upsert_entity(operation[1])
+            else:
+                raise NotImplementedError(operation[0])
+
 
 def memory_tables():
     tables = {}
@@ -220,6 +236,10 @@ def azure_tables(conn_str):
 class Store:
     def __init__(self, get_table):
         self._table = get_table
+
+    def table(self, name):
+        """The TableClient itself, for a module with its own queries (redfin.saved.store)."""
+        return self._table(name)
 
     def get(self, table, pk, rk):
         try:
@@ -538,6 +558,7 @@ class AccountService:
         for table in USER_PARTITION_TABLES:
             for r in self.store.partition(table, user_id):
                 self.store.delete(table, r["PartitionKey"], r["RowKey"])
+        saved_tables.SavedStore(self.store.table).delete_user(user_id)    # searches, their matches and their cache
 
     # ---- session ---------------------------------------------------------------------------------------------------
     def current_user(self):

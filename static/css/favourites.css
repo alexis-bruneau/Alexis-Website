@@ -46,3 +46,22 @@
   .mode-tabs a.mode-account .ico { width: 20px; height: 20px; }
   .mode-tabs a.mode-account span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }
+
+/* ── "Save this search", at the end of the filter panel (D54; static/js/savesearch.js) ── */
+.save-search { display: flex; flex-direction: column; gap: 8px; }
+.save-search [hidden] { display: none !important; }
+#controls .save-search button.save-btn, #controls .save-search button.save-go {
+  width: 100%; min-height: 40px; white-space: nowrap; font-weight: 600; cursor: pointer;
+}
+/* the class is repeated to outrank theme.css's `#controls button:not(...)` rules, whose hover would hide white text */
+body.map-theme #controls .save-search button.save-go.save-go.save-go { background: var(--accent); border-color: var(--accent); color: #fff; }
+body.map-theme #controls .save-search button.save-go.save-go.save-go:hover { background: var(--accent-ink); }
+#saveSearchBody form { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+#saveSearchBody label { font-size: 13px; font-weight: 600; }
+#controls #saveSearchBody input { width: 100%; box-sizing: border-box; min-height: 40px; padding: 0 10px; font: inherit; font-size: 16px;
+  border: 1px solid var(--control-line, rgba(23,23,23,.24)); border-radius: 8px; }
+.save-text, .save-error { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-2, #404040); }
+.save-error { color: var(--down, #b42318); }
+.save-links { display: flex; gap: 16px; margin: 6px 0 0; font-size: 14px; font-weight: 600; }
+.save-links a { display: inline-flex; align-items: center; min-height: 40px; }
+.save-text a, .save-links a { color: var(--accent-ink, #0b5447); }

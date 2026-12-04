@@ -14,7 +14,8 @@ OUT = ROOT / "_site"
 EXCLUDE_TEMPLATES = {"ottawa_map.html", "ottawa_active.html", "ASL.html", "Webscraping.html",
                      "account.html", "privacy.html"}   # accounts (D51): Flask-rendered
 EXCLUDE_STATIC = {"js/map.js", "js/neighbourhoods.js", "js/active.js", "js/mapbounds.js","css/map.css", "js/asl.js", "js/webscraper.js",
-                  "js/account.js", "css/account.css", "js/favourites.js", "css/favourites.css"}   # + favourites (D53)
+                  "js/account.js", "css/account.css", "js/favourites.js", "css/favourites.css",   # + favourites (D53)
+                  "js/searches.js", "js/savesearch.js"}                                           # + saved searches (D54)
 
 # The real-estate dashboard runs on Azure (Container App ca-alexis-web) under its own domain. The published menu links
 # there; change this one line if the address changes.

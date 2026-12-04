@@ -193,8 +193,30 @@ Azure** run, and later deploys keep every variable and secret (`az containerapp 
 
 Restart the active revision: portal → Container App → **Revisions and replicas** → the active revision → **Restart**.
 
+## Saved searches (phase 4, D54)
+
+No new Container App secret or variable: the web app uses the storage account, `ANTHROPIC_API_KEY` and `SECRET_KEY` it
+already has. The daily run is a GitHub Actions workflow, [saved_searches.yml](../.github/workflows/saved_searches.yml),
+which starts when **Daily Redfin Scrape** succeeds on master.
+
+1. **Before the merge:** GitHub → Settings → Secrets and variables → Actions lists `AZURE_STORAGE_CONNECTION_STRING`
+   (used by the scrape) and `ANTHROPIC_API_KEY` (used by the chat eval). Without the second, the run still updates the
+   filter searches, then fails: no new verdicts for typed searches.
+2. **Optional:** a repository **variable** `SAVED_SEARCH_DAILY_USD` changes the job's cap per Ottawa day (unset: 0.25;
+   `0`: no model calls at all). The web app's calls on save are not under this cap but under the user's allowance and
+   `CHAT_DAILY_USD`.
+3. **After the merge:** save a search on the site, then GitHub → Actions → **Saved searches** → **Run workflow**. The
+   run's summary shows counts only (searches, listings judged, cost, matches, errors).
+4. **Locally**, to see what a run would do without a model call or a write:
+   `python -m redfin.saved.daily --dry-run` (needs the storage connection string in `.env`).
+
+Switch the daily run off: Actions → **Saved searches** → **···** → **Disable workflow**. Saved searches then keep the
+matches of their last run, and only saving or editing one runs it.
+
 ## Tables
 
 Created on first use in the existing storage account (no setup): `users`, `useremail`, `username`, `pendingsignups`,
-`passwordresets`. What each holds: the docstring of [app/accounts.py](../app/accounts.py). Unfinished sign-ups and old
+`passwordresets`; later phases add `userspend`, `favourites`, and `savedsearches`, `searchmatches`, `searchranked`,
+`searchspend`. What each holds: the docstrings of [app/accounts.py](../app/accounts.py) and
+[redfin/saved/store.py](../redfin/src/redfin/saved/store.py). Unfinished sign-ups and old
 codes are deleted when read after they expire and swept once a day by the app.

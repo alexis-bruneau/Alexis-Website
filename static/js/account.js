@@ -1,6 +1,6 @@
 /* The account page (templates/account.html): sign in, sign up with an emailed code, password reset; signed in, the
-   Favourites and Settings tabs (phase 4 adds one tab per saved search between them).
-   Server: app/accounts.py (D51), app/favourites.py (D53). Every POST sends X-Requested-With, which the server requires. */
+   Favourites and Settings tabs, with one tab per saved search between them (searches.js, loaded before this file).
+   Server: app/accounts.py (D51), app/favourites.py (D53), app/searches.py (D54). Every POST sends X-Requested-With, which the server requires. */
 (function accountPage() {
   const $ = (id) => document.getElementById(id);
   const SITE_KEY = document.body.dataset.turnstile || "";
@@ -52,9 +52,12 @@
     document.body.classList.toggle("has-tabs", signedIn);
     if (view === "signup") renderWidget("tsSignup");
     if (view === "reset") renderWidget("tsReset");
-    if (signedIn) showTab(TABS.includes(view) ? view : "favourites");
+    if (signedIn) showTab(view);
   }
-  function showTab(tab) {
+  function showTab(view) {
+    const isSearch = searches.owns(view);
+    const tab = isSearch ? view : TABS.includes(view) ? view : "favourites";
+    searches.show(isSearch ? view : null);
     $("whoName").textContent = me.username || "";
     TABS.forEach((t) => {
       $("panel-" + t).hidden = t !== tab;
@@ -224,9 +227,16 @@
     } catch (err) { btn.disabled = false; note("Couldn't reach the server. Try again.", "error"); }
   });
 
+  // ───────── saved searches (searches.js) ─────────
+  const searches = window.accountSearches({
+    post, note, esc, money, https, day, onSubmit,
+    signedOut() { me = { signed_in: false }; show("signin"); },
+  });
+
   // ───────── settings ─────────
   $("logoutBtn").addEventListener("click", async () => {
     try { await post("/account/logout"); } catch (e) { /* the cookie expires anyway */ }
+    searches.forget();
     me = { signed_in: false };
     history.replaceState(null, "", "#signin");   // no hashchange: it would clear the note
     show("signin");
@@ -242,6 +252,7 @@
     const { status, data } = await post("/account/delete", { password: $("dPassword").value });
     $("dPassword").value = "";
     if (status !== 200) return note(data.error || "Couldn't delete the account.", "error");
+    searches.forget();
     me = { signed_in: false };
     history.replaceState(null, "", "#signup");
     show("signup");

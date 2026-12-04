@@ -36,6 +36,9 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Resume bullets
 
+- Added saved searches whose LLM cost follows new data, not catalogue size: hard filters in code, one cached verdict per
+  search, listing and text hash, a post-scrape GitHub Actions job under a persisted daily spend cap; measured on a local
+  snapshot of 2,614 listings, one broad search cost $0.13 to backfill and $0.002 on a normal day.
 - Built user accounts on Azure Tables with no unique constraints: race-free email and username uniqueness through
   insert-only index rows with rollback, email-code verification (Azure Communication Services, HMAC-stored codes with
   expiry and per-email limits) behind Cloudflare Turnstile, and signed-cookie sessions revocable on password change;
@@ -87,6 +90,25 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 ---
 
 ## Log
+
+### 2026-12-03 — Saved searches: a cached per-listing LLM verdict, run after the scrape under its own cap
+**Area:** architecture
+**Decision / what:** Users save up to two searches over the homes for sale (the map's filters and area, or a sentence read
+once into a structured state and confirmed with a signed token). Hard filters run in code; typed wishes are judged by a
+small model, one verdict per (search, listing, hash of the listing's text), cached. A GitHub Actions workflow chained
+with `workflow_run` to the daily scrape judges only what is new, then any backlog, round-robin across searches, under a
+daily cap whose spend is persisted so a re-run gets no new budget. The job's log holds counts only.
+**Why / trade-offs:** Judging the whole catalogue daily would cost about as much as the first backfill every day; the
+cache makes a day cost the new listings. A new prompt was needed because the chat's reranker picks the best 5 and cannot
+say which homes match; its quality is not measured by the existing eval. On save only the best 80 text matches are judged
+(user's allowance), the rest fill in daily. Alternatives: a scheduler inside the web process; embeddings (no threshold
+that means "meets the wish", and no quote to check).
+**Tech:** Python, Claude Haiku (structured output, quotes verified in code), Azure Tables (batch transactions), GitHub
+Actions `workflow_run`.
+**Impact:** Measured on a local copy of the 2026-12-02 snapshot (2,614 listings), not in production: first backfill of one
+broad search 1,218 listings for $0.130 in 228 s; a normal day 20 listings for $0.0023. Match quality TBD.
+**Refs:** D54; [redfin/saved/](../redfin/src/redfin/saved/), [app/searches.py](../app/searches.py),
+[saved_searches.yml](../.github/workflows/saved_searches.yml)
 
 ### 2026-12-03 — Per-user LLM spend allowances with calendar windows in the users' time zone
 **Area:** security | product

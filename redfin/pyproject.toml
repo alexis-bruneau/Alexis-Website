@@ -21,6 +21,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest"]
 search = ["anthropic>=2.14"]   # redfin.search (listing chat, P12); the API is called only by redfin.search.llm
+# redfin.saved's daily job (saved_searches.yml, D54): the tables, the model, and the Ottawa day on a machine without a zone db
+saved = ["anthropic>=2.14", "azure-data-tables>=12.5", "tzdata"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
