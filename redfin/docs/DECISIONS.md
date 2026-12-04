@@ -1400,6 +1400,45 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   share the job's cap: their backlog takes more days.
 - **Status**: accepted (built to the plan); not merged
 
+## D56. An account entry in both maps' header, and the account page says what an account adds
+- **Date**: 2026-12-04 (branch `feature/account-entry`, from master after #47; first drafted on the unpushed
+  `feature/account-display`). D55 is taken on `fix/chat-bed-floor`; no branch has D57 or later.
+- **Problem**: signed out, nothing on the maps said accounts exist. The only ways in were three prompts that appear
+  once you try a signed-in feature (the chat, the heart, "Save this search"), and the sign-up page was a bare form with
+  no reason to fill it in. The sold map, where most visits start, never mentioned accounts.
+- **Decision** (the owner asked for it; it replaces D53's "Header link ... shown only when signed in"):
+  - **Header, both maps** (`static/js/accountnav.js`, `static/css/accountnav.css`): after Sold | Active, signed out:
+    "Sign in" (person icon, accent ink), written into both map templates so every visitor sees it at once, even when
+    the sign-in check is slow or fails. It opens a popover (`templates/_account_join.html`) that lists what an account
+    adds, then **Sign in** and **Create account** side by side; `?next=` is the page it was opened on. Signed in:
+    "Account", a link to `/account#favourites`: the script swaps the entry after one request, `GET /account/me`, and
+    leaves "Sign in" if that request fails. The maps' HTML stays the same for everyone (no per-user rendering). Escape, the close button or a click
+    outside closes it; focus goes to Create account on open and back to the button on Escape.
+  - **What an account adds**: one list, `templates/_account_perks.html`, shown in the popover and beside the sign-in
+    and sign-up forms: save homes (price changes, the sold price once it sells), save 2 searches (checked against each
+    day's new listings), ask the listing chat. Each uses the icon its feature has elsewhere (heart, search, chat).
+  - **Account page, signed out**: the form on the left and the list on the right (under the form on a phone); sign-up
+    shows "Step 1 of 2" / "Step 2 of 2 · Check your email", has "Use another email" on the code step, and every
+    password field has Show / Hide (back to hidden on submit). "Forgot your password?" sits by the password label.
+    "Back to the map" goes to `?next=`. The chat's sign-in gate adds one line naming the other two features.
+  - The sold map gets the entry only: still no hearts or saved searches there (docs/ACCOUNTS_PLAN.md).
+- **Choices**:
+  - **One entry, not "Sign in" + "Create account"**: the controls bar is centred with 240px kept free on each side
+    (map.css, v2.css). Two items made the pill about 380px and covered "Circle | Neighbourhood" at every width. Between
+    901 and 1359px the entry shows only its icon (name kept for screen readers and as a tooltip); at 1024 and 1280 the
+    labelled entry still touched the bar.
+  - **Phone**: the round button at the top right (as D53 had for signed-in users); the page's heading pill moves 52px
+    left of it (it used to sit under the signed-in button).
+  - **Phone on its side** (844x390): the popover sits under the round button and lists only the three names (no
+    descriptions, lead or fine print), so Sign in and Create account fit above the bottom tabs; it scrolls if still too
+    tall, at any size.
+  - **No popover that opens by itself**: the entry, the existing prompts at the moment of use and the sign-up page carry
+    the message; nothing interrupts the map.
+- **Measured**: offline. `tests/` 408 passed. Browser check (Playwright, local server without Azure): the entry shows
+  with `/account/me` blocked; popover open, focus on Create account, Escape (focus back on the entry), click outside,
+  sign-up with the dev-log code, back on `/ottawa_map` signed in; no overlap between the entry, the controls bar and the heading at 1024, 1280, 1366, 1440, 1920, 390, 768 and 844x390, nor with the sidebar open.
+- **Status**: accepted; not merged
+
 ## D57 — A price change newer than the saved page is dated from the censuses (2026-12-04)
 
 - **Problem**: when the census price differed from the saved detail page's history, `last_change_date` was the census

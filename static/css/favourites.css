@@ -1,5 +1,5 @@
-/* Favourites on the active map (D53; static/js/favourites.js): the heart on the opened listing, its sign-in prompt,
-   and the Account link in the header. */
+/* Favourites on the active map (D53; static/js/favourites.js): the heart on the opened listing and its sign-in
+   prompt. The header's account entry is in accountnav.css (D56). */
 .listing-row.has-heart { position: relative; }
 .listing-row.has-heart .listing-info { padding-right: 40px; }
 .sel-head .fav-heart { position: static; flex: none; margin-left: 8px; }
@@ -30,22 +30,6 @@
 .fav-prompt-btn.ghost { background: var(--surface, #fff); color: var(--ink, #171717); border: 1px solid var(--control-line, rgba(23,23,23,.24)); }
 .fav-prompt-x { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border: 0; background: transparent;
   font-size: 20px; line-height: 1; color: var(--muted, #666); cursor: pointer; border-radius: 8px; }
-
-/* the Account link sits after Sold | Active, set apart by a rule */
-.mode-tabs a[hidden] { display: none !important; }
-.mode-tabs a.mode-account { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; border-left: 1px solid var(--line, #dde4ee); border-radius: 0 8px 8px 0; }
-.mode-tabs a.mode-account .ico { width: 16px; height: 16px; }
-/* phones: the Sold | Active switch sits in the top bar beside the title, so the Account link is a round button at the
-   bar's right end instead */
-@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
-  .mode-tabs a.mode-account {
-    position: fixed; top: calc(var(--m-top, 0px) + 6px); right: 12px; z-index: 10001; justify-content: center;
-    width: 44px; height: 44px; min-height: 44px; padding: 0 !important; margin: 0; border: 1px solid var(--line, #dde4ee);
-    border-radius: 999px !important; background: var(--surface, #fff);
-  }
-  .mode-tabs a.mode-account .ico { width: 20px; height: 20px; }
-  .mode-tabs a.mode-account span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-}
 
 /* ── "Save this search", at the end of the filter panel (D54; static/js/savesearch.js) ── */
 .save-search { display: flex; flex-direction: column; gap: 8px; }

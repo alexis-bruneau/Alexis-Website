@@ -28,7 +28,7 @@ label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
 input:not([type="checkbox"]):not([type="radio"]) { min-height: 44px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: 8px; font: inherit; font-size: 16px; background: var(--surface); color: var(--ink); }
 input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 small { color: var(--muted); font-size: 13px; }
-button { min-height: 44px; margin-top: 12px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
+button { min-height: 44px; margin-top: 12px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
 button:disabled { opacity: .6; cursor: default; }
 button.ghost { background: var(--surface); color: var(--ink); border: 1px solid var(--control-line); }
 button.danger { background: var(--down); }
@@ -38,6 +38,37 @@ button.danger { background: var(--down); }
 .note { margin: 0 0 16px; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); }
 .note.error { border-color: rgba(180, 35, 24, .4); color: var(--down); }
 .note.ok { border-color: rgba(15, 107, 92, .4); color: var(--accent-ink); }
+
+/* ── signed out: the form, and what an account adds beside it (D56; the list itself is styled in accountnav.css) ── */
+.acct.with-pitch { max-width: 880px; }
+.with-pitch .gate { display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr); gap: 48px; align-items: start; }
+.pitch { padding: 28px 0 0; }
+.pitch h2 { margin: 0 0 20px; font-size: 17px; }
+.pitch .acct-perks { gap: 16px; }
+.pitch-fine { margin: 24px 0 0; padding-top: 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.step { margin: 0 0 4px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.step + h1 { margin-bottom: 16px; }
+.label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.label-row label { margin-top: 0; }
+.label-row a { font-size: 14px; }
+.links.switch { padding-top: 16px; border-top: 1px solid var(--line); color: var(--ink-2); }
+.row-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.row-buttons button { margin-top: 4px; }
+input.code { letter-spacing: 0.3em; font-variant-numeric: tabular-nums; font-size: 20px; }
+
+/* Show / Hide on a password field (account.js) */
+.pw { position: relative; display: flex; }
+.pw input { flex: 1; min-width: 0; padding-right: 72px !important; }
+button.pw-toggle {
+  position: absolute; top: 4px; right: 4px; bottom: 4px; min-height: 0; margin: 0; padding: 0 12px; border-radius: 6px;
+  background: transparent; color: var(--accent-ink); font-size: 14px; font-weight: 500;
+}
+button.pw-toggle:hover { background: var(--raised); }
+
+@media (max-width: 760px) {
+  .with-pitch .gate { grid-template-columns: 1fr; gap: 0; }
+  .pitch { padding: 24px 4px 8px; }
+}
 
 /* ── signed in: the account in tabs (Favourites | saved searches | Settings) ── */
 .acct.wide { max-width: 960px; }
