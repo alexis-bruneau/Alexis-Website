@@ -17,6 +17,7 @@ import pytest
 from flask import Flask, session
 
 from app import chat
+from app.allowance import GLOBAL_USED
 from redfin.analytics.neighbourhoods import load_neighbourhoods
 from redfin.search import criteria, data
 
@@ -263,7 +264,7 @@ def test_daily_budget_stops_paid_turns():
     login(client)
     assert ask(client, {"message": "a"}).status_code == 200                        # spends ~$0.0002
     blocked = ask(client, {"message": "b"})
-    assert blocked.status_code == 429 and "budget" in blocked.get_json()["error"]
+    assert blocked.status_code == 429 and blocked.get_json()["error"] == GLOBAL_USED
     assert counting.messages.calls == 1
 
 
@@ -278,14 +279,16 @@ def test_busy_when_all_slots_are_taken():
         service.slots.release()
 
 
-def test_daily_ledger_counts_today_only():
+def test_daily_ledger_counts_the_ottawa_day_only():
     from datetime import datetime, timezone
-    today = {"d": "2026-11-28"}
-    ledger = chat.DailyLedger(clock=lambda: datetime.fromisoformat(today["d"] + "T12:00:00").replace(tzinfo=timezone.utc))
+    now = {"t": datetime(2026, 11, 28, 12, 0, tzinfo=timezone.utc)}
+    ledger = chat.DailyLedger(clock=lambda: now["t"])
     ledger.add({"usd": 0.5})
     assert ledger.total() == 0.5
-    today["d"] = "2026-11-29"
-    assert ledger.total() == 0.0             # a new UTC day: yesterday's spend no longer counts
+    now["t"] = datetime(2026, 11, 29, 3, 0, tzinfo=timezone.utc)      # a new UTC day, still Nov 28 in Ottawa (22:00)
+    assert ledger.total() == 0.5
+    now["t"] = datetime(2026, 11, 29, 5, 0, tzinfo=timezone.utc)      # midnight in Ottawa: yesterday no longer counts
+    assert ledger.total() == 0.0 and ledger.entries() == []            # and is forgotten
 
 
 # ---------------- questions about one home (D41) ------------------------------------------------------------------
@@ -497,6 +500,7 @@ def test_an_error_after_progress_is_an_error_line_with_the_turn_id(turns):
     assert response.status_code == 200                         # the status went out with the first line
     progress, error = lines(response)
     assert progress["type"] == "progress"
+    assert error.pop("meter")["admin"] is False                # the user's meter, after the turn's spend (D52)
     assert error == {"type": "error", "error": chat.GENERIC_ERROR, "turn_id": progress["turn_id"]}
     assert len(turns) == 1 and turns[0]["error_type"] == "RuntimeError" and turns[0]["http_status"] == 500
     assert turns[0]["turn_id"] == progress["turn_id"] and slot_free(service)
@@ -508,7 +512,7 @@ def test_an_error_before_any_line_keeps_its_status_code(turns):
     assert ask(client, {"message": "a"}).status_code == 200
     blocked = ask(client, {"message": "b", "stream": True})
     assert blocked.status_code == 429 and blocked.mimetype == "application/json"
-    assert "budget" in blocked.get_json()["error"] and blocked.get_json()["turn_id"]
+    assert blocked.get_json()["error"] == GLOBAL_USED and blocked.get_json()["turn_id"]
     assert turns[-1]["error_type"] == "BudgetExceeded" and len(turns) == 2 and slot_free(service)
 
 

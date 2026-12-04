@@ -1258,4 +1258,92 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   either chat (the password no longer works). New dependency `azure-communication-email` (requirements.txt). The chat
   telemetry tables get no email, username or user id. `daily_scrape.yml` and `deploy_pages.yml` are unaffected
   (`build_site.py` leaves `/account` and `/privacy` out of GitHub Pages).
+- **Status**: accepted (built to the plan); merged 2026-12-03 (PR #41)
+
+## D52. Per-user chat allowance on the Ottawa day and week, the global cap on the Ottawa day, a usage meter
+- **Date**: 2026-12-03 (branch `feature/user-accounts-2-limits`, phase 2 of docs/ACCOUNTS_PLAN.md, from master with D51).
+- **Problem**: with accounts (D51), one user could use the whole app's daily model budget, and the cap's day was the UTC
+  day (it reset at 7 or 8 p.m. in Ottawa). Users had no way to see how much chat they had left.
+- **Decision** (the plan's rules, built as written; code `app/allowance.py`, wired in `app/chat.py`):
+  - Each user may spend **$0.15 per Ottawa day** and **$0.35 per Ottawa week** (Monday 00:00), in the Azure table
+    `userspend` (PartitionKey = user id, RowKey = Ottawa date, `usd`); the week is the sum of its days. Checked before a
+    turn; the turn's billed cost, also a call billed and then failed, is added after it. One turn may go past a limit;
+    the next is refused. The admin has no allowance and is not stopped by the global cap; its spend is still recorded.
+  - `CHAT_DAILY_USD` default 1.00 -> **2.00**, on the **Ottawa day**; the restart seed (`seed_spend`) reads the Ottawa
+    day's turns from `chatturns`, which spans two UTC partitions, each row kept by its `created_at`.
+  - The hourly and daily typed-message limits (30, 100) key on the **user id** instead of the IP.
+  - The plan's three messages, word for word (no money or budget): day used, week used (checked first: the day
+    resetting would not help), global cap.
+  - The **meter**: every `/ask` answer (also its errors, and the streamed final or error line) and `/ask/status` carry
+    `meter` = `{admin: false, day: {percent, resets_at}, week: {percent, resets_at}}` or `{admin: true}`. The page draws
+    two rows under the chat bar, "Today [bar] 23% used · resets in 5 h 12 min" and "This week [bar] 9% used · resets Mon
+    12:00 a.m.", on both maps' chats, phone and desktop; the admin sees "Admin: no limit".
+- **Choices the plan left open** (made here; change any by asking):
+  - **Button turns**: checked only when they need a model call (a gate in the per-turn model raises `AllowanceUsed`,
+    429 with the same message, logged in telemetry), so filter buttons keep working after the allowance is used. A
+    typed message is refused before anything runs (writes nothing, and uses none of the hourly questions).
+  - **The sold map's chat** shares the same allowance (it needs sign-in since D51; one spend per user, not per map).
+  - **Percent**: whole percent, at least 1% once anything is spent, and 100% only when the limit is reached, so the bar
+    never shows 100% while the next turn would still be allowed. "resets in" is counted down on the page from the
+    server's `resets_at`; past it the page asks `/ask/status` once.
+  - **Retry-After** on the three refusals: the seconds until the limit resets.
+  - **Storage failure**: a user's rows are read once per process and kept in memory; when the read fails the turn is
+    allowed and nothing is written (writing would overwrite the day's row with a smaller sum); a failed write is logged
+    and memory still counts until the next restart.
+  - The `userspend` table is created on first use (with the accounts' tables). Rows are kept until the account is
+    deleted; no retention sweep yet (one small row per user per day of use).
+  - Fixed on the way: the daily ledger never forgot earlier days (its `entries` override had ended up on `IssuedTurns`).
+- **Alternatives**: rolling 24 h / 7 d windows (no fixed reset time to show); a per-user count of turns instead of
+  dollars (a ranked search costs several times a filter turn); keeping the global cap on UTC (resets mid-evening in
+  Ottawa).
+- **Measured**: offline. `tests/test_allowance.py` (32): Ottawa day and week boundaries including both DST changes of
+  2026 (a 25 h and a 23 h day), one turn past the limit then refusal, a billed-then-failed turn counted, restart keeps
+  the spend, admin unlimited and counted, the global-cap message, turn limits per account, the meter in `/ask`, the
+  streamed line and `/ask/status`. The active chat's golden-bytes test still matches with the meter cut out. A local
+  browser run (fake model, tiny corpus, small limits) at 1280, 390 and 320 px wide: 0% -> 40% -> 80% -> 100%, then the
+  day message; the same numbers on the sold map; the admin sees "Admin: no limit".
+- **Consequences**: changes the deployed web app (`deploy_azure.yml`). No new secret; `tzdata` is listed in
+  requirements.txt (pandas already installs it). `/privacy` now says the per-day chat-use totals are kept until the
+  account is deleted. If the Container App sets
+  `CHAT_DAILY_USD` explicitly, that value stays (the new 2.00 default applies only when it is unset). The cap and the
+  allowances now reset at midnight Ottawa time. `daily_scrape.yml` and `deploy_pages.yml` are unaffected.
+- **Status**: accepted (built to the plan); not merged
+
+## D53. Favourites on the active map and the account page in tabs
+- **Date**: 2026-12-03 (branch `feature/user-accounts-3-favourites`, phase 3 of docs/ACCOUNTS_PLAN.md, branched from
+  `feature/user-accounts-2-limits` (D52) because that PR is not merged yet).
+- **Problem**: signed-in users had nothing to keep between visits; a home they liked was gone from the map once it sold.
+- **Decision** (the plan's rules, built as written; code `app/favourites.py`, `static/js/favourites.js`):
+  - A **heart** at the top right of the opened listing on `/ottawa_active`; filled when saved, a click toggles it.
+    Signed out, the click opens a small "Sign in to save homes" prompt with Sign in / Create account. Active map only.
+  - Table `favourites`: PartitionKey = user id, RowKey = MLS, plus a copy of the card at save time (address, price,
+    beds, baths, type, photo URL, listing URL, neighbourhood) and `saved_at`. At most **200** per user (409 "You can save
+    up to 200 homes. Remove one to save another."). Created on first use; deleting the account deletes the rows (D51).
+  - `/account` signed in: tabs **Favourites** and **Settings** (phase 4's saved-search tabs go between them). On a
+    phone the tabs are a bar at the bottom of the screen, like the map's.
+  - Card status, computed when the page asks: **Active** (in today's active snapshot: today's price, and "▼ $25,000
+    since you saved it" when it moved), **Sold** (MLS found in the sold data: sold price and date), **Off market**
+    (neither: the saved asking price). Active wins over an old sale of the same MLS. The card stays until removed.
+- **Choices the plan left open** (made here; change any by asking):
+  - **"Opened listing"**: the active map has no separate detail panel; the opened listing is the one picked on the map,
+    in the list or on the scatter, which is the highlighted row of the desktop list and the pinned "Selected listing"
+    card on a phone. The heart is on that card only, not on every row.
+  - **The card copy comes from the server's active snapshot**, not from the browser: the add route takes only the MLS
+    number (404 when it is not on today's map). A saved card can hold only what the map showed; links and photos reach
+    the page only if they are https.
+  - **Header link**: "Account" after Sold | Active on the desktop, a round person button at the right of the phone's top
+    bar; shown only when signed in.
+  - The **admin** can save homes too (PartitionKey `admin`).
+  - 60 adds/removes per minute per account; adds are serialised in the process, so two at once cannot pass the cap.
+  - `/privacy` lists the saved homes and their retention (until removed or the account is deleted).
+- **Alternatives**: a heart on every list row and map popup (more to click by accident, and the plan says the opened
+  listing); storing only the MLS and reading the card live (a sold or delisted home would have no address or photo).
+- **Measured**: offline. `tests/test_favourites.py` (19): the routes (signed out, header, JSON, bad MLS, rate limit),
+  the copy from the snapshot, https-only links, per-user isolation, the 200 cap (and a race at the cap), the three
+  statuses with the price change, active over an old sale, delete-account removing only that user's favourites, and
+  the real lookups of app/main.py on small frames. A local browser run on fixed data at 1280 and 390 px: the signed-out
+  prompt, saving on desktop and seeing it filled on the phone, then (after the data moved) the same three cards and
+  statuses on both widths: Active ▼ $25,000, Sold $541,000 Dec 1, 2026, Off market.
+- **Consequences**: changes the deployed web app (`deploy_azure.yml`); no new secret. `build_site.py` leaves the new
+  files out of GitHub Pages. `daily_scrape.yml` is unaffected; the statuses follow its data after each `/refresh-data`.
 - **Status**: accepted (built to the plan); not merged

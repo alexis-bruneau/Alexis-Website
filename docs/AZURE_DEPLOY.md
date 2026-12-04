@@ -201,7 +201,8 @@ it a signed-in user's typed question answers "The chat isn't set up on this serv
    `az containerapp update --image ...`, which carries the existing environment variables into the new revision, and the
    secrets belong to the app, not to a revision.
 3. Optional limits (environment variables, same command, plain values): `CHAT_PER_HOUR` (30), `CHAT_PER_DAY` (100),
-   `CHAT_DAILY_USD` (1.00), `CHAT_CONCURRENCY` (2). `CHAT_RERANK=1` switches on wish ranking (the phase b eval met its targets on the current prompts, D46; to
+   `CHAT_DAILY_USD` (2.00 since D52, for the whole app per Ottawa day; per-user allowances are fixed in
+   `app/allowance.py`), `CHAT_CONCURRENCY` (2). `CHAT_RERANK=1` switches on wish ranking (the phase b eval met its targets on the current prompts, D46; to
    switch it off again: `--remove-env-vars CHAT_RERANK`, then run **Deploy to Azure**). `CHAT_ANSWERS=1`
    switches on answers to questions about one home (D41); leave it off until its evaluation meets the targets. A variable
    set this way creates a revision that gets no traffic until the next **Deploy to Azure** run (it pins the traffic to a

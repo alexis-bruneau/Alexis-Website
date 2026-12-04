@@ -13,11 +13,13 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 # Page-view counting for the sold map (docs/ANALYTICS.md). Imported as a package module under gunicorn (app.main:app)
 # and as a plain module under `python app/main.py`, where only the app/ folder is on the path.
 try:
-    from . import accounts, analytics, chat, ratelimit
+    from . import accounts, allowance, analytics, chat, favourites, ratelimit
 except ImportError:
     import accounts
+    import allowance
     import analytics
     import chat
+    import favourites
     import ratelimit
 
 # The Redfin pipeline package (pip install -e redfin). These routes only read what it writes to Azure.
@@ -221,8 +223,10 @@ accounts.configure_session(app, accounts.secret_key_from_env())
 account_service = accounts.AccountService.from_env(app.secret_key)
 app.register_blueprint(accounts.make_blueprint(account_service))
 
-# The listing chat (app/chat.py, D35): /ask routes for signed-in users, nothing loads until a signed-in turn.
-chat_service = chat.ChatService.from_env(current_user=account_service.current_user)
+# The listing chat (app/chat.py, D35): /ask routes for signed-in users, nothing loads until a signed-in turn. Each user's
+# spend is kept in the accounts' storage (`userspend`, D52), so a restart keeps it.
+chat_service = chat.ChatService.from_env(current_user=account_service.current_user,
+                                         allowance=allowance.Allowance(account_service.store))
 app.register_blueprint(chat.make_blueprint(chat_service))
 
 # How often one visitor may call the four data routes, counted together (D30). Far above what using a map sends (one
@@ -273,11 +277,12 @@ def _refresh_allowed():
 @app.route("/refresh-data", methods=["POST"])
 def refresh_data():
     """Trigger a data reload from Azure without restarting (called by redfin.run.daily after the daily pipeline)"""
-    global _sold_frame
+    global _sold_frame, _sold_by_mls
     if not _refresh_allowed():
         return jsonify({"success": False, "message": "forbidden"}), 403
     success, msg = load_data()
     _sold_frame = None  # the sold frame (map, curve, neighbourhoods) is rebuilt from the reloaded data
+    _sold_by_mls = None  # and the favourites' sold lookup
     active_ok, active_msg = load_active_data()
     chat_service.clear()  # the listing chat reloads its tables on its next authorised turn (it never loads at start)
     return jsonify({"success": success, "message": msg, "active": {"success": active_ok, "message": active_msg}})
@@ -437,6 +442,56 @@ def active_frame():
             df["neighbourhood_id"] = nbh.UNASSIGNED_ID
         _active_frame = df
     return _active_frame
+
+
+# ---------------- Favourites (app/favourites.py, D53) ----------------------------------------------------------------
+_sold_by_mls = None   # MLS -> {"price", "date"} of the sold data, built once per data load (refresh_data() clears it)
+
+
+def active_cards(mls_list):
+    """{mls: card} for the listings of today's active snapshot among mls_list: what a favourite copies at save time,
+    and today's price for its status. Rows without coordinates count too (they are active, just not on the map)."""
+    wanted = {str(m) for m in mls_list}
+    df = active_df[active_df["mls"].astype(str).isin(wanted)]
+    if df.empty:
+        return {}
+    names = {}
+    try:
+        frame = active_frame()
+        hoods = get_neighbourhoods()
+        for mls, nid in zip(frame["mls"].astype(str), frame["neighbourhood_id"]):
+            if mls in wanted and nid != nbh.UNASSIGNED_ID:
+                names[mls] = hoods.name_of(nid)
+    except Exception as e:  # the cards still work without the boundary file
+        sys.stderr.write(f"ERROR naming favourites' neighbourhoods: {e}\n")
+    cards = {}
+    for row in df.to_dict(orient="records"):
+        mls = str(row["mls"])
+        clean = {k: (None if v is None or (isinstance(v, float) and v != v) else v) for k, v in row.items()}
+        cards[mls] = {"address": clean.get("address"), "price": clean.get("list_price"), "beds": clean.get("beds"),
+                      "baths": clean.get("baths"), "ptype": clean.get("property_type_name"),
+                      "photo": photo_url(clean.get("photo_blob")), "url": clean.get("url"),
+                      "neighbourhood": names.get(mls)}
+    return cards
+
+
+def sold_by_mls(mls_list):
+    """{mls: {"price", "date" (YYYY-MM-DD)}} for the sales among mls_list (the latest sale when an MLS has several)."""
+    global _sold_by_mls
+    if _sold_by_mls is None:
+        df = con.execute('SELECT MLS AS mls, "Sold Price" AS price, "Sold Date" AS sold_date FROM properties '
+                         "WHERE MLS IS NOT NULL AND MLS <> ''").fetchdf()
+        df["price"] = pd.to_numeric(df["price"], errors="coerce")
+        df["sold_date"] = pd.to_datetime(df["sold_date"], format="mixed", errors="coerce")
+        df = df.sort_values("sold_date", na_position="first").drop_duplicates("mls", keep="last")
+        _sold_by_mls = {str(r.mls): {"price": None if pd.isna(r.price) else float(r.price),
+                                     "date": None if pd.isna(r.sold_date) else r.sold_date.date().isoformat()}
+                        for r in df.itertuples()}
+    return {str(m): _sold_by_mls[str(m)] for m in mls_list if str(m) in _sold_by_mls}
+
+
+favourite_service = favourites.Favourites(account_service.store, active_cards, sold_by_mls)
+app.register_blueprint(favourites.make_blueprint(favourite_service, account_service.current_user))
 
 
 def parse_area(data):

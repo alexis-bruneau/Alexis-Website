@@ -314,14 +314,28 @@ def flush(timeout=5.0):
     return done.wait(timeout)
 
 
-def today_spend(today=None):
-    """Dollars of today's (UTC) turns already in chatturns: seeds the chat's daily cap after a restart. 0.0 when
-    disabled. Raises on an Azure error (the caller decides)."""
+def spend_between(start, end):
+    """Dollars of the turns written in [start, end) (aware datetimes): seeds the chat's daily cap after a restart with
+    the Ottawa day's spend so far (app/chat.py). An Ottawa day spans two UTC dates, so both partitions are read and
+    each row is kept by its `created_at`. 0.0 when disabled. Raises on an Azure error (the caller decides)."""
     if not is_enabled():
         return 0.0
-    day = (today or utcnow().date()).isoformat()
-    rows = _get_clients()[TURNS_TABLE].query_entities("PartitionKey eq @day", parameters={"day": day}, select=["usd"])
-    return round(sum(float(r.get("usd") or 0.0) for r in rows), 6)
+    start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    total, day, last = 0.0, start.date(), (end - timedelta(microseconds=1)).date()
+    while day <= last:
+        rows = _get_clients()[TURNS_TABLE].query_entities("PartitionKey eq @day", parameters={"day": day.isoformat()},
+                                                          select=["usd", "created_at"])
+        for r in rows:
+            try:
+                created = datetime.fromisoformat(str(r.get("created_at")))
+            except ValueError:
+                continue
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=timezone.utc)
+            if start <= created < end:
+                total += float(r.get("usd") or 0.0)
+        day += timedelta(days=1)
+    return round(total, 6)
 
 
 # The scripts (dashboard, purge) use plain table clients: they never create a table, and a table that does not exist

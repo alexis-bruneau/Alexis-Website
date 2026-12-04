@@ -192,6 +192,7 @@
       const { data } = await api("/ask/status", null, "GET");
       if (!data.authed) return showGate("signin");
       $("chatWho").textContent = data.username || "";
+      renderMeter(data.meter);
       showMain();
     } catch (e) {
       started = false;
@@ -207,12 +208,53 @@
   $("chatLogout").addEventListener("click", async () => {
     try { await api("/account/logout", {}); } catch (e) { /* the cookie expires anyway */ }
     started = false;
+    renderMeter(null);
     showGate("signin");
   });
   // Back from the account page (/account?next=/ottawa_active#chat): open the chat.
   if (location.hash === "#chat") {
     history.replaceState(null, "", location.pathname + location.search);
     setTimeout(() => openChat(), 0);
+  }
+
+  // ───────── usage meter (D52): today and this week, from /ask/status and every /ask answer ─────────
+  // {admin: true} -> "Admin: no limit"; else {day: {percent, resets_at}, week: {percent, resets_at}} (UTC ISO times).
+  let meterNow = null, meterTimer = null, meterRefetching = false;
+  function resetsIn(iso) {
+    const mins = Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 60000));
+    if (mins < 1) return "resets in less than a minute";
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return `resets in ${h ? `${h} h ` : ""}${h && !m ? "" : `${m} min`}`.trim();
+  }
+  function meterRow(key, part, text) {
+    const pct = Math.max(0, Math.min(100, Math.round(part.percent || 0)));
+    $(`meter${key}Fill`).style.width = `${pct}%`;
+    $(`meter${key}Bar`).setAttribute("aria-valuenow", String(pct));
+    $(`meter${key}Text`).textContent = `${pct}% used · ${text}`;
+    $(`meter${key}Bar`).closest(".meter-row").classList.toggle("full", pct >= 100);
+  }
+  function drawMeter() {
+    const m = meterNow;
+    $("chatMeter").hidden = !m;
+    if (!m) return;
+    $("meterAdmin").hidden = !m.admin;
+    document.querySelectorAll("#chatMeter .meter-row").forEach((row) => { row.hidden = !!m.admin; });
+    if (m.admin) return;
+    // A limit has reset since the numbers came: ask the server once for the new ones.
+    if ([m.day, m.week].some((p) => Date.parse(p.resets_at) <= Date.now()) && !meterRefetching) {
+      meterRefetching = true;
+      api("/ask/status", null, "GET").then(({ data }) => { if (data.authed) renderMeter(data.meter); })
+        .catch(() => {}).finally(() => { meterRefetching = false; });
+    }
+    meterRow("Day", m.day, resetsIn(m.day.resets_at));
+    meterRow("Week", m.week, "resets Mon 12:00 a.m.");
+  }
+  function renderMeter(meter) {
+    if (meter === undefined) return;          // an answer without one (a refusal before the turn): keep the last
+    meterNow = meter;
+    drawMeter();
+    clearInterval(meterTimer);
+    if (meter && !meter.admin) meterTimer = setInterval(drawMeter, 60000);   // "resets in" counts down
   }
 
   function showMain() {
@@ -467,11 +509,13 @@
       const { status, data } = await askTurn({ ...body, ...(SOLD ? { map: "sold" } : {}), state: S.state || {},
         history: S.history.slice(-4), context: context(), session_id: sessionId() }, (event) => showProgress(work, event));
       work.remove();
-      if (status === 401) { started = false; showGate("signin", "Your session ended. Sign in again."); return; }
+      if (status === 401) { started = false; renderMeter(null); showGate("signin", "Your session ended. Sign in again."); return; }
+      renderMeter(data.meter);
       if (status !== 200) {
         renderChips();      // a progress line may have shown the new filters: back to the ones in use
         push({ who: "sys", text: data.error || "I couldn't answer that. Your filters didn't change." });
         renderSuggestions(S.sugs);
+        scrollEnd();        // the suggestions came back under the thread: keep the whole message in view
         return;
       }
       await applyAnswer(data, body);

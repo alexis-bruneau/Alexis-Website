@@ -61,6 +61,9 @@ TABLES = (USERS, EMAIL_INDEX, NAME_INDEX, PENDING, RESETS)
 # Tables of later phases whose rows have PartitionKey = user id. Deleting an account empties the user's partition in each
 # (a table that does not exist yet is skipped). Phase 4 adds its saved-search tables here.
 USER_PARTITION_TABLES = ("userspend", "favourites")
+# Tables created on first use: this module's own, the per-user chat spend (app/allowance.py, phase 2) and the
+# favourites (app/favourites.py, phase 3).
+CREATE_ON_USE = TABLES + ("userspend", "favourites")
 
 RESERVED = frozenset({"admin", "administrator", "root", "support", "help", "system", "moderator", "mod", "staff",
                       "quartier", "quartierinsights", "null", "undefined", "me", "account", "api"})
@@ -198,8 +201,8 @@ def memory_tables():
 
 
 def azure_tables(conn_str):
-    """name -> TableClient. This module's own tables are created on first use; later phases' tables are not (a query on a
-    table that does not exist yet finds nothing)."""
+    """name -> TableClient. The tables of CREATE_ON_USE are created on first use; later phases' tables are not yet (a
+    query on a table that does not exist yet finds nothing)."""
     from azure.data.tables import TableServiceClient
     service = TableServiceClient.from_connection_string(conn_str)
     clients, lock = {}, threading.Lock()
@@ -207,7 +210,7 @@ def azure_tables(conn_str):
     def get(name):
         with lock:
             if name not in clients:
-                if name in TABLES:
+                if name in CREATE_ON_USE:
                     service.create_table_if_not_exists(name)
                 clients[name] = service.get_table_client(name)
             return clients[name]

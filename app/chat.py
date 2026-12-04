@@ -6,11 +6,12 @@ nothing changed. Sign-in, limits, slots, budget, ledger, streaming and telemetry
 own data loader and result cache, and neither map's tables are read until its own chat is used.
 
 Routes:
-    GET  /ask/status   {enabled, authed, ready, username}: this browser is signed in (app/accounts.py), the data loaded
+    GET  /ask/status   {enabled, authed, ready, username, meter}: this browser is signed in (app/accounts.py), the data
+                       loaded, and the usage meter (app/allowance.py) of the signed-in user
     POST /ask          one turn: {"message": "..."} (at most MAX_MESSAGE characters; one Haiku call) or {"action": {...}} (a button, no API call), with
                        {"state", "history", "context", "session_id", "map"?}. Checks the session FIRST: signed out, nothing loads,
                        nothing is called and no budget is used (401). The answer, and the error of a turn that did
-                       work, carries a server-made `turn_id`.
+                       work, carries a server-made `turn_id` and the user's `meter` after the turn's spend.
                        With "stream": true (D47) a turn that passed every check answers application/x-ndjson, one
                        JSON object per line: {"type": "progress", ...} once, only on a ranked search, as soon as the
                        filters are done (before the rerank call); then {"type": "final", ...the usual answer...} or
@@ -24,8 +25,13 @@ Safety rules (from the build prompt):
 - Who may chat, on both maps: a signed-in user (D51, app/accounts.py), passed in as `current_user`. CHAT_PASSWORD and
   /ask/login are gone. The session cookie is the accounts' one (Flask, signed with SECRET_KEY, 30 days).
 - Limits, in memory (one gunicorn worker and one replica, D24/D28; with more, each would count on its own):
-  CHAT_PER_HOUR / CHAT_PER_DAY typed messages per visitor, CHAT_ACTIONS_PER_MINUTE button presses per visitor, at most
-  CHAT_CONCURRENCY turns at once ("busy, try again"), and CHAT_DAILY_USD of API spend for the whole app per UTC day.
+  CHAT_PER_HOUR / CHAT_PER_DAY typed messages per user id (D52), CHAT_ACTIONS_PER_MINUTE button presses per visitor, at
+  most CHAT_CONCURRENCY turns at once ("busy, try again"), and CHAT_DAILY_USD (default 2.00) of API spend for the whole
+  app per Ottawa day.
+- Allowance (D52, app/allowance.py, kept in the `userspend` table): each user may spend $0.15 per Ottawa day and $0.35
+  per Ottawa week. A typed message is refused before anything runs when the user's day or week is used; a button turn
+  is refused only if it needs a model call. The turn's billed cost (also a call billed and then failed) is added after
+  it. The admin has no allowance and is not stopped by CHAT_DAILY_USD; its spend still counts.
 - Logged per turn (stdout): turn_id, route, calls, tokens, cost, latency and returned MLS numbers. Never the message text
   or the address.
 - Telemetry (D44, app/chat_telemetry.py, docs/CHAT_TELEMETRY.md): every turn that did work (success, budget, model
@@ -47,14 +53,14 @@ import sys
 import threading
 import time
 from collections import OrderedDict
-from datetime import datetime, timezone
 
 from flask import Blueprint, Response, jsonify, request, stream_with_context
 
 try:
-    from . import accounts, chat_telemetry as telemetry, ratelimit
+    from . import accounts, allowance as allowances, chat_telemetry as telemetry, ratelimit
 except ImportError:
     import accounts
+    import allowance as allowances
     import chat_telemetry as telemetry
     import ratelimit
 
@@ -75,14 +81,20 @@ def _env_int(name, default):
 
 
 class DailyLedger(llm.Ledger):
-    """In-memory spend for the current UTC day only: `total()` is what LLM.call compares with the daily cap."""
+    """In-memory spend for the current Ottawa day only (D52): `total()` is what LLM.call compares with the daily cap."""
 
-    def __init__(self, clock=lambda: datetime.now(timezone.utc)):
+    def __init__(self, clock=allowances.utcnow):
         super().__init__(path=None)
         self._clock = clock
 
     def _today(self):
-        return self._clock().date().isoformat()
+        return allowances.ottawa_day(self._clock()).isoformat()
+
+    def entries(self):
+        with self._lock:
+            today = self._today()
+            self._memory = [e for e in self._memory if e.get("day") == today]   # forget earlier days
+            return list(self._memory)
 
     def add(self, entry):
         super().add({**entry, "day": self._today()})
@@ -137,17 +149,30 @@ class IssuedTurns:
         while self._data and (len(self._data) > self.size or next(iter(self._data.values())) < cutoff):
             self._data.popitem(last=False)
 
-    def entries(self):
-        with self._lock:
-            today = self._today()
-            self._memory = [e for e in self._memory if e.get("day") == today]   # forget earlier days
-            return list(self._memory)
+
+class AllowanceUsed(RuntimeError):
+    """A button turn needed a model call, but the user's day or week allowance is used (the message is the refusal)."""
+
+
+class TurnLLM(llm.LLM):
+    """The per-turn model: before each call, `gate()` may refuse it (AllowanceUsed). A typed message is checked before
+    the turn already; this catches a button turn that turns out to need a model call."""
+
+    def __init__(self, *args, gate=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.gate = gate
+
+    def call(self, **kwargs):
+        refusal = self.gate() if self.gate else None
+        if refusal:
+            raise AllowanceUsed(refusal)
+        return super().call(**kwargs)
 
 
 class ChatService:
     def __init__(self, current_user=None, loader=None, client_factory=None, per_hour=30, per_day=100,
-                 actions_per_minute=60, concurrency=2, daily_usd=1.0, allow_rerank=False, allow_answers=False,
-                 log=None, sold_loader=None):
+                 actions_per_minute=60, concurrency=2, daily_usd=2.0, allow_rerank=False, allow_answers=False,
+                 log=None, sold_loader=None, allowance=None):
         self.current_user = current_user or (lambda: None)   # the signed-in user (dict) or None
         self.loader = loader or data.CorpusLoader(data.azure_tables)
         # the sold map's chat (D48): built only when a sold turn needs it
@@ -162,6 +187,8 @@ class ChatService:
         self._seed_lock = threading.Lock()
         self.slots = threading.BoundedSemaphore(max(1, concurrency))
         self.ledger = DailyLedger()
+        # per-user allowance (D52); without one (tests of other things) it is kept in memory
+        self.allowance = allowance or allowances.Allowance(accounts.Store(accounts.memory_tables()))
         self.daily_usd = daily_usd
         self.allow_rerank = allow_rerank
         self.allow_answers = allow_answers
@@ -171,14 +198,14 @@ class ChatService:
         self._client = None
 
     @classmethod
-    def from_env(cls, current_user=None):
+    def from_env(cls, current_user=None, allowance=None):
         has_key = bool(os.getenv("ANTHROPIC_API_KEY"))
-        return cls(current_user=current_user,
+        return cls(current_user=current_user, allowance=allowance,
                    client_factory=llm.make_client if has_key else None,
                    per_hour=_env_int("CHAT_PER_HOUR", 30), per_day=_env_int("CHAT_PER_DAY", 100),
                    actions_per_minute=_env_int("CHAT_ACTIONS_PER_MINUTE", 60),
                    concurrency=_env_int("CHAT_CONCURRENCY", 2),
-                   daily_usd=float(os.getenv("CHAT_DAILY_USD", "1.00")),
+                   daily_usd=float(os.getenv("CHAT_DAILY_USD", "2.00")),
                    allow_rerank=os.getenv("CHAT_RERANK", "0") == "1",
                    allow_answers=os.getenv("CHAT_ANSWERS", "0") == "1")
 
@@ -204,17 +231,23 @@ class ChatService:
             self._client = llm.LLM(self.client_factory(), ledger=self.ledger, budget_usd=self.daily_usd, run_id="web")
         return self._client
 
-    def turn_model(self, records):
-        """A per-turn LLM on the shared client and ledger that also collects this turn's call records."""
+    def turn_model(self, records, user=None):
+        """A per-turn LLM on the shared client and ledger that also collects this turn's call records. The admin's has no
+        daily cap; a user's checks the allowance before each call."""
         base = self.model()
         if base is None:
             return None
-        return llm.LLM(base.client, ledger=TurnLedger(self.ledger, records), budget_usd=base.budget_usd,
-                       run_id=base.run_id)
+        admin = bool(user and user.get("admin"))
+        return TurnLLM(base.client, ledger=TurnLedger(self.ledger, records),
+                       budget_usd=float("inf") if admin else base.budget_usd, run_id=base.run_id,
+                       gate=None if admin else (lambda: self.allowance.refusal(user)))
+
+    def meter(self, user):
+        return self.allowance.meter(user)
 
     def seed_spend(self):
-        """Once per process, before its first turn: today's spend already in chatturns joins the daily ledger, so a
-        restart does not give the day a fresh budget. A failed read is logged and not retried (the cap then counts
+        """Once per process, before its first turn: the Ottawa day's spend already in chatturns joins the daily ledger,
+        so a restart does not give the day a fresh budget. A failed read is logged and not retried (the cap then counts
         this process's turns only, as before)."""
         if self._seeded:
             return
@@ -223,7 +256,7 @@ class ChatService:
                 return
             self._seeded = True
             try:
-                self.ledger.seed(telemetry.today_spend())
+                self.ledger.seed(telemetry.spend_between(*allowances.day_bounds(allowances.utcnow())))
             except Exception as exc:
                 telemetry._log_failure("reading today's spend", exc)
 
@@ -232,11 +265,18 @@ def _visitor():
     return ratelimit.client_key(request.remote_addr)
 
 
-def _too_many(wait, message):
-    response = jsonify({"error": message})
+def _too_many(wait, message, meter=None):
+    response = jsonify({"error": message, **({"meter": meter} if meter else {})})
     response.status_code = 429
     response.headers["Retry-After"] = str(int(wait))
     return response
+
+
+def _reset_wait(message):
+    """Seconds until the limit behind a refusal resets (Retry-After): Monday for the week, else the next Ottawa midnight."""
+    now = allowances.utcnow()
+    reset = allowances.next_week_reset(now) if message == allowances.WEEK_USED else allowances.next_day_reset(now)
+    return max(1, int((reset - now).total_seconds()))
 
 
 def _photo(blob):
@@ -290,8 +330,8 @@ def _clean_history(history):
     return out
 
 
-def _error(turn_id, message, status, retry_after=None):
-    response = jsonify({"error": message, "turn_id": turn_id})
+def _error(turn_id, message, status, retry_after=None, meter=None):
+    response = jsonify({"error": message, "turn_id": turn_id, **({"meter": meter} if meter else {})})
     response.status_code = status
     if retry_after:
         response.headers["Retry-After"] = str(int(retry_after))
@@ -334,13 +374,14 @@ def make_blueprint(service):
     def status():
         user = service.current_user()
         response = jsonify({"enabled": True, "authed": user is not None, "username": user and user["username"],
-                            "ready": service.loader.ready})
+                            "ready": service.loader.ready, "meter": service.meter(user)})
         response.headers["Cache-Control"] = "no-store"
         return response
 
     @bp.route("/ask", methods=["POST"])
     def ask():
-        if not service.authed():                       # first: nothing loads, nothing is called when signed out
+        user = service.current_user()                  # read here: the streamed turn's thread has no request context
+        if user is None:                               # first: nothing loads, nothing is called when signed out
             return jsonify({"error": "Sign in to use the chat."}), 401
         if not request.headers.get(accounts.CSRF_HEADER):
             return jsonify({"error": "Missing request header."}), 403
@@ -369,9 +410,12 @@ def make_blueprint(service):
             model = service.model()
             if model is None:
                 return jsonify({"error": "The chat isn't set up on this server (no API key)."}), 503
+            refusal = service.allowance.refusal(user)  # before the turn limits: a refused message uses none of them
+            if refusal:
+                return _too_many(_reset_wait(refusal), refusal, service.meter(user))
             for limiter, text in ((service.hour_limiter, "You've reached this hour's questions. Try again later."),
                                   (service.day_limiter, "You've used today's questions. The map and filters still work.")):
-                wait = limiter.hit(visitor)
+                wait = limiter.hit(user["id"])          # per account (D52), not per IP
                 if wait:
                     return _too_many(wait, text)
         else:
@@ -385,7 +429,7 @@ def make_blueprint(service):
         turn_id = telemetry.new_turn_id()              # made before the work, so every outcome below can carry it
         records = []
         if model is not None:
-            model = service.turn_model(records)
+            model = service.turn_model(records, user)
         stream = body.get("stream") is True
         turn = {"session_id": body.get("session_id"), "kind": "message" if message else "action",
                 "message": message, "action": None if message else action, "records": records, "map": map}
@@ -424,8 +468,9 @@ def make_blueprint(service):
                                             allow_rerank=service.allow_rerank, context=context, on_progress=hook,
                                             map=map)
             except llm.BudgetExceeded:
-                return failed("BudgetExceeded", 429, "Today's chat budget is used up. The map and filters still work.",
-                              3600)
+                return failed("BudgetExceeded", 429, allowances.GLOBAL_USED, _reset_wait(allowances.GLOBAL_USED))
+            except AllowanceUsed as exc:               # a button turn that needed a model call
+                return failed("AllowanceUsed", 429, str(exc), _reset_wait(str(exc)))
             except ValueError as exc:
                 if not progress_at:                    # a refused action: nothing ran, nothing is written
                     return "refused", 400, "That action isn't valid.", None
@@ -454,17 +499,25 @@ def make_blueprint(service):
                                     "mls": [r.get("mls") for r in out.get("results") or []][:5]}))
             return "final", 200, {**public_payload(out, map), "turn_id": turn_id}, None
 
+        def execute_and_charge(on_progress=None):
+            """The turn, then its billed dollars (every call, also one that failed after it was billed) go to the
+            user's allowance. Then the meter is read, so the answer shows the spend of this turn."""
+            try:
+                return execute(on_progress)
+            finally:
+                service.allowance.add(user["id"], round(sum(r.get("usd", 0.0) for r in records), 6))
+
         def respond(result):
-            """The plain JSON answer of a result, exactly as before streaming existed."""
+            """The plain JSON answer of a result, with the user's meter (D52)."""
             kind, status, value, retry_after = result
             if kind == "final":
-                return jsonify(value)
+                return jsonify({**value, "meter": service.meter(user)})
             if kind == "refused":
                 return jsonify({"error": value}), status
-            return _error(turn_id, value, status, retry_after)
+            return _error(turn_id, value, status, retry_after, service.meter(user))
 
         if not stream:
-            return respond(execute())
+            return respond(execute_and_charge())
 
         # Streamed (D47): the turn runs on its own thread, so this request can send the progress line while the rerank
         # call is still running. That thread holds the slot and logs the turn until the turn is over, also when the
@@ -474,7 +527,7 @@ def make_blueprint(service):
         def work():
             result = ("error", 500, GENERIC_ERROR, None)
             try:
-                result = execute(on_progress=lambda event: events.put(("progress", event)))
+                result = execute_and_charge(on_progress=lambda event: events.put(("progress", event)))
             finally:
                 events.put(("done", result))
 
@@ -485,16 +538,16 @@ def make_blueprint(service):
 
         def lines():
             if first_kind == "done":                   # not a ranked search: no progress line, the answer only
-                yield _line({"type": "final", **first[2]})
+                yield _line({"type": "final", **first[2], "meter": service.meter(user)})
                 return
             yield _line({"type": "progress", "turn_id": turn_id, **first})
             kind, result = events.get()
             while kind != "done":
                 kind, result = events.get()
             if result[0] == "final":
-                yield _line({"type": "final", **result[2]})
+                yield _line({"type": "final", **result[2], "meter": service.meter(user)})
             else:
-                yield _line({"type": "error", "error": result[2], "turn_id": turn_id})
+                yield _line({"type": "error", "error": result[2], "turn_id": turn_id, "meter": service.meter(user)})
 
         return Response(stream_with_context(lines()), mimetype=NDJSON, headers=STREAM_HEADERS)
 

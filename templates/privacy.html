@@ -31,6 +31,9 @@
           password. We send no newsletters or marketing.</li>
         <li><b>Your username</b>: so you can sign in with it. Only you see it.</li>
         <li><b>A hash of your password</b> (scrypt), never the password itself.</li>
+        <li><b>The homes you save</b> (favourites, at most 200): the listing's MLS number and a copy of its card when you
+          saved it (address, price, bedrooms, bathrooms, type, photo and listing links, neighbourhood), so it can still
+          be shown after the listing leaves the map.</li>
       </ul>
       <p>While you sign up or reset your password we keep the code (as a keyed hash, never the code itself), when it
         expires and how many tries were made. These rows are deleted once the code is used, and otherwise within about a
@@ -41,6 +44,8 @@
         model. We keep each message, after removing email addresses and phone numbers, with the answer, for 30 days to
         improve the answers (180 days if you rated that answer). Usage numbers (cost, timing, which listings were
         returned) are kept for a year. These records carry a random id per browser tab, not your email or username.</p>
+      <p>Each account has a daily and a weekly chat allowance. To apply it we keep, for your account, one number per day:
+        what that day's chat use cost. No message is in it. It is kept until you delete your account.</p>
 
       <h2>Cookies</h2>
       <p>There is one cookie, <code>qi_session</code>, set only when you sign in. It keeps you signed in for 30 days and
@@ -62,6 +67,8 @@
         <li>Your account: until you delete it.</li>
         <li>Unfinished sign-ups and codes: deleted once used, or within about a day after they expire.</li>
         <li>Chat messages: 30 days (180 if rated). Chat usage numbers: one year.</li>
+        <li>Your daily chat-use totals (for the allowance): until you delete your account.</li>
+        <li>Your saved homes: until you remove them or delete your account.</li>
       </ul>
 
       <h2>Deleting your account</h2>
