@@ -96,6 +96,21 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Log
 
+### 2026-12-04 — A freehand lasso that turns any stroke into a valid polygon
+**Area:** algorithm | product
+**Decision / what:** Replaced point-by-point drawing, which was not intuitive in use, with one traced loop on phone or
+mouse. The stroke is filled into a bitmap, the largest piece's outer edge is walked, smoothed and simplified to at most
+40 points that never cross.
+**Why / trade-offs:** Reading back what the stroke fills handles gaps, overshoots, crossings and double loops in one
+step, instead of one geometric repair per kind of mistake; detail under a few screen pixels is lost. Three methods
+(lasso, stretchable shape, brush) were prototyped before choosing. The server's validator stays the only judge.
+**Tech:** Canvas 2D, morphological opening, connected components, boundary tracing, Douglas-Peucker, Pointer Events,
+Leaflet 1.9.
+**Impact:** In 3,000 random strokes, none was refused for crossing itself or for its point count; slowest conversion
+58 ms on a desktop. Use in production: TBD.
+**Refs:** D60, [drawshape.js](../static/js/drawshape.js), [drawarea.js](../static/js/drawarea.js), branch
+`feature/draw-area`
+
 ### 2026-12-04 — A user-drawn geospatial filter shared by the map, the LLM chat and the daily job
 **Area:** product | algorithm | security
 **Decision / what:** A polygon drawn on the map filters the map, the listing chat and saved searches through one
