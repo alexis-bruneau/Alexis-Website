@@ -35,7 +35,8 @@
       const raw = sessionStorage.getItem(STORE);
       if (!raw) return;
       const d = JSON.parse(raw);
-      Object.assign(S, { state: d.state || null, history: d.history || [], msgs: d.msgs || [], stack: d.stack || [],
+      // older sessions stored a "welcome" bubble as the first message: the empty chat is drawn on its own now
+      Object.assign(S, { state: d.state || null, history: d.history || [], msgs: (d.msgs || []).filter((m) => m.who !== "welcome"), stack: d.stack || [],
         shown: d.shown || [], home: d.home || null, lang: d.lang || "en", chips: d.chips || [] });
     } catch (e) { /* ignore */ }
   }
@@ -121,6 +122,7 @@
   function openChat() {
     if (PHONE.matches) goTab("ask"); else openDesktop();
     start();
+    requestAnimationFrame(autoGrow);
   }
   const prevSetView = window.setView;
   window.setView = function (view) {
@@ -141,7 +143,7 @@
   function tabsHtml(on) {
     const n = (($("stat-count") || {}).textContent || "").trim();
     const areas = areaMode === "neighbourhood" ? `<button type="button" data-v="areas" class="${on === "areas" ? "on" : ""}">Areas</button>` : "";
-    return `<button type="button" data-v="chat" class="${on === "chat" ? "on" : ""}">Chat <span class="wip-tag">beta</span></button>`
+    return `<button type="button" data-v="chat" class="${on === "chat" ? "on" : ""}">Chat</button>`
       + `<button type="button" data-v="listings" class="${on === "listings" ? "on" : ""}">List${n && n !== "–" ? ` (${esc(n)})` : ""}</button>${areas}`;
   }
   function refreshTabs() {
@@ -179,7 +181,7 @@
     document.querySelectorAll(".homes-areas button").forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
     const listTab = document.querySelector('.mobile-tab[data-tab="listings"]');
     if (listTab && tab === "areas") listTab.classList.add("active");
-    if (tab === "ask") { delete document.body.dataset.chatReturn; start(); setTimeout(scrollEnd, 30); }
+    if (tab === "ask") { delete document.body.dataset.chatReturn; start(); setTimeout(() => { scrollEnd(); autoGrow(); }, 30); }
   }).observe(document.body, { attributes: true, attributeFilter: ["data-mtab"] });
   $("chatBackPill").addEventListener("click", () => { delete document.body.dataset.chatReturn; goTab("ask"); });
 
@@ -206,6 +208,7 @@
     $("chatGateNote").textContent = note || (kind === "error" ? "Couldn't reach the chat. Try again later." : "");
   }
   $("chatLogout").addEventListener("click", async () => {
+    closeMenu(false);
     try { await api("/account/logout", {}); } catch (e) { /* the cookie expires anyway */ }
     started = false;
     renderMeter(null);
@@ -222,22 +225,45 @@
   let meterNow = null, meterTimer = null, meterRefetching = false;
   function resetsIn(iso) {
     const mins = Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 60000));
-    if (mins < 1) return "resets in less than a minute";
+    if (mins < 1) return fr() ? "réinitialisé dans moins d'une minute" : "resets in less than a minute";
     const h = Math.floor(mins / 60), m = mins % 60;
-    return `resets in ${h ? `${h} h ` : ""}${h && !m ? "" : `${m} min`}`.trim();
+    return `${fr() ? "réinitialisé dans" : "resets in"} ${h ? `${h} h ` : ""}${h && !m ? "" : `${m} min`}`.trim();
   }
+  const WEEK_RESET = () => (fr() ? "réinitialisé lundi à 0 h" : "resets Mon 12:00 a.m.");
+  const pctOf = (part) => Math.max(0, Math.min(100, Math.round(part.percent || 0)));
   function meterRow(key, part, text) {
-    const pct = Math.max(0, Math.min(100, Math.round(part.percent || 0)));
+    const pct = pctOf(part);
     $(`meter${key}Fill`).style.width = `${pct}%`;
     $(`meter${key}Bar`).setAttribute("aria-valuenow", String(pct));
-    $(`meter${key}Text`).textContent = `${pct}% used · ${text}`;
+    $(`meter${key}Text`).textContent = `${fr() ? `${pct} % utilisé` : `${pct}% used`} · ${text}`;
     $(`meter${key}Bar`).closest(".meter-row").classList.toggle("full", pct >= 100);
+  }
+  // The one line under the box: what is left of the tighter limit, or which limit is reached (red). Opens About.
+  function drawUsage(m) {
+    const btn = $("chatUsage");
+    btn.hidden = !m;
+    if (!m) return;
+    let pct = 0, text, full = false;
+    if (m.admin) text = fr() ? "Admin : aucune limite" : "Admin: no limit";
+    else {
+      const day = pctOf(m.day), week = pctOf(m.week);
+      if (week >= 100) { full = true; pct = 100; text = `${fr() ? "Limite de la semaine atteinte" : "Weekly limit reached"} · ${WEEK_RESET()}`; }
+      else if (day >= 100) { full = true; pct = 100; text = `${fr() ? "Limite du jour atteinte" : "Daily limit reached"} · ${resetsIn(m.day.resets_at)}`; }
+      else if (week > day) { pct = week; text = fr() ? `Il reste ${100 - week} % cette semaine` : `${100 - week}% left this week`; }
+      else { pct = day; text = fr() ? `Il reste ${100 - day} % aujourd'hui` : `${100 - day}% left today`; }
+    }
+    btn.classList.toggle("full", full);
+    btn.classList.toggle("admin", !!m.admin);
+    $("chatUsageFill").style.width = `${pct}%`;
+    $("chatUsageText").textContent = text;
   }
   function drawMeter() {
     const m = meterNow;
     $("chatMeter").hidden = !m;
+    drawUsage(m);
     if (!m) return;
     $("meterAdmin").hidden = !m.admin;
+    $("meterAdmin").textContent = fr() ? "Admin : aucune limite" : "Admin: no limit";
     document.querySelectorAll("#chatMeter .meter-row").forEach((row) => { row.hidden = !!m.admin; });
     if (m.admin) return;
     // A limit has reset since the numbers came: ask the server once for the new ones.
@@ -247,7 +273,7 @@
         .catch(() => {}).finally(() => { meterRefetching = false; });
     }
     meterRow("Day", m.day, resetsIn(m.day.resets_at));
-    meterRow("Week", m.week, "resets Mon 12:00 a.m.");
+    meterRow("Week", m.week, WEEK_RESET());
   }
   function renderMeter(meter) {
     if (meter === undefined) return;          // an answer without one (a refusal before the turn): keep the last
@@ -261,7 +287,7 @@
     $("chatLogin").hidden = true;
     $("chatMain").hidden = false;
     renderAll();
-    if (!S.msgs.length) welcome();
+    autoGrow();
     box.focus({ preventScroll: true });
   }
 
@@ -357,11 +383,24 @@
   function msgHtml(m) {
     if (m.who === "me") return `<div class="me">${esc(m.text)}</div>`;
     if (m.who === "sys") return `<div class="sys">${esc(m.text)}</div>`;
-    if (m.who === "welcome") return welcomeHtml();
+    if (m.who === "welcome") return "";
     return botHtml(m.payload) + fbHtml(m);
   }
 
-  // ───────── feedback: 👍/👎 under each answer, a 👎 opens reasons and a comment (POST /ask/feedback) ─────────
+  // Line icons (24 px grid, 2 px stroke, currentColor), drawn at 16-18 px by CSS
+  const ICONS = {
+    up: '<path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/>',
+    down: '<path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/>',
+    home: '<path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/>',
+    cut: '<path d="M22 17l-8.5-8.5-5 5L2 7"/><path d="M16 17h6v-6"/>',
+    over: '<path d="M22 7l-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>',
+    train: '<rect x="6" y="3" width="12" height="14" rx="3"/><path d="M8 21l2-4M16 21l-2-4M6 11h12"/>',
+    chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  };
+  const ico = (paths) => `<svg class="c-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+
+  // ───────── feedback: thumbs up/down under each answer, a down opens reasons and a comment (POST /ask/feedback) ─────────
   const REASONS = [["wrong_homes", "Wrong homes", "Mauvaises propriétés"], ["missed_filter", "Missed a filter", "Filtre oublié"],
     ["wrong_fact", "Wrong fact", "Fait inexact"], ["too_slow", "Too slow", "Trop lent"], ["other", "Other", "Autre"]];
   function fbHtml(m) {
@@ -371,7 +410,7 @@
     const note = { sending: fr() ? "Envoi…" : "Sending…", sent: fr() ? "Merci !" : "Thanks!",
       error: fr() ? "Pas envoyé. Réessayez." : "Not sent. Try again." }[f.state] || "";
     const btn = (rate, icon, label) => `<button type="button" class="fb-btn" data-rate="${rate}" aria-pressed="${f.rating === rate}" aria-label="${label}" title="${label}">${icon}</button>`;
-    let html = `<div class="fb" data-turn="${esc(id)}">${btn("up", "👍", fr() ? "Bonne réponse" : "Good answer")}${btn("down", "👎", fr() ? "Mauvaise réponse" : "Bad answer")}`
+    let html = `<div class="fb" data-turn="${esc(id)}">${btn("up", ico(ICONS.up), fr() ? "Bonne réponse" : "Good answer")}${btn("down", ico(ICONS.down), fr() ? "Mauvaise réponse" : "Bad answer")}`
       + `<span class="fb-note" role="status">${esc(note)}</span>`;
     if (f.rating === "down" && f.open) {
       const picked = new Set(f.reasons || []);
@@ -425,20 +464,67 @@
       fbSend(m);
     }
   }
+  // An empty chat (nothing asked yet) shows a short heading and the starters instead of a thread
+  const isEmpty = () => !S.msgs.some((m) => m.who !== "welcome");
+  function emptyHtml() {
+    const title = SOLD ? (fr() ? "Quelles ventes voulez-vous voir ?" : "What sales do you want to look at?")
+      : fr() ? "Que cherchez-vous ?" : "What are you looking for?";
+    const sub = SOLD ? (fr() ? "Les épingles et la liste suivent vos réponses." : "The pins and the list follow your answers.")
+      : fr() ? "La carte et la liste suivent vos réponses." : "The map and the list follow your answers.";
+    return `<div class="chat-empty"><h3>${esc(title)}</h3><p>${esc(sub)} <button type="button" class="c-inline" data-about="1">${fr() ? "Que puis-je demander ?" : "What can I ask?"}</button></p></div>`;
+  }
   function renderAll() {
-    thread.innerHTML = S.msgs.map(msgHtml).join("");
+    const empty = isEmpty();
+    panel.classList.toggle("is-empty", empty);
+    thread.innerHTML = empty ? emptyHtml() : S.msgs.map(msgHtml).join("");
     renderChips();
     const last = [...S.msgs].reverse().find((m) => m.who === "bot");
-    renderSuggestions(last ? last.payload.suggestions : null);
-    $("chatUndo").hidden = !S.stack.length;
+    renderSuggestions(last ? last.payload.suggestions : SOLD ? SOLD_STARTERS : STARTERS);
+    chrome();
     scrollEnd();
+  }
+  // The first message leaves the empty state: the heading and the starter list go, the thread starts
+  function leaveEmpty() {
+    if (!panel.classList.contains("is-empty")) return;
+    panel.classList.remove("is-empty");
+    thread.innerHTML = "";
+    sugEl.classList.remove("starters");
   }
   function scrollEnd() { thread.scrollTop = thread.scrollHeight; }
   function push(m) {
+    leaveEmpty();
     S.msgs.push(m);
     thread.insertAdjacentHTML("beforeend", msgHtml(m));
+    chrome();
     save();
     scrollEnd();
+  }
+
+  // ───────── the panel's fixed words and buttons (English or French, from the last answer's language) ─────────
+  function setLabel(el, text) { el.setAttribute("aria-label", text); el.title = text; }
+  function chrome() {
+    $("chatUndo").hidden = !S.stack.length;
+    $("chatReset").hidden = isEmpty();
+    $("chatUndo").textContent = fr() ? "Annuler" : "Undo";
+    $("chatReset").textContent = fr() ? "Recommencer" : "Start over";
+    setLabel($("chatInfo"), fr() ? "À propos de ce clavardage" : "About this chat");
+    setLabel($("chatMoreBtn"), fr() ? "Plus" : "More");
+    setLabel($("chatSend"), fr() ? "Envoyer" : "Send");
+    setLabel($("chatAboutClose"), fr() ? "Fermer" : "Close");
+    $("chatAboutTitle").textContent = fr() ? "À propos de ce clavardage" : "About this chat";
+    $("chatWhoLab").textContent = fr() ? "Connecté en tant que" : "Signed in as";
+    $("chatMenuAccount").textContent = fr() ? "Compte" : "Account";
+    $("chatMenuPrivacy").textContent = fr() ? "Confidentialité" : "Privacy";
+    $("chatLogout").textContent = fr() ? "Se déconnecter" : "Sign out";
+    $("chatCtxLab").textContent = fr() ? "Filtres utilisés :" : "Filters in use:";
+    $("chatHint").textContent = fr() ? "Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne" : "Enter to send · Shift+Enter for a new line";
+    $("chatKeptText").textContent = fr() ? "Les conversations sont conservées 30 jours pour améliorer les réponses." : "Conversations are kept for 30 days to improve answers.";
+    $("chatAboutPrivacy").textContent = fr() ? "Confidentialité" : "Privacy";
+    $("meterDayLab").textContent = fr() ? "Aujourd'hui" : "Today";
+    $("meterWeekLab").textContent = fr() ? "Cette semaine" : "This week";
+    box.placeholder = SOLD ? (fr() ? "Questions sur les propriétés vendues à Ottawa" : "Ask about homes sold in Ottawa")
+      : fr() ? "Questions sur les propriétés à vendre à Ottawa" : "Ask about homes for sale in Ottawa";
+    if (meterNow) drawMeter();
   }
 
   function renderChips(list) {
@@ -447,9 +533,12 @@
       ? chips.map((c) => `<button type="button" class="chip" data-key="${esc(c.key)}"${c.index != null ? ` data-index="${c.index}"` : ""} title="${fr() ? "Retirer" : "Remove"}">${esc(c.label)} <span aria-hidden="true">×</span></button>`).join("")
       : `<span class="none">${SOLD ? (fr() ? "Tout Ottawa, vendues" : "All of Ottawa, sold") : fr() ? "Tout Ottawa, à vendre" : "All of Ottawa, for sale"}</span>`;
   }
+  // On an empty chat the starters are a list of rows with an icon (phones; pills on a desktop), then one row of pills
   function renderSuggestions(list) {
     S.sugs = list || [];
-    sugEl.innerHTML = S.sugs.map((s, i) => `<button type="button" data-i="${i}">${esc(s.label)}</button>`).join("");
+    const starters = panel.classList.contains("is-empty");
+    sugEl.classList.toggle("starters", starters);
+    sugEl.innerHTML = S.sugs.map((s, i) => `<button type="button" data-i="${i}">${starters && s.icon ? ico(ICONS[s.icon]) : ""}<span>${esc(s.label)}</span></button>`).join("");
   }
 
   const WELCOME = {
@@ -464,26 +553,107 @@
       note: "En développement. Ces propriétés sont vendues." },
   };
   const SOLD_STARTERS = [
-    { label: "Sold over asking", action: { type: "set", values: { sold_vs_ask: "over" } } },
-    { label: "Sold in the last 3 months", action: { type: "set", values: { sold_within_months: 3 } } },
-    { label: "Townhouses sold under $650k", action: { type: "set", values: { ptypes: ["Townhome"], max_price: 650000 } } },
-    { label: "Median sold price this year", message: "What's the median sold price in Ottawa this year?" },
+    { label: "Sold over asking", icon: "over", action: { type: "set", values: { sold_vs_ask: "over" } } },
+    { label: "Sold in the last 3 months", icon: "calendar", action: { type: "set", values: { sold_within_months: 3 } } },
+    { label: "Townhouses sold under $650k", icon: "home", action: { type: "set", values: { ptypes: ["Townhome"], max_price: 650000 } } },
+    { label: "Median sold price this year", icon: "chart", message: "What's the median sold price in Ottawa this year?" },
   ];
   const STARTERS = [
-    { label: "3+ bedrooms under $700k", action: { type: "set", values: { beds_min: 3, max_price: 700000 } } },
-    { label: "Homes with a price cut", action: { type: "set", values: { price_cut: true } } },
-    { label: "Condos near an O-Train station", action: { type: "set", values: { ptypes: ["Condo"], max_rail_km: 1.0 } } },
-    { label: "Average sale price this year", message: "What's the average sale price in Ottawa this year?" },
+    { label: "3+ bedrooms under $700k", icon: "home", action: { type: "set", values: { beds_min: 3, max_price: 700000 } } },
+    { label: "Homes with a price cut", icon: "cut", action: { type: "set", values: { price_cut: true } } },
+    { label: "Condos near an O-Train station", icon: "train", action: { type: "set", values: { ptypes: ["Condo"], max_rail_km: 1.0 } } },
+    { label: "Average sale price this year", icon: "chart", message: "What's the average sale price in Ottawa this year?" },
   ];
-  function welcomeHtml() {
-    const words = SOLD ? SOLD_WELCOME : WELCOME;
-    const w = words[S.lang] || words.en;
-    return `<div class="bot welcome"><p class="ans">${esc(w.title)}</p><p>${esc(w.body)}</p><p class="small">${esc(w.note)}</p></div>`;
+  // Example questions in About this chat (filters the chat knows: area, type, price, garage, basement, days listed)
+  const EXAMPLES = {
+    en: ["Detached homes in Kanata under $900k", "With a garage and a finished basement", "Only the ones listed this week"],
+    fr: ["Maisons isolées à Kanata sous 900 000 $", "Avec un garage et un sous-sol fini", "Seulement celles affichées cette semaine"],
+  };
+  const SOLD_EXAMPLES = {
+    en: ["Townhouses sold in Barrhaven this year", "Only the ones that sold over asking", "Detached homes sold in the last 6 months"],
+    fr: ["Maisons en rangée vendues à Barrhaven cette année", "Seulement celles vendues au-dessus du prix demandé", "Maisons isolées vendues dans les 6 derniers mois"],
+  };
+  function aboutHtml() {
+    const lang = fr() ? "fr" : "en";
+    const w = (SOLD ? SOLD_WELCOME : WELCOME)[lang], ex = (SOLD ? SOLD_EXAMPLES : EXAMPLES)[lang];
+    return `<p>${esc(w.body)}</p><div class="about-ex"><h3>${fr() ? "Exemples" : "Try asking"}</h3>`
+      + `<ul>${ex.map((q) => `<li>${fr() ? `« ${esc(q)} »` : `“${esc(q)}”`}</li>`).join("")}</ul></div><p class="about-note">${esc(w.note)}</p>`;
   }
-  function welcome() {
-    push({ who: "welcome" });
-    renderSuggestions(SOLD ? SOLD_STARTERS : STARTERS);
+
+  // ───────── About this chat: a bottom sheet on phones, a popover beside the panel on a desktop ─────────
+  const about = $("chatAbout");
+  let aboutOpener = null;
+  function openAbout(opener) {
+    if (about.open) return;
+    closeMenu(false);
+    aboutOpener = opener || document.activeElement;
+    $("chatAboutBody").innerHTML = aboutHtml();
+    drawMeter();
+    about.classList.toggle("sheet", PHONE.matches);
+    if (!PHONE.matches) {
+      const r = panel.getBoundingClientRect(), head = panel.querySelector(".chat-head").getBoundingClientRect();
+      about.style.left = `${Math.round(r.right + 12)}px`;
+      about.style.top = `${Math.round(head.top)}px`;
+    } else { about.style.left = ""; about.style.top = ""; }
+    about.showModal();
+    $("chatAboutClose").focus();
   }
+  about.addEventListener("close", () => {
+    about.querySelector(".about-in").style.transform = "";
+    if (aboutOpener && document.contains(aboutOpener)) aboutOpener.focus({ preventScroll: true });
+    aboutOpener = null;
+  });
+  about.addEventListener("click", (e) => { if (e.target === about) about.close(); });   // the backdrop
+  $("chatAboutClose").addEventListener("click", () => about.close());
+  $("chatInfo").addEventListener("click", (e) => openAbout(e.currentTarget));
+  $("chatUsage").addEventListener("click", (e) => openAbout(e.currentTarget));
+  // Phone: drag the sheet down by its top edge to close it
+  (function dragToClose() {
+    const sheet = about.querySelector(".about-in"), grip = about.querySelector(".about-handle");
+    let y0 = null;
+    grip.addEventListener("pointerdown", (e) => { if (!about.classList.contains("sheet")) return; y0 = e.clientY; grip.setPointerCapture(e.pointerId); });
+    grip.addEventListener("pointermove", (e) => { if (y0 != null) sheet.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; });
+    const end = (e) => {
+      if (y0 == null) return;
+      const dy = e.clientY - y0;
+      y0 = null;
+      if (dy > 80) about.close(); else sheet.style.transform = "";
+    };
+    grip.addEventListener("pointerup", end);
+    grip.addEventListener("pointercancel", end);
+  })();
+
+  // ───────── the ⋯ menu: Signed in as, Account, Privacy, Sign out (menu button pattern) ─────────
+  const moreBtn = $("chatMoreBtn"), menu = $("chatMoreMenu");
+  const menuItems = () => [...menu.querySelectorAll('[role="menuitem"]')];
+  function openMenu(focusLast) {
+    menu.hidden = false;
+    moreBtn.setAttribute("aria-expanded", "true");
+    const items = menuItems();
+    (focusLast ? items[items.length - 1] : items[0]).focus();
+  }
+  function closeMenu(refocus = true) {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    moreBtn.setAttribute("aria-expanded", "false");
+    if (refocus) moreBtn.focus();
+  }
+  moreBtn.addEventListener("click", () => (menu.hidden ? openMenu(false) : closeMenu()));
+  moreBtn.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); openMenu(e.key === "ArrowUp"); }
+  });
+  menu.addEventListener("keydown", (e) => {
+    const items = menuItems(), i = items.indexOf(document.activeElement);
+    const go = (n) => { e.preventDefault(); items[(n + items.length) % items.length].focus(); };
+    if (e.key === "ArrowDown") go(i + 1);
+    else if (e.key === "ArrowUp") go(i - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(items.length - 1);
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(); }
+    else if (e.key === "Tab") closeMenu(false);
+    else if (e.key === " " && document.activeElement.tagName === "A") { e.preventDefault(); document.activeElement.click(); }
+  });
+  document.addEventListener("pointerdown", (e) => { if (!menu.hidden && !e.target.closest(".chat-more")) closeMenu(false); });
 
   // ───────── one turn ─────────
   // "it" is the home picked on the page, else the home the last answer was about (kept in S.home)
@@ -494,6 +664,7 @@
   async function send(body, { echo } = {}) {
     if (S.busy) return;
     S.busy = true;
+    leaveEmpty();
     sugEl.innerHTML = "";
     if (echo) push({ who: "me", text: echo });
     const work = document.createElement("div");
@@ -503,7 +674,7 @@
     work.textContent = body.message ? searching : (fr() ? "Mise à jour…" : "Updating…");
     thread.appendChild(work);
     scrollEnd();
-    $("chatSend").disabled = true;
+    updateSend();
     S.controller = new AbortController();
     try {
       const { status, data } = await askTurn({ ...body, ...(SOLD ? { map: "sold" } : {}), state: S.state || {},
@@ -526,7 +697,7 @@
     } finally {
       S.busy = false;
       S.controller = null;
-      $("chatSend").disabled = false;
+      updateSend();
     }
   }
   // The filters are done and the slow ranking call is running: show the new chips and "Checking N homes for …" in the
@@ -576,7 +747,7 @@
     push({ who: "bot", payload: p });
     renderChips();
     renderSuggestions(p.suggestions);
-    $("chatUndo").hidden = !S.stack.length;
+    chrome();   // the answer's language may differ from the last one
     if (isSearch) await showOnMap(p.state, p.ranked_mls || p.matched_mls);
     if (SOLD && isSearch && !p.ranked_mls && p.counts && p.counts.matched > p.matched_mls.length) {
       setDataStatus("limit", `The map and list show the newest ${p.matched_mls.length.toLocaleString()} of ${p.counts.matched.toLocaleString()} sales the chat found. The figures count only those.`);
@@ -768,33 +939,48 @@
     endChatMap();
     chatMap.panel = null;
     $("clearFilters").click();   // back to the page's default filters, as the reset of the filter panel does
-    thread.innerHTML = "";
-    renderChips();
-    welcome();
-    $("chatUndo").hidden = true;
+    renderAll();
+    autoGrow();
     save();
   }
   $("chatUndo").addEventListener("click", undo);
   $("chatReset").addEventListener("click", startOver);
 
   // ───────── events ─────────
-  // Live "143/200" counter: the cap is the textarea's maxlength (app/chat.py MAX_MESSAGE); amber from 90%, red when full.
+  // "160/200" counter: the cap is the textarea's maxlength (app/chat.py MAX_MESSAGE). Hidden until 80%, amber, red when full.
   const counter = $("chatCount");
   function updateCount() {
     if (!counter) return;
     const max = box.maxLength > 0 ? box.maxLength : 200, n = box.value.length;
     counter.textContent = `${n}/${max}`;
-    counter.classList.toggle("warn", n >= Math.floor(max * 0.9) && n < max);
+    counter.hidden = n < Math.floor(max * 0.8);
+    counter.classList.toggle("warn", n < max);
     counter.classList.toggle("full", n >= max);
   }
-  box.addEventListener("input", updateCount);
+  // Send is dimmed while the box is empty or a turn is running
+  function updateSend() { $("chatSend").disabled = S.busy || !box.value.trim(); }
+  // The box grows with what is typed up to its CSS max-height (about 5 lines), then scrolls
+  function autoGrow() {
+    if (!box.offsetParent) { box.style.height = ""; return; }   // hidden: the CSS height until it shows
+    const atEnd = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 8;   // keep the last answer in view
+    box.style.height = "auto";
+    const max = parseFloat(getComputedStyle(box).maxHeight) || 120;
+    box.style.height = `${Math.min(box.scrollHeight, max)}px`;
+    box.style.overflowY = box.scrollHeight > max ? "auto" : "hidden";
+    if (atEnd) scrollEnd();
+  }
+  function onBoxChange() { updateCount(); updateSend(); autoGrow(); }
+  box.addEventListener("input", onBoxChange);
+  window.addEventListener("pageshow", onBoxChange);   // a text the browser restored into the box
+  PHONE.addEventListener("change", autoGrow);          // the max height differs between phone and desktop
   updateCount();
+  updateSend();
   $("chatForm").addEventListener("submit", (e) => {
     e.preventDefault();
     const t = box.value;
-    if (!t.trim()) return;           // empty or only spaces: nothing is sent (the server refuses it too)
+    if (!t.trim() || S.busy) return;   // empty or only spaces: nothing is sent (the server refuses it too); busy: keep the text
     box.value = "";
-    updateCount();
+    onBoxChange();
     sendMessage(t);
   });
   box.addEventListener("keydown", (e) => {
@@ -802,7 +988,7 @@
     if (e.key === "Escape" && S.controller) S.controller.abort();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "/" && isOpen() && document.activeElement !== box && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); box.focus(); }
+    if (e.key === "/" && isOpen() && !about.open && document.activeElement !== box && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); box.focus(); }
   });
   sugEl.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-i]");
@@ -821,6 +1007,8 @@
     send({ action });
   });
   thread.addEventListener("click", (e) => {
+    const aboutLink = e.target.closest("[data-about]");
+    if (aboutLink) { openAbout(aboutLink); return; }
     const fbEl = e.target.closest(".fb[data-turn]");
     if (fbEl) { onFeedback(e, fbEl); return; }
     const go = e.target.closest("[data-go]");
