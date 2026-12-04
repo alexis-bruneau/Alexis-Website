@@ -63,7 +63,7 @@
   <!-- ─── The page's heading; a short introduction opens under it ── -->
   <details id="aboutMap" class="about-map">
     <summary><h1>Ottawa sold house prices</h1><span class="about-ico" aria-hidden="true"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg></span></summary>
-    <div class="about-body">
+    <div class="chat-about-body">
       <p>QuartierInsights maps home sales in Ottawa. See sold prices, how long homes took to sell and how each sale compared with the asking price.</p>
       <p>Search within a radius or by neighbourhood, and filter by sale date, price, bedrooms and property type.</p>
       <p>Figures may be incomplete and are for general information only.</p>
@@ -215,29 +215,54 @@
       </div>
       <div id="chatMain" class="chat-main" hidden>
         <div class="chat-head">
-          <span class="chat-head-title">Sold homes chat <span class="wip-tag">beta</span></span>
-          <button type="button" id="chatUndo" hidden>Undo</button>
-          <button type="button" id="chatReset">Start over</button>
-          <button type="button" id="chatLogout" title="Sign out">Sign out</button>
+          <h2 class="chat-head-title">Ask <span class="wip-tag">beta</span></h2>
+          <button type="button" id="chatInfo" class="chat-icon-btn" aria-haspopup="dialog" aria-label="About this chat" title="About this chat"><svg class="c-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>
+          <span class="chat-head-gap"></span>
+          <button type="button" id="chatUndo" class="chat-head-btn" hidden>Undo</button>
+          <button type="button" id="chatReset" class="chat-head-btn" hidden>Start over</button>
+          <div class="chat-more">
+            <button type="button" id="chatMoreBtn" class="chat-icon-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="chatMoreMenu" aria-label="More" title="More"><svg class="c-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+            <div id="chatMoreMenu" class="chat-menu" role="menu" aria-labelledby="chatMoreBtn" hidden>
+              <p class="chat-menu-who" role="none"><span id="chatWhoLab">Signed in as</span> <b id="chatWho"></b></p>
+              <a role="menuitem" tabindex="-1" href="/account" id="chatMenuAccount">Account</a>
+              <a role="menuitem" tabindex="-1" href="/privacy" id="chatMenuPrivacy">Privacy</a>
+              <button role="menuitem" tabindex="-1" type="button" id="chatLogout">Sign out</button>
+            </div>
+          </div>
         </div>
-        <div class="chat-ctx"><span class="lab">Searching</span><span id="chatChips" class="chat-chips"></span></div>
+        <div class="chat-ctx"><svg class="c-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg><span class="sr-only" id="chatCtxLab">Filters in use:</span><span id="chatChips" class="chat-chips"></span></div>
         <div id="chatThread" class="chat-thread" aria-live="polite"></div>
         <div id="chatSelected" class="chat-selected" hidden></div>
         <div id="chatSug" class="chat-sug"></div>
         <form id="chatForm" class="chat-input">
           <label for="chatBox" class="sr-only">Ask about sold homes</label>
           <textarea id="chatBox" rows="1" maxlength="{{ chat_max_message }}" aria-describedby="chatCount" placeholder="Ask about homes sold in Ottawa"></textarea>
-          <span id="chatCount" class="chat-count">0/{{ chat_max_message }}</span>
-          <button type="submit" id="chatSend">Send</button>
+          <span id="chatCount" class="chat-count" hidden>0/{{ chat_max_message }}</span>
+          <button type="submit" id="chatSend" class="chat-send" aria-label="Send" title="Send" disabled><svg class="c-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
         </form>
-        <!-- usage meter (D52): filled from /ask/status and every /ask answer -->
-        <div id="chatMeter" class="chat-meter" aria-label="Chat usage" hidden>
-          <div class="meter-row"><span class="meter-lab">Today</span><span class="meter-bar" id="meterDayBar" role="progressbar" aria-label="Today's chat use" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="meter-fill" id="meterDayFill"></span></span><span class="meter-text" id="meterDayText"></span></div>
-          <div class="meter-row"><span class="meter-lab">This week</span><span class="meter-bar" id="meterWeekBar" role="progressbar" aria-label="This week's chat use" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="meter-fill" id="meterWeekFill"></span></span><span class="meter-text" id="meterWeekText"></span></div>
-          <p class="meter-admin" id="meterAdmin" hidden>Admin: no limit</p>
+        <div class="chat-foot">
+          <!-- usage (D52): one line, filled from /ask/status and every /ask answer; opens About this chat with both bars -->
+          <button type="button" id="chatUsage" class="chat-usage" aria-haspopup="dialog" hidden><span class="usage-bar" aria-hidden="true"><span id="chatUsageFill"></span></span><span id="chatUsageText"></span></button>
+          <span class="chat-hint" id="chatHint">Enter to send · Shift+Enter for a new line</span>
         </div>
-        <p class="chat-notice">Signed in as <b id="chatWho"></b> · <a href="/account">Account</a> · Conversations are kept for 30 days to improve answers. <a href="/privacy">Privacy</a></p>
       </div>
+      <!-- About this chat: a bottom sheet on phones, a popover beside the panel on desktop (chat.js openAbout) -->
+      <dialog id="chatAbout" class="chat-about" aria-labelledby="chatAboutTitle">
+        <div class="about-in">
+          <span class="about-handle" aria-hidden="true"></span>
+          <div class="about-head">
+            <h2 id="chatAboutTitle">About this chat</h2>
+            <button type="button" id="chatAboutClose" class="chat-icon-btn" aria-label="Close" title="Close"><svg class="c-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          </div>
+          <div id="chatAboutBody" class="chat-about-body"></div>
+          <div id="chatMeter" class="chat-meter" aria-label="Chat usage" hidden>
+            <div class="meter-row"><span class="meter-lab" id="meterDayLab">Today</span><span class="meter-bar" id="meterDayBar" role="progressbar" aria-label="Today's chat use" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="meter-fill" id="meterDayFill"></span></span><span class="meter-text" id="meterDayText"></span></div>
+            <div class="meter-row"><span class="meter-lab" id="meterWeekLab">This week</span><span class="meter-bar" id="meterWeekBar" role="progressbar" aria-label="This week's chat use" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span class="meter-fill" id="meterWeekFill"></span></span><span class="meter-text" id="meterWeekText"></span></div>
+            <p class="meter-admin" id="meterAdmin" hidden>Admin: no limit</p>
+          </div>
+          <p class="about-privacy"><span id="chatKeptText">Conversations are kept for 30 days to improve answers.</span> <a href="/privacy" id="chatAboutPrivacy">Privacy</a></p>
+        </div>
+      </dialog>
     </div>
 
     <!-- Neighbourhood summary table (desktop; phones use the Areas tab below the map) -->
