@@ -92,14 +92,16 @@ let selectedPTypes = [];  // Array of property types
 
 
 /************** 1. MAP SETUP **************/
+// Where the map starts: downtown, or where the visitor was on the active map (mapview.js)
+const carriedView = window.mapView.carried;
 const map = L.map("map", { minZoom: 10, scrollWheelZoom: true, zoomControl: false })
-  .setView([45.4215, -75.6972], 13);
+  .setView(carriedView ? carriedView.center : [45.4215, -75.6972], carriedView ? carriedView.zoom : 13);
 // Bottom right, like on phones: the top left belongs to the sidebars and the controls bar
 L.control.zoom({ position: "bottomright" }).addTo(map);
 // The map follows its own box: any layout change (a panel opening, a footer growing, a font loading) resizes it
 if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById("map"));
 
-const showWithinListings = limitMapToListings(map);   // how far it can be dragged (mapbounds.js)
+const showWithinListings = limitMapToListings(map, carriedView && carriedView.center);   // how far it can be dragged (mapbounds.js)
 
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
@@ -182,18 +184,19 @@ fetch("/points.json")
     map.addLayer(markersCluster);
     showWithinListings(points.map(p => [p.latitude, p.longitude]));
     updateListingsCount();
-    fetchFilteredPoints();
+    window.mapView.firstFetch(fetchFilteredPoints);
   })
   .catch((err) => {
     // The first fetch only sizes the date slider: the page still works without it
     console.error("Failed to load the date range:", err);
-    fetchFilteredPoints();
+    window.mapView.firstFetch(fetchFilteredPoints);
   });
 
 
 /************** 3. CIRCLE AND DRAGGABLE HANDLE **************/
 const radiusInput = document.getElementById("radiusInput");
-let currentRadius = parseFloat(radiusInput.value) || 5;
+if (carriedView) radiusInput.value = carriedView.radiusKm;
+let currentRadius = carriedView ? carriedView.radiusKm : parseFloat(radiusInput.value) || 5;
 
 const handleIcon = L.divIcon({
   className: "drag-handle",
@@ -201,7 +204,7 @@ const handleIcon = L.divIcon({
   iconAnchor: [12, 12]
 });
 
-const handle = L.marker([45.4215, -75.6972], {
+const handle = L.marker(carriedView ? carriedView.circle : [45.4215, -75.6972], {
   draggable: true,
   icon: handleIcon,
   zIndexOffset: 10000, // Stay on top of clustered markers

@@ -5,6 +5,12 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **The area follows between the two maps** (D61, branch `feature/keep-map-view`, 2026-12-04, tested in a local browser
+  with made-up listings at desktop, laptop, phone and landscape widths; **not merged**): Sold ↔ Active keeps the centre,
+  zoom, Circle | Neighbourhood, the circle and the picked neighbourhood; filters are not carried. A reload or direct
+  visit starts at the defaults. Affects the web app deploy. **Not checked on a real phone or with the real data.** Code:
+  `static/js/mapview.js`.
+
 - **Draw an area** (D59, branch `feature/draw-area`, 2026-12-04, tested offline
   (redfin/tests/test_drawn_area.py, tests/test_drawn_area_web.py) and in a local browser with made-up listings and a
   scripted model at desktop, phone and landscape widths; **not merged**): "Draw area" beside Circle | Neighbourhood on
