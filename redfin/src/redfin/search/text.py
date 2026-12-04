@@ -186,6 +186,10 @@ OFF_TOPIC_NOTE = (
     "Je réponds seulement aux questions sur les propriétés à Ottawa ; j'ai ignoré le reste de votre message.")
 
 
+# added to (or put in place of) an answer about the pool of a home whose only pool is shared (answer.py, D60)
+SHARED_POOL = ("This is a shared pool (building or community), not a private one.",
+               "Il s'agit d'une piscine partagée (immeuble ou quartier), pas d'une piscine privée.")
+
 # Answers about one home (answer.py). "not_stated" and "refuse" always show these; the others only replace a model
 # sentence that failed a check.
 ANSWERS = {
@@ -289,6 +293,8 @@ def render(note, lang="en"):
     k, p = note["key"], note
     if k.endswith("_sold") or k in SOLD_ONLY_KEYS:
         return render_sold(note, lang)
+    if k == "shared_pool":
+        return SHARED_POOL[fr]
     if k.startswith("answer_"):
         return ANSWERS[k.removeprefix("answer_")][fr]
     if k == "fair_housing":
@@ -317,6 +323,22 @@ def render(note, lang="en"):
         text = (one or UNKNOWN.get(p["filter"], ("lack that field", "n'ont pas ce champ")))[fr]
         return (f"{n} {plural(n, 'annonce', 'annonces')} {text} et {plural(n, 'a été écartée', 'ont été écartées')}."
                 if fr else f"{n} {plural(n, 'listing', 'listings')} {text} and {plural(n, 'was', 'were')} left out.")
+    if k == "pool_kinds":                   # of the matches of a pool search: private vs building/community only (D60)
+        own, shared = p["private"], p["shared"]
+        count = _thousands if fr else "{:,}".format
+        if not shared:
+            if fr:
+                return ("Cette propriété indique une piscine privée." if own == 1 else
+                        "Toutes ces propriétés indiquent une piscine privée.")
+            return "This home lists a private pool." if own == 1 else "All of these list a private pool."
+        if not own:
+            if fr:
+                return ("Aucune piscine privée : la piscine indiquée est partagée (immeuble ou quartier).")
+            return "No private pool here: the pool listed is a shared one (building or community)."
+        if fr:
+            return (f"Piscine privée : {count(own)}. Seulement une piscine partagée (immeuble ou quartier) : "
+                    f"{count(shared)}.")
+        return f"Private pool: {count(own)}. Only a shared pool (building or community): {count(shared)}."
     if k == "widened":
         steps = "; ".join(render(s, lang) for s in p["steps"])
         return (f"Rien ne correspondait exactement, j'ai donc élargi la recherche : {steps}." if fr else

@@ -289,10 +289,13 @@ def test_active_corpus_and_answers_are_byte_identical(active):
     earlier 6205f51a84020e8f; the cards and columns are unchanged.
 
     Updated again for D59 (drawn area): every state now carries drawn_area, null without a shape. With that key removed
-    the answers still hash to the D50 value, b7245d457ab72bd1."""
+    the answers still hash to the D50 value, b7245d457ab72bd1.
+
+    Updated for D60 (pools): two more columns (shared_pool, any_pool) and a "Pool" row on the fact sheet. Without them
+    the columns still hash to 7f651509c066e5ea and the answers to 0ca1a63fe8c61407; the cards are unchanged."""
     h = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
     assert h("\n\n".join(active.cards)) == "7be08bcd53c6fc8d"
-    assert h(",".join(active.frame.columns)) == "7f651509c066e5ea"
+    assert h(",".join(active.frame.columns)) == "aa50726d23be9203"
     answers = []
     for s in ({}, {"max_price": 600000, "beds_min": 3}, {"price_cut": True, "language": "fr"}, {"max_price": 1000},
               {"areas": ["Alpha"], "garage": True, "max_dom": 6}):
@@ -301,7 +304,7 @@ def test_active_corpus_and_answers_are_byte_identical(active):
     for out in answers:
         out.pop("seconds", None)
         out.pop("timings", None)
-    assert h(json.dumps(answers, sort_keys=True, default=str)) == "0ca1a63fe8c61407"
+    assert h(json.dumps(answers, sort_keys=True, default=str)) == "8e06abe968cec30c"
 
 
 def test_a_map_must_match_its_corpus(sold, active):

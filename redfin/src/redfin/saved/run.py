@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 
 from redfin.saved import judge as judges
 from redfin.saved import match
+from redfin.search import cards
 from redfin.search.llm import ModelOutputError
 from redfin.search.verify import quote_ok
 
@@ -103,6 +104,9 @@ def match_rows(corpus, plan_):
     """{mls: match row} of the listings that match now."""
     out = {}
     descriptions = corpus.frame["clean_description"] if plan_.state is not None else None
+    # a "pool" search matches private and shared pools: the stored reason says which one each home has (D60)
+    wants_pool = (plan_.search["kind"] == "prompt"
+                  and match.prompt_state(plan_.search["criteria"]).get("pool") is True)
     for m in plan_.order:
         verdict = plan_.cache.get(m) if plan_.state is not None else None
         if plan_.state is not None and not verdict.get("match"):
@@ -117,8 +121,12 @@ def match_rows(corpus, plan_):
         quote = (verdict or {}).get("quote") or ""
         if quote and not quote_ok(quote, descriptions.iloc[plan_.positions[m]]):
             quote = ""                            # the text changed and the new verdict is not bought yet
+        reason = (verdict or {}).get("reason") or ""
+        if wants_pool and (kind := cards.pool_kind(corpus.frame.iloc[plan_.positions[m]].to_dict())):
+            label = cards.POOL_LABELS[kind][0]
+            reason = f"{label[0].upper()}{label[1:]}. {reason}".strip()
         out[m] = {"v": plan_.search["version"], "rank": len(out) + 1, "quote": quote,
-                  "reason": (verdict or {}).get("reason") or "", "first_seen": first_seen, "last_seen": plan_.as_of}
+                  "reason": reason, "first_seen": first_seen, "last_seen": plan_.as_of}
     return out
 
 

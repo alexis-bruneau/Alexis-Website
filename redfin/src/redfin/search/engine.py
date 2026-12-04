@@ -462,9 +462,11 @@ def _home_facts(row, lang="en"):
     km = (lambda v: f"{f(v):.1f} km" if f(v) is not None else unknown)
     num = (lambda v: f"{f(v):.0f}" if f(v) is not None else unknown)
     labels = (("Impôt foncier", "Frais de copropriété", "Garage", "Sous-sol", "Stationnement", "Indice de marche",
-               "Indice de transport", "Gare la plus proche", "Quartier") if fr else
+               "Indice de transport", "Gare la plus proche", "Quartier", "Piscine") if fr else
               ("Property tax", "Condo fee", "Garage", "Basement", "Parking", "Walk score", "Transit score",
-               "Nearest rail station", "Neighbourhood"))
+               "Nearest rail station", "Neighbourhood", "Pool"))
+    kind = cards.pool_kind(row)
+    pool = cards.POOL_LABELS[kind][fr] if kind else tri.get(row.get("pool"), unknown)
     basement = cards.basement_text(row)
     basement = (unknown if basement == "not stated" else
                 {"finished": "fini", "unfinished": "non fini", "none": "aucun"}[basement] if fr else basement)
@@ -475,6 +477,7 @@ def _home_facts(row, lang="en"):
         (labels[2], tri.get(row.get("has_garage"), unknown)),
         (labels[3], basement),
         (labels[4], num(row.get("parking_total"))),
+        (labels[9], pool),
         (labels[5], num(row.get("walk_score"))),
         (labels[6], num(row.get("transit_score"))),
         (labels[7], km(row.get("nearest_rail_km"))),
@@ -540,6 +543,8 @@ def _result_item(rank, row, reason, quote="", reason_source="columns", wishes=No
     shared = {"quote": quote, "reason": reason, "reason_source": reason_source, "wishes_met": wishes or []}
     if state and has_diff(state):       # the card shows the dollars and percent of the basis asked about
         shared["change"] = cards.price_change(row, state["diff_basis"], map)
+    if state and state.get("pool") is True:        # the card says whose pool it is (D60)
+        shared["pool_kind"] = cards.pool_kind(row)
     if map == "sold":
         return {"rank": rank, **cards.facts_sold(row), **shared}
     return {"rank": rank, **cards.facts(row), **shared, "price_changes": cards.finite(row.get("price_changes")),
@@ -623,6 +628,9 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
     if map == "sold" and (gap := _gap_note(corpus, effective, lang)):
         notes.append(gap)
     route = routes.search_route(effective, found.matched)
+    if effective.get("pool") is True and found.matched:       # a pool search matches both kinds: say which (D60)
+        private = int(sum(v is not None and v == v and bool(v) for v in corpus.frame["pool"].iloc[found.positions]))
+        notes.append({"key": "pool_kinds", "private": private, "shared": found.matched - private})
     # row dicts are built only for the homes read (the shortlist, the results): a sold search can match 10,000+
     positions = found.positions
     results, shortlist_size, ranked, unchecked = [], 0, False, False

@@ -421,6 +421,13 @@
     const words = fr() ? `${amount} ${over ? "au-dessus du" : "sous le"} ${asked}` : `${amount} ${over ? "over" : "under"} ${asked}`;
     return `<span class="vs ${over ? "over" : "under"}">${over ? "▲" : "▼"} ${words}</span>`;
   }
+  // a "pool" search finds private and building/community pools: each card says which (D60)
+  function poolLine(r) {
+    const words = { private: ["Private pool", "Piscine privée"], shared: ["Shared pool (building or community)", "Piscine partagée"],
+      both: ["Private + shared pool", "Piscines privée et partagée"] }[r.pool_kind];
+    return words ? `<span class="mt">${words[fr() ? 1 : 0]}</span>` : "";
+  }
+
   function saleCard(r, big) {
     const photo = r.photo ? `<img src="${esc(r.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
     const day = saleDay(r.sold_date), n = r.days_on_market;
@@ -429,7 +436,7 @@
     return `<button type="button" class="c-card sale${big ? " big" : ""}" data-mls="${esc(r.mls)}"><span class="ph">${photo}</span>
       <span class="ci"><strong>${money(r.sold_price)}</strong><span class="sd">${when}</span>${vsAsking(r)}
       <span class="ad">${esc(r.address || "")}</span>
-      <span class="mt">${r.beds ?? "–"} ${fr() ? "ch." : "bd"} · ${r.baths ?? "–"} ${fr() ? "sdb" : "ba"}${took ? ` · ${took}` : ""}</span></span></button>`;
+      <span class="mt">${r.beds ?? "–"} ${fr() ? "ch." : "bd"} · ${r.baths ?? "–"} ${fr() ? "sdb" : "ba"}${took ? ` · ${took}` : ""}</span>${poolLine(r)}</span></button>`;
   }
 
   function card(r, { big = false } = {}) {
@@ -441,7 +448,7 @@
     const dom = r.days_on_market == null ? "" : ` · ${r.days_on_market} ${fr() ? "j" : r.days_on_market === 1 ? "day" : "days"}`;
     return `<button type="button" class="c-card${big ? " big" : ""}" data-mls="${esc(r.mls)}"><span class="ph">${photo}</span>
       <span class="ci"><strong>${money(r.list_price)}</strong> ${cut}${up}${r.change ? activeChange(r.change) : ""}<span class="ad">${esc(r.address || "")}</span>
-      <span class="mt">${r.beds ?? "–"} ${fr() ? "ch." : "bd"} · ${r.baths ?? "–"} ${fr() ? "sdb" : "ba"}${dom}</span></span></button>`;
+      <span class="mt">${r.beds ?? "–"} ${fr() ? "ch." : "bd"} · ${r.baths ?? "–"} ${fr() ? "sdb" : "ba"}${dom}</span>${poolLine(r)}</span></button>`;
   }
 
   function botHtml(p) {

@@ -240,6 +240,13 @@ def test_a_message_turn_loads_once_and_answers_with_page_actions():
     assert log["chat"] == "filters_only" and log["calls"] == 1 and "homes under" not in logs[0]
 
 
+def test_whose_pool_reaches_the_page_only_when_there_is_one():
+    out = {"results": [{"mls": "A1", "pool_kind": "shared"}, {"mls": "A2"}]}
+    first, second = chat.public_payload(out)["results"]
+    assert first["pool_kind"] == "shared" and "pool_kind" not in second and "change" not in first
+    assert chat.public_payload(out, "sold")["results"][0]["pool_kind"] == "shared"
+
+
 def test_buttons_are_free_and_work_without_an_api_key():
     client, service, counting, _ = make(with_key=False)
     login(client)

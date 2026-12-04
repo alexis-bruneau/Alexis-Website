@@ -5,6 +5,7 @@ Read-only. Use it after `python -m redfin.transform.sold` to see whether the reb
 wrote, column by column:
     python redfin/scripts/compare_silver.py
     python redfin/scripts/compare_silver.py --new silver_v2 --old silver --show 5
+    python redfin/scripts/compare_silver.py --table listing_features.parquet     # after transform.details
 """
 import argparse
 import sys
@@ -15,8 +16,10 @@ from redfin.storage import azure_store as store
 from redfin.transform import parsing
 
 
-def load(prefix):
-    frames = [store.read_parquet(b) for b in store.list_silver(prefix + "/")]
+def load(prefix, table=None):
+    """The month files of listed_properties under `prefix`, or the one table `<prefix>/<table>`."""
+    blobs = [f"{prefix}/{table}"] if table else store.list_silver(prefix + "/")
+    frames = [store.read_parquet(b) for b in blobs]
     if not frames:
         sys.exit(f"No parquet files under {prefix}/")
     df = pd.concat(frames, ignore_index=True)
@@ -38,9 +41,10 @@ def main():
     ap.add_argument("--new", default="silver_v2")
     ap.add_argument("--old", default="silver")
     ap.add_argument("--show", type=int, default=3, help="example differing rows per column")
+    ap.add_argument("--table", help="compare one (property_id, MLS) table instead, e.g. listing_features.parquet")
     args = ap.parse_args()
 
-    new, old = load(args.new), load(args.old)
+    new, old = load(args.new, args.table), load(args.old, args.table)
     for name, df in (("new", new), ("old", old)):
         print(f"{name}: {len(df)} rows, {df['key'].nunique()} distinct listings, {df['key'].duplicated().sum()} duplicate keys")
 

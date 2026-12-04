@@ -151,6 +151,25 @@ def check(raw, parts, question, lang="en"):
     return {"verdict": verdict, "text": sentence, "quotes": quotes}, issues
 
 
+_POOL_ASKED = re.compile(r"\b(pools?(?! table)|piscines?)\b", re.I)
+_CLAIMS_PRIVATE = re.compile(r"\bprivate\b|\bpriv[ée]e?\b|\bits own\b", re.I)
+_SAYS_SHARED = re.compile(r"shared|building|communit|common|amenit|partag|immeuble|commun|collecti", re.I)
+
+
+def say_shared(out, row, question, lang="en"):
+    """A yes about the pool of a home whose only pool is shared must say so (D60): the sentence is added when the model
+    left it out, and takes the model's place when the model called the pool private. Pure."""
+    if cards.pool_kind(row) != "shared" or out["verdict"] not in ("yes", "partly", "value"):
+        return out
+    sentence = out["text"]
+    if not _POOL_ASKED.search(f"{question} {sentence}"):
+        return out
+    note = text.render({"key": "shared_pool"}, lang)
+    if _CLAIMS_PRIVATE.search(sentence):
+        return {**out, "text": note}
+    return out if _SAYS_SHARED.search(sentence) else {**out, "text": f"{sentence} {note}"}
+
+
 def ask(model_client, corpus, row, question, earlier=(), lang="en", model=llm.HAIKU):
     """(checked answer, issues, ledger record). One API call."""
     parts = evidence(corpus, row)
@@ -158,7 +177,7 @@ def ask(model_client, corpus, row, question, earlier=(), lang="en", model=llm.HA
                                     user=build_user(question, parts, earlier), schema=SCHEMA, max_tokens=2000,
                                     effort="low", route="home_answer")
     out, issues = check(raw, parts, question, lang)
-    return out, issues, record
+    return say_shared(out, row, question, lang), issues, record
 
 
 # The prompt version stored with every call and every chat turn (D44): changes whenever SYSTEM or SCHEMA does.

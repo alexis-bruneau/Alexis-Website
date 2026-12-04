@@ -152,6 +152,12 @@ fields, virtual-tour HTML, MoreInformationLink, user/session data, anything that
 | `silver/listing_features.parquet` | `(property_id, MLS)` | transform.details (sold) | same columns as the active one, `bronze_day` |
 | `silver/property_location.parquet` | `property_id` | transform.details, from sold and active pages | walk/transit/bike scores, `nearest_rail_km` (from stop coordinates), `nearest_grocery_km` / `nearest_park_km` (Redfin's capped place list, miles converted: None means not in the list, not none nearby), `transit_stop_count_1km`, `schools` (list of name, grades, km, level, type; ratings are empty, data from 2021) |
 
+Pools (D60), in both `listing_features` tables: `pool` is a private pool (True / False / None) from Pool Features, or
+from `POOL_YN` on a home with no association fee; `shared_pool` is a building or community pool (True / None) from
+`ASSOCIATION_AMENITIES`, `COMMUNITY_FEATURES`, `BLDG_AMEN*`, "Community" in Pool Features, and Pool Features or
+`POOL_YN` on a condo. Descriptions are never read. The chat's "pool" filter matches either (`any_pool`, derived at load)
+and says which.
+
 Rules: the detail page wins over the census; the census fills parking and stories only when the page lacks them. Lot area:
 Lot Size Area with its unit > Lot Size Acres > width x depth (feet unless the unit is Square Meters, where it is left out) >
 Redfin's `lotSqFt`; never a guessed unit. The active tables are written every run and hold only rows in
