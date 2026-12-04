@@ -85,10 +85,21 @@ python -m redfin.search.eval run --map sold --allow-api --ids SP1,SP2,SP3,SP4,SP
 - **Unknown**: no usable earlier price (sold: also beyond the 50% bad-data line; active: beyond a factor of 10,
   `MAX_ACTIVE_PRICE_RATIO`) never matches and is counted in a note. A listing that never changed price has no last
   change: it does not match and is not counted.
-- **Never relaxed**: area, price and bedrooms may widen; the percentage stays, and if nothing matches the answer says so.
+- **Never relaxed**: the area may widen (D55: price and bedrooms no longer do); the percentage stays, and if nothing
+  matches the answer says so.
 - **Shown**: chip with size and basis ("≥10% under final ask"; × sends `remove diff_pct`), dollars and percent on the
   cards, column reasons and one-home sheet, and in the sentence of a market question.
 - **Flags**: `criteria.settle_diff` drops the flag that restates a percentage in the model's answer (see D50).
+
+## Bedroom and price limits (2026-12-04, D55)
+
+Both maps. The criteria prompts say a bedroom count is a minimum unless the visitor states an upper limit, and
+`search/limits.py` then reads the limits from the message itself (English and French) and corrects `beds_min`,
+`beds_max`, `min_price` and `max_price`. When the words are unclear it leaves the model's value. Add a wording it misses
+to `redfin/tests/test_search_limits.py` first: a wrong reading is worse than none.
+
+Relaxation (replaces stage 2b of the proposal below): only unmentioned soft wishes are dropped and the area widened by
+about 2 km. Price and bedrooms are never loosened. A search's headline ends with the filters applied.
 
 ## Questions about one home (2026-11-30, D41)
 

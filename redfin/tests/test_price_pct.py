@@ -350,13 +350,16 @@ def test_without_a_percentage_the_model_is_sent_nothing_about_one(map, sold, act
 def test_relaxing_never_loosens_a_percentage(sold):
     out = engine.search(sold, state(diff_min_pct=40, diff_direction="down", diff_basis="last", areas=["Alphaville"],
                                     max_price=100_000, beds_min=4), map="sold")
-    assert out["route"] == "no_match" and out["headline"] == "No sale matches even after widening the search."
+    assert out["route"] == "no_match" and out["headline"] == ("No sale matches even after widening the search. "
+                                                          "Filters: 4+ bedrooms, sold price up to $100,000.")
     assert out["effective_state"]["diff_min_pct"] == 40
-    # other steps still widen, and keep it
+    # a price limit is not widened either (D55): the $534,000 sale is just over, so nothing matches
     out = engine.search(sold, state(diff_min_pct=10, diff_direction="down", diff_basis="last", max_price=509_000,
                                     pool=True), map="sold")
-    assert out["route"] == "filters_only" and out["relaxed"] and out["effective_state"]["diff_min_pct"] == 10
-    assert out["matched_mls"] == ["P9"]                           # $534,000, 11% under: within price +5%
+    assert out["route"] == "no_match" and out["relaxed"] == [] and out["effective_state"]["max_price"] == 509_000
+    out = engine.search(sold, state(diff_min_pct=10, diff_direction="down", diff_basis="last", max_price=534_000,
+                                    pool=True), map="sold")
+    assert out["matched_mls"] == ["P9"]                           # $534,000, 11% under
 
 
 # ---------------- chips, actions, buttons ------------------------------------------------------------------------------

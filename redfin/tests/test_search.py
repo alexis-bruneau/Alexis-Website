@@ -207,16 +207,22 @@ def test_areas_match_names_and_report_unknown_ones(corpus):
 
 # ---------------- relaxation -----------------------------------------------------------------------------------------
 
-def test_relax_order_is_area_then_price_then_beds():
-    labels = [text.render(label) for label, _, _ in relax.steps(state(areas=["Alpha"], max_price=400_000, beds_min=3))]
-    assert labels == ["area widened by about 2 km", "price up to $420,000 (+5%)", "price up to $440,000 (+10%)",
-                      "2+ bedrooms instead of 3+"]
+def test_relax_only_widens_the_area():
+    steps = relax.steps(state(areas=["Alpha"], max_price=400_000, beds_min=3))
+    assert [text.render(label) for label, _, _ in steps] == ["area widened by about 2 km"]
+    assert relax.steps(state(max_price=400_000, beds_min=3)) == []
 
 
-def test_relax_stops_at_first_step_that_matches(corpus):
-    found, effective, applied = relax.relax(corpus, state(areas=["Alpha"], max_price=480_000, beds_min=3))
-    assert [text.render(a) for a in applied] == ["area widened by about 2 km", "price up to $504,000 (+5%)"]
-    assert [corpus.frame.mls[p] for p in found.positions] == ["A1"] and effective["max_price"] == 504_000
+def test_relax_stops_at_first_step_that_matches(nb):
+    near = tables()
+    near["listings"].loc[near["listings"]["mls"] == "B1", "longitude"] = 1.01        # just past Alpha's edge
+    corpus = data.build_corpus(near, nb)
+    found, effective, applied = relax.relax(corpus, state(areas=["Alpha"], beds_min=5))
+    assert [text.render(a) for a in applied] == ["area widened by about 2 km"]
+    assert [corpus.frame.mls[p] for p in found.positions] == ["B1"] and effective["beds_min"] == 5
+    model, _ = fake(criteria_out=state(areas=["Alpha"], beds_min=5))
+    out = engine.run_turn(corpus, model, "5 bed in Alpha")
+    assert out["route"] == "filters_only" and out["notes"][0].startswith("Nothing matched exactly")
 
 
 def test_relax_never_drops_structured_requirements(corpus):
@@ -293,7 +299,8 @@ def test_route_filters_only_makes_no_rerank_call(corpus):
     out = engine.run_turn(corpus, model, "3 bed under 600k")
     assert out["route"] == "filters_only" and [p for p, _ in messages.calls] == ["criteria"]
     assert [r["mls"] for r in out["results"]] == ["A1", "A2", "A5", "A6", "A7"]      # newest first
-    assert out["ranked_mls"] is None and out["headline"] == "5 homes match; showing 5."      # all shown: no "newest"
+    assert out["ranked_mls"] is None and out["headline"] == ("5 homes match; showing 5. "          # all shown: no "newest"
+                                                          "Filters: 3+ bedrooms, up to $600,000.")
     assert all(r["reason_source"] == "columns" for r in out["results"])
 
 
@@ -315,9 +322,6 @@ def test_route_no_match_and_relaxation_notes(corpus):
     model, _ = fake(criteria_out=state(beds_min=5, max_price=200_000))
     out = engine.run_turn(corpus, model, "5 bedrooms under 200k")
     assert out["route"] == "no_match" and out["results"] == [] and "None match" in out["summary"]
-    model, _ = fake(criteria_out=state(areas=["Alpha"], max_price=480_000, beds_min=3))
-    out = engine.run_turn(corpus, model, "3 bed in Alpha under 480k")
-    assert out["route"] == "filters_only" and out["notes"][0].startswith("Nothing matched exactly")
 
 
 @pytest.mark.parametrize("criteria_out, expected", [
@@ -594,7 +598,8 @@ def test_ranking_off_answers_wishes_with_filters_and_no_call(corpus):
     assert out["route"] == "filters_only" and [p for p, _ in messages.calls] == ["criteria"]
     assert "soft_unchecked" in out["note_keys"] and "renovated kitchen" in " ".join(out["notes"])
     assert len(out["matched_mls"]) == 6 and out["results"][0]["mls"] == "A1"
-    assert out["ranked_mls"] is None and out["headline"] == "6 homes match your other criteria; showing the 5 newest."
+    assert out["ranked_mls"] is None and out["headline"] == ("6 homes match your other criteria; showing the 5 newest. "
+                                                          "Filters: 3+ bedrooms, up to $700,000.")
 
 
 def test_chips_and_changes(corpus):

@@ -185,13 +185,13 @@ class Recorder:
         self.inner = inner
         self.criteria = None
         self.previous = None
+        self.message = ""
 
     def call(self, **kwargs):
         raw, record = self.inner.call(**kwargs)
         if kwargs.get("purpose") == "criteria":
             map = "sold" if kwargs.get("system") in (criteria.SOLD_SYSTEM, criteria.SOLD_SYSTEM_PCT) else "active"
-            self.criteria = criteria.settle_diff(criteria.normalise(criteria.from_wire(raw, map), map),
-                                                 self.previous, map)
+            self.criteria = criteria.clean_state(raw, self.message, self.previous, map)
         return raw, record
 
     def log_turn(self, out):
@@ -256,7 +256,7 @@ def run_request(corpus, rec, r, spent_before=0.0, max_usd=float("inf"), turn_usd
         if spent_before + spent + turn_usd >= max_usd:
             raise llm.BudgetExceeded(f"this run spent ${spent_before + spent:.4f}; another turn would pass "
                                      f"--max-usd {max_usd}")
-        rec.criteria, rec.previous = None, state
+        rec.criteria, rec.previous, rec.message = None, state, t["message"]
         try:
             out = engine.run_turn(corpus, rec, t["message"], state=state, history=history, rerank_model=llm.HAIKU,
                                   map=corpus.map)

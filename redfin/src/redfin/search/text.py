@@ -109,6 +109,37 @@ def diff_phrase(state, lang="en"):
     return f"{size} {way[0]} the {'first' if first else 'final'} asking price"
 
 
+def limits_phrase(state, lang="en", map="active"):
+    """The bedroom and price filters in words, as applied: "4+ bedrooms, up to $700,000"; "" without either."""
+    fr = lang == "fr"
+    parts = []
+    low, high = state.get("beds_min"), state.get("beds_max")
+    if low is not None and low == high:
+        word = plural(low, "chambre", "chambres") if fr else plural(low, "bedroom", "bedrooms")
+        parts.append(f"exactement {low} {word}" if fr else f"exactly {low} {word}")
+    elif low is not None and high is not None:
+        parts.append(f"de {low} à {high} chambres" if fr else f"{low} to {high} bedrooms")
+    elif low is not None:
+        parts.append(f"{low} {plural(low, 'chambre', 'chambres')} et plus" if fr else f"{low}+ bedrooms")
+    elif high is not None:
+        parts.append(f"au plus {high} {plural(high, 'chambre', 'chambres')}" if fr else
+                     f"up to {high} {plural(high, 'bedroom', 'bedrooms')}")
+    low, high = state.get("min_price"), state.get("max_price")
+    price = None
+    if low is not None and high is not None:
+        price = (f"de {money(low, lang)} à {money(high, lang)}" if fr else
+                 f"{money(low, lang)} to {money(high, lang)}")
+    elif high is not None:
+        price = f"jusqu'à {money(high, lang)}" if fr else f"up to {money(high, lang)}"
+    elif low is not None:
+        price = f"à partir de {money(low, lang)}" if fr else f"from {money(low, lang)}"
+    if price:
+        if map == "sold":            # on the sold map the price is what the home sold for
+            price = f"prix de vente {price}" if fr else f"sold price {price}"
+        parts.append(price)
+    return ", ".join(parts)
+
+
 UNKNOWN = {  # filter key -> (en, fr) "listings that ..."
     "garage": ("don't state a garage", "n'indiquent pas de garage"),
     "basement_finished": ("don't say whether the basement is finished", "n'indiquent pas si le sous-sol est fini"),
@@ -320,12 +351,8 @@ def render(note, lang="en"):
                 f"Nothing matched exactly, so I widened the search: {steps}.")
     if k == "relax_area":
         return "secteur élargi d'environ 2 km" if fr else "area widened by about 2 km"
-    if k == "relax_price":
-        return (f"prix jusqu'à {money(p['price'], lang)} (+{p['pct']} %)" if fr else
-                f"price up to {money(p['price'], lang)} (+{p['pct']}%)")
-    if k == "relax_beds":
-        return (f"{p['beds']} chambres et plus au lieu de {p['was']}" if fr else
-                f"{p['beds']}+ bedrooms instead of {p['was']}+")
+    if k == "limits":
+        return f"Filtres : {p['phrase']}." if fr else f"Filters: {p['phrase']}."
     if k == "relax_soft":
         return "souhaits retirés" if fr else "soft wishes dropped"
     if k == "soft_dropped":

@@ -5,6 +5,13 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Bedroom and price limits** (D55, branch `fix/chat-bed-floor`, 2026-12-04, tested offline; **not merged**; the new
+  prompts are **not yet run against the real model**): "minimum 4 rooms less than 700k" came back as 4 bedrooms or
+  fewer. Both criteria prompts now say a bedroom count is a minimum, code reads the limits from the message
+  (`search/limits.py`), a price limit and a bedroom count are no longer relaxed (only the area is), and the reply ends
+  with the filters applied. Next: the CI eval on the PR, `eval run --ids L1,L2,L3` (and `--map sold --ids SL1,SL2,SL3`),
+  the percent requests (their prompts changed too, CI does not reach them), then refresh both CI baselines.
+
 - **Saved searches, accounts phase 4** (D54, branch `feature/user-accounts-4-saved-searches`, 2026-12-03, tested offline
   (redfin/tests/test_saved.py, tests/test_searches.py), in a local browser at desktop and phone widths with a fake model,
   and costed with real Haiku on a local copy of the snapshot; **not merged**): up to 2 per account, from the map's
