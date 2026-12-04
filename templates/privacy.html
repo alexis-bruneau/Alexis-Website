@@ -31,6 +31,9 @@
           password. We send no newsletters or marketing.</li>
         <li><b>Your username</b>: so you can sign in with it. Only you see it.</li>
         <li><b>A hash of your password</b> (scrypt), never the password itself.</li>
+        <li><b>The homes you save</b> (favourites, at most 200): the listing's MLS number and a copy of its card when you
+          saved it (address, price, bedrooms, bathrooms, type, photo and listing links, neighbourhood), so it can still
+          be shown after the listing leaves the map.</li>
       </ul>
       <p>While you sign up or reset your password we keep the code (as a keyed hash, never the code itself), when it
         expires and how many tries were made. These rows are deleted once the code is used, and otherwise within about a
@@ -65,6 +68,7 @@
         <li>Unfinished sign-ups and codes: deleted once used, or within about a day after they expire.</li>
         <li>Chat messages: 30 days (180 if rated). Chat usage numbers: one year.</li>
         <li>Your daily chat-use totals (for the allowance): until you delete your account.</li>
+        <li>Your saved homes: until you remove them or delete your account.</li>
       </ul>
 
       <h2>Deleting your account</h2>

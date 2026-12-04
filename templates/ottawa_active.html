@@ -34,6 +34,7 @@
   <link rel="stylesheet" href="/static/css/period.css" />
   <link rel="stylesheet" href="/static/css/v2.css" />
   <link rel="stylesheet" href="/static/css/chat.css" />
+  <link rel="stylesheet" href="/static/css/favourites.css" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
   <link rel="stylesheet" href="/static/css/theme.css" />
@@ -52,12 +53,15 @@
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
   </svg>
 
   <!-- ─── Sold | Active ──────────────────────────────────── -->
   <nav class="mode-tabs" aria-label="Listing type">
     <a href="/ottawa_map">Sold</a>
     <a href="/ottawa_active" class="active" aria-current="page">Active</a>
+    <!-- signed in only (favourites.js, D53): the account page with the saved homes -->
+    <a id="accountLink" class="mode-account" href="/account#favourites" title="Your account and saved homes" hidden><svg class="ico" aria-hidden="true"><use href="#i-user"/></svg><span>Account</span></a>
   </nav>
 
   <!-- ─── The page's heading; a short introduction opens under it ── -->
@@ -406,6 +410,7 @@
   <script src="/static/js/status.js"></script>
   <script src="/static/js/mapbounds.js"></script>
   <script src="/static/js/active.js"></script>
+  <script src="/static/js/favourites.js"></script>
   <script src="/static/js/neighbourhoods.js"></script>
   <script src="/static/js/period.js"></script>
   <script src="/static/js/v2.js"></script>

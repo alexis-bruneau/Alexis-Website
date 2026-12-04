@@ -61,8 +61,9 @@ TABLES = (USERS, EMAIL_INDEX, NAME_INDEX, PENDING, RESETS)
 # Tables of later phases whose rows have PartitionKey = user id. Deleting an account empties the user's partition in each
 # (a table that does not exist yet is skipped). Phase 4 adds its saved-search tables here.
 USER_PARTITION_TABLES = ("userspend", "favourites")
-# Tables created on first use: this module's own, and the per-user chat spend (app/allowance.py, phase 2).
-CREATE_ON_USE = TABLES + ("userspend",)
+# Tables created on first use: this module's own, the per-user chat spend (app/allowance.py, phase 2) and the
+# favourites (app/favourites.py, phase 3).
+CREATE_ON_USE = TABLES + ("userspend", "favourites")
 
 RESERVED = frozenset({"admin", "administrator", "root", "support", "help", "system", "moderator", "mod", "staff",
                       "quartier", "quartierinsights", "null", "undefined", "me", "account", "api"})

@@ -587,6 +587,7 @@ function markFocusedRow() {
   note.className = "sell-note";
   note.textContent = sellNote(pt);
   row.querySelector(".listing-info").insertBefore(note, row.querySelector(".view-btn"));
+  if (window._decorateOpened) window._decorateOpened(row, pt);   // favourites.js: the heart (D53)
 }
 
 function clearLocationSelection() {
@@ -1297,6 +1298,7 @@ if (chartsReady) {
       note.className = "sell-note";
       note.textContent = sellNote(picked);
       card.querySelector(".listing-info").insertBefore(note, card.querySelector(".view-btn"));
+      if (window._decorateOpened) window._decorateOpened(card, picked);   // favourites.js: the heart (D53)
       rowsEl.appendChild(card);
     }
     list.filter((pt) => pt !== picked).slice((mobilePage - 1) * ITEMS_PER_PAGE, mobilePage * ITEMS_PER_PAGE).forEach((pt) => rowsEl.appendChild(listingRow(pt, { mobile: true })));

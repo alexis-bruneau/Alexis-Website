@@ -28,7 +28,8 @@ connection string in the repo, a workflow or a log**: it lives only in the Conta
 [docs/ANALYTICS.md](docs/ANALYTICS.md).
 **User accounts** (sign-up with an emailed code, login, reset, admin; both chats need sign-in): plan
 [docs/ACCOUNTS_PLAN.md](docs/ACCOUNTS_PLAN.md) (the owner's decisions, four phases), setup and secrets
-[docs/ACCOUNTS_SETUP.md](docs/ACCOUNTS_SETUP.md), code `app/accounts.py` (D51).
+[docs/ACCOUNTS_SETUP.md](docs/ACCOUNTS_SETUP.md), code `app/accounts.py` (D51), the chat allowance `app/allowance.py` (D52),
+favourites `app/favourites.py` (D53).
 The listing chat's turn logs, 👍/👎 feedback, dashboard and retention (`chatturns`, `chatcontent`, `chatfeedback`):
 [docs/CHAT_TELEMETRY.md](docs/CHAT_TELEMETRY.md).
 

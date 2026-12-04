@@ -1,5 +1,6 @@
-/* The account page (templates/account.html): sign in, sign up with an emailed code, password reset, settings.
-   Server: app/accounts.py (D51). Every POST sends X-Requested-With, which the server requires. */
+/* The account page (templates/account.html): sign in, sign up with an emailed code, password reset; signed in, the
+   Favourites and Settings tabs (phase 4 adds one tab per saved search between them).
+   Server: app/accounts.py (D51), app/favourites.py (D53). Every POST sends X-Requested-With, which the server requires. */
 (function accountPage() {
   const $ = (id) => document.getElementById(id);
   const SITE_KEY = document.body.dataset.turnstile || "";
@@ -40,17 +41,32 @@
   }
 
   // ───────── views (the URL hash picks one) ─────────
+  // Signed out: signin | signup | reset. Signed in: the account view with one of its tabs.
+  const TABS = ["favourites", "settings"];
   function show(view) {
-    if (me.signed_in) view = "settings";
-    else if (!["signin", "signup", "reset"].includes(view)) view = "signin";
-    ["signin", "signup", "reset", "settings"].forEach((v) => { $("view-" + v).hidden = v !== view; });
+    const signedIn = !!me.signed_in;
+    if (!signedIn && !["signin", "signup", "reset"].includes(view)) view = "signin";
+    ["signin", "signup", "reset"].forEach((v) => { $("view-" + v).hidden = signedIn || v !== view; });
+    $("view-account").hidden = !signedIn;
+    document.querySelector("main.acct").classList.toggle("wide", signedIn);
+    document.body.classList.toggle("has-tabs", signedIn);
     if (view === "signup") renderWidget("tsSignup");
     if (view === "reset") renderWidget("tsReset");
-    if (view === "settings") {
-      $("whoName").textContent = me.username || "";
+    if (signedIn) showTab(TABS.includes(view) ? view : "favourites");
+  }
+  function showTab(tab) {
+    $("whoName").textContent = me.username || "";
+    TABS.forEach((t) => {
+      $("panel-" + t).hidden = t !== tab;
+      const link = $("tab-" + t);
+      link.setAttribute("aria-selected", String(t === tab));
+      link.classList.toggle("on", t === tab);
+    });
+    if (tab === "settings") {
       $("userSettings").hidden = !!me.admin;
       $("adminNote").hidden = !me.admin;
     }
+    if (tab === "favourites") loadFavourites();
   }
   window.addEventListener("hashchange", () => { note(""); show(location.hash.slice(1)); });
 
@@ -136,6 +152,76 @@
     });
     if (status === 200) { $("rPassword").value = ""; return done(); }
     note(data.error || "Couldn't reset the password.", "error");
+  });
+
+  // ───────── favourites (app/favourites.py) ─────────
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const money = (n) => (n == null ? "–" : `$${Math.round(n).toLocaleString("en-CA")}`);
+  const https = (u) => (typeof u === "string" && u.startsWith("https://") ? u : "");
+  function day(iso) {
+    if (!iso) return "";
+    const d = new Date(`${iso.slice(0, 10)}T12:00:00`);
+    return isNaN(d) ? "" : d.toLocaleDateString("en-CA", { year: "numeric", month: "short", day: "numeric" });
+  }
+  function statusHtml(f) {
+    if (f.status === "active") {
+      const moved = f.change ? `<span class="fav-change ${f.change < 0 ? "down" : "up"}">${f.change < 0 ? "▼" : "▲"} ${money(Math.abs(f.change))} since you saved it</span>` : "";
+      return `<span class="badge active">Active</span><strong class="fav-price">${money(f.price)}</strong>${moved}`;
+    }
+    if (f.status === "sold") {
+      const when = day(f.sold_date);
+      return `<span class="badge sold">Sold</span><strong class="fav-price">${money(f.sold_price)}</strong>`
+        + `<span class="fav-sub">Sold${when ? ` ${esc(when)}` : ""} · asking ${money(f.saved_price)} when you saved it</span>`;
+    }
+    return `<span class="badge off">Off market</span><strong class="fav-price">${money(f.saved_price)}</strong>`
+      + `<span class="fav-sub">Asking price when you saved it</span>`;
+  }
+  function cardHtml(f) {
+    const photo = https(f.photo), url = https(f.url);
+    const facts = [f.beds != null ? `${f.beds} bd` : "", f.baths != null ? `${f.baths} ba` : "", f.ptype || ""].filter(Boolean).join(" · ");
+    return `<article class="fav-card is-${esc(f.status)}" data-mls="${esc(f.mls)}">
+      <div class="fav-photo">${photo ? `<img src="${esc(photo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}</div>
+      <div class="fav-body">
+        <div class="fav-status">${statusHtml(f)}</div>
+        <p class="fav-addr">${esc(f.address || "Address not shown")}</p>
+        <p class="fav-facts">${esc(facts)}${f.neighbourhood ? ` · ${esc(f.neighbourhood)}` : ""}</p>
+        <div class="fav-actions">
+          ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">View listing</a>` : ""}
+          <button type="button" class="ghost small" data-remove="${esc(f.mls)}">Remove</button>
+        </div>
+      </div>
+    </article>`;
+  }
+  let favLoad = 0;
+  async function loadFavourites() {
+    const mine = ++favLoad;
+    $("favLoading").hidden = !!$("favList").children.length;
+    try {
+      const res = await fetch("/account/favourites", { credentials: "same-origin" });
+      const data = await res.json();
+      if (mine !== favLoad) return;
+      if (res.status === 401) { me = { signed_in: false }; show("signin"); return; }
+      const list = data.favourites || [];
+      $("favList").innerHTML = list.map(cardHtml).join("");
+      $("favEmpty").hidden = list.length > 0;
+      $("favCount").textContent = list.length ? String(list.length) : "";
+    } catch (e) {
+      note("Couldn't load your favourites. Try again.", "error");
+    } finally {
+      if (mine === favLoad) $("favLoading").hidden = true;
+    }
+  }
+  $("favList").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-remove]");
+    if (!btn) return;
+    btn.disabled = true;
+    try {
+      const { status, data } = await post("/account/favourites/remove", { mls: btn.dataset.remove });
+      if (status !== 200) { btn.disabled = false; return note(data.error || "Couldn't remove it.", "error"); }
+      btn.closest(".fav-card").remove();
+      $("favEmpty").hidden = $("favList").children.length > 0;
+      $("favCount").textContent = data.count ? String(data.count) : "";
+    } catch (err) { btn.disabled = false; note("Couldn't reach the server. Try again.", "error"); }
   });
 
   // ───────── settings ─────────

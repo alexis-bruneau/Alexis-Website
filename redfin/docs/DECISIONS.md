@@ -1308,3 +1308,42 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   `CHAT_DAILY_USD` explicitly, that value stays (the new 2.00 default applies only when it is unset). The cap and the
   allowances now reset at midnight Ottawa time. `daily_scrape.yml` and `deploy_pages.yml` are unaffected.
 - **Status**: accepted (built to the plan); not merged
+
+## D53. Favourites on the active map and the account page in tabs
+- **Date**: 2026-12-03 (branch `feature/user-accounts-3-favourites`, phase 3 of docs/ACCOUNTS_PLAN.md, branched from
+  `feature/user-accounts-2-limits` (D52) because that PR is not merged yet).
+- **Problem**: signed-in users had nothing to keep between visits; a home they liked was gone from the map once it sold.
+- **Decision** (the plan's rules, built as written; code `app/favourites.py`, `static/js/favourites.js`):
+  - A **heart** at the top right of the opened listing on `/ottawa_active`; filled when saved, a click toggles it.
+    Signed out, the click opens a small "Sign in to save homes" prompt with Sign in / Create account. Active map only.
+  - Table `favourites`: PartitionKey = user id, RowKey = MLS, plus a copy of the card at save time (address, price,
+    beds, baths, type, photo URL, listing URL, neighbourhood) and `saved_at`. At most **200** per user (409 "You can save
+    up to 200 homes. Remove one to save another."). Created on first use; deleting the account deletes the rows (D51).
+  - `/account` signed in: tabs **Favourites** and **Settings** (phase 4's saved-search tabs go between them). On a
+    phone the tabs are a bar at the bottom of the screen, like the map's.
+  - Card status, computed when the page asks: **Active** (in today's active snapshot: today's price, and "▼ $25,000
+    since you saved it" when it moved), **Sold** (MLS found in the sold data: sold price and date), **Off market**
+    (neither: the saved asking price). Active wins over an old sale of the same MLS. The card stays until removed.
+- **Choices the plan left open** (made here; change any by asking):
+  - **"Opened listing"**: the active map has no separate detail panel; the opened listing is the one picked on the map,
+    in the list or on the scatter, which is the highlighted row of the desktop list and the pinned "Selected listing"
+    card on a phone. The heart is on that card only, not on every row.
+  - **The card copy comes from the server's active snapshot**, not from the browser: the add route takes only the MLS
+    number (404 when it is not on today's map). A saved card can hold only what the map showed; links and photos reach
+    the page only if they are https.
+  - **Header link**: "Account" after Sold | Active on the desktop, a round person button at the right of the phone's top
+    bar; shown only when signed in.
+  - The **admin** can save homes too (PartitionKey `admin`).
+  - 60 adds/removes per minute per account; adds are serialised in the process, so two at once cannot pass the cap.
+  - `/privacy` lists the saved homes and their retention (until removed or the account is deleted).
+- **Alternatives**: a heart on every list row and map popup (more to click by accident, and the plan says the opened
+  listing); storing only the MLS and reading the card live (a sold or delisted home would have no address or photo).
+- **Measured**: offline. `tests/test_favourites.py` (19): the routes (signed out, header, JSON, bad MLS, rate limit),
+  the copy from the snapshot, https-only links, per-user isolation, the 200 cap (and a race at the cap), the three
+  statuses with the price change, active over an old sale, delete-account removing only that user's favourites, and
+  the real lookups of app/main.py on small frames. A local browser run on fixed data at 1280 and 390 px: the signed-out
+  prompt, saving on desktop and seeing it filled on the phone, then (after the data moved) the same three cards and
+  statuses on both widths: Active ▼ $25,000, Sold $541,000 Dec 1, 2026, Off market.
+- **Consequences**: changes the deployed web app (`deploy_azure.yml`); no new secret. `build_site.py` leaves the new
+  files out of GitHub Pages. `daily_scrape.yml` is unaffected; the statuses follow its data after each `/refresh-data`.
+- **Status**: accepted (built to the plan); not merged

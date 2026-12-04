@@ -5,6 +5,12 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Favourites and the account page, accounts phase 3** (D53, branch `feature/user-accounts-3-favourites` from the phase 2
+  branch, 2026-12-03, tested offline (tests/test_favourites.py) and in a local browser at desktop and phone widths on
+  fixed data; **not merged**): a heart on the opened listing of `/ottawa_active` saves the home (at most 200; signed out
+  it opens a sign-in prompt); `/account` has Favourites and Settings tabs, each card Active (with the price change),
+  Sold (price and date) or Off market. Code: `app/favourites.py`, `static/js/favourites.js`.
+
 - **Chat allowance and usage meter, accounts phase 2** (D52, branch `feature/user-accounts-2-limits`, 2026-12-03,
   tested offline (tests/test_allowance.py) and in a local browser with a fake model at desktop and phone widths;
   **not merged**): each user may spend $0.15 per Ottawa day and $0.35 per Ottawa week (Monday) on chat model calls
