@@ -5,7 +5,8 @@ One row per listing that is in the census AND has a detail page. The page used i
 all days (bronze/active/<any day>/<MLS>.html.gz, up to the census day), so a daily batch of ~200 fetches adds to the
 list instead of replacing it. The listing's identity, price, status, coordinates and bedrooms always come from the
 census row of the census day; the price history and days on market come from the page's events
-(metrics.active_metrics). Nothing reads the clock: `as_of` is the census day, so re-running on the same bronze gives the
+(metrics.active_metrics). A price change newer than the page is dated from the earlier censuses: the first day that
+showed the new price. Nothing reads the clock: `as_of` is the census day, so re-running on the same bronze gives the
 same rows. `page_day` says how old the page behind a row is.
 
 Reconcile with sold (pure, no Redfin access, nothing is deleted): a row whose MLS has really been sold is left out of
@@ -52,10 +53,25 @@ CENSUS_EXTRAS_BLOB = "active/census_extras.parquet"
 DETAIL_BLOBS = (FEATURES_BLOB, ATTRIBUTES_BLOB, TEXT_BLOB, CENSUS_EXTRAS_BLOB)
 
 
-def build_row(census_row, html, as_of, streetview=False):
-    """One census row + its detail page -> (silver row, image url or None). Pure."""
+def census_price_history(days, read_prices):
+    """history(mls) -> (day, list price or None) for the census `days` ('YYYY-MM-DD'), newest first, as
+    metrics.active_metrics takes it. read_prices(day) -> {MLS: list price}; a day is read once, and only when reached."""
+    cache = {}
+
+    def history(mls):
+        for day in sorted(days, reverse=True):
+            if day not in cache:
+                cache[day] = read_prices(day)
+            yield date.fromisoformat(day), cache[day].get(mls)
+
+    return history
+
+
+def build_row(census_row, html, as_of, streetview=False, price_history=None):
+    """One census row + its detail page -> (silver row, image url or None). Pure given price_history."""
     events = parsing.parse_events(html, census_row["url"])
-    m = metrics.active_metrics(events, census_row["mls"], as_of, census_row["list_price"])
+    earlier = price_history(census_row["mls"]) if price_history else ()
+    m = metrics.active_metrics(events, census_row["mls"], as_of, census_row["list_price"], earlier)
     row = {k: v for k, v in census_row.items() if k != "alt_property_ids"}
     row["alt_property_ids"] = ",".join(census_row.get("alt_property_ids") or []) or None
     row.update(m)
@@ -71,7 +87,7 @@ def build_row(census_row, html, as_of, streetview=False):
     return row, (image_url if image_kind == "listing" else None)
 
 
-def build_rows(census_by_mls, pages, read_html, as_of, sections=None):
+def build_rows(census_by_mls, pages, read_html, as_of, sections=None, price_history=None):
     """Rows for every census listing that has a page. pages is {MLS: (page day, blob)}, read_html(blob) -> html.
     Returns ([row], {MLS: image url or None}). Pure given read_html; sorted by MLS.
     sections: a dict to fill with {MLS: details.extract(page)} from the same pages (no extra download)."""
@@ -81,7 +97,7 @@ def build_rows(census_by_mls, pages, read_html, as_of, sections=None):
             continue
         page_day, blob = pages[mls]
         html = read_html(blob)
-        row, image_urls[mls] = build_row(census_by_mls[mls], html, as_of)
+        row, image_urls[mls] = build_row(census_by_mls[mls], html, as_of, price_history=price_history)
         if sections is not None:
             sections[mls] = details.extract(html)
         row["page_day"] = page_day
@@ -209,8 +225,11 @@ def main():
     print(f"Census {day} ({'complete' if complete else 'INCOMPLETE'}): {len(by_mls)} listings; {len(pages)} MLS with a detail page "
           f"(newest page of each), {usable} of them in the census, {len(by_mls) - usable} census listings without a page.")
 
+    history = census_price_history(
+        [d for d in store.list_search_days() if d < day],
+        lambda d: {r["mls"]: r["list_price"] for r in census.read_census(sink, d) if r["mls"]})
     sections = {}
-    rows, image_urls = build_rows(by_mls, pages, store.read_bronze, as_of, sections)
+    rows, image_urls = build_rows(by_mls, pages, store.read_bronze, as_of, sections, history)
     if not rows:
         sys.exit(f"No census listing has a detail page, so there is nothing to write. {args.out_blob} left unchanged.")
     sold = load_sold(args.silver_prefix)

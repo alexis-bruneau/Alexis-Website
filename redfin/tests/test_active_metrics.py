@@ -2,7 +2,7 @@
 import unittest
 from datetime import date
 
-from redfin.transform import metrics
+from redfin.transform import active, metrics
 
 TODAY = date(2026, 10, 18)
 
@@ -47,6 +47,29 @@ class ActiveMetricsTest(unittest.TestCase):
         events = [event(0, date(2026, 10, 1), "Listed", 600_000, "A")]
         m = metrics.active_metrics(events, "A", TODAY, 575_000)
         self.assertEqual((m["last_change_amount"], m["last_change_date"]), (-25_000, TODAY))
+
+    def test_a_change_newer_than_the_page_is_dated_from_the_censuses(self):
+        events = [event(0, date(2026, 10, 1), "Listed", 600_000, "A")]
+        earlier = [(date(2026, 10, 17), 575_000), (date(2026, 10, 16), None),   # missing from a partial census
+                   (date(2026, 10, 12), 575_000), (date(2026, 10, 11), 600_000), (date(2026, 10, 5), 575_000)]
+        m = metrics.active_metrics(events, "A", TODAY, 575_000, earlier)
+        self.assertEqual((m["last_change_amount"], m["last_change_date"]), (-25_000, date(2026, 10, 12)))
+
+    def test_a_change_is_never_dated_before_the_last_price_in_the_page_history(self):
+        events = [event(0, date(2026, 10, 15), "Listed", 600_000, "A")]
+        earlier = [(date(2026, 10, 16), 575_000), (date(2026, 10, 14), 575_000)]
+        self.assertEqual(metrics.active_metrics(events, "A", TODAY, 575_000, earlier)["last_change_date"], date(2026, 10, 16))
+
+    def test_census_days_are_read_newest_first_and_only_as_far_as_needed(self):
+        prices = {"2026-10-15": {"A": 600_000}, "2026-10-16": {"A": 575_000}, "2026-10-17": {"A": 575_000},
+                  "2026-10-10": {"A": 600_000}}
+        read = []
+        history = active.census_price_history(list(prices), lambda d: read.append(d) or prices[d])
+        events = [event(0, date(2026, 10, 1), "Listed", 600_000, "A")]
+        for _ in range(2):   # the second listing reuses the days already read
+            m = metrics.active_metrics(events, "A", TODAY, 575_000, history("A"))
+            self.assertEqual(m["last_change_date"], date(2026, 10, 16))
+        self.assertEqual(read, ["2026-10-17", "2026-10-16", "2026-10-15"])
 
     def test_a_repeated_price_is_not_a_change(self):
         events = [event(0, date(2026, 9, 1), "Listed", 600_000, "A"),

@@ -1399,3 +1399,16 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   daily cap is seeded after a restart from `chatturns`, which does not include saved-search calls. Many broad searches
   share the job's cap: their backlog takes more days.
 - **Status**: accepted (built to the plan); not merged
+
+## D57 — A price change newer than the saved page is dated from the censuses (2026-12-04)
+
+- **Problem**: when the census price differed from the saved detail page's history, `last_change_date` was the census
+  day. The date moved forward on every run, so "Latest price changes" on the active map showed old cuts as today's
+  (155 of 779 changed listings were dated 2026-12-04, from pages 1 to 47 days old).
+- **Decision**: `transform.active` reads the earlier censuses in bronze, newest first, and dates the change the first
+  day of the unbroken run showing the current price, never before the last asking price in the page history. A census
+  that lacks the listing is skipped. A refetched page replaces this with Redfin's own event date.
+- **Why**: the censuses already hold when each price appeared. No new Redfin requests, no new table, and silver stays
+  rebuildable from bronze. Census days are read only as far back as a listing needs.
+- **Measured**: the 155 rows recomputed read-only land on 2026-11-21 to 2026-12-04, 22 of them on 2026-12-04.
+- **Status**: accepted

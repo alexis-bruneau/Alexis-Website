@@ -92,7 +92,7 @@ ACTIVE_METRICS = ("original_price", "first_listed_date", "days_on_market", "cumu
 ACTIVE_ASKING_EVENTS = ("Listed", "Price Changed", "Relisted")
 
 
-def active_metrics(events, mls, as_of, list_price):
+def active_metrics(events, mls, as_of, list_price, earlier_prices=()):
     """Metrics of a listing that is still for sale on `as_of`, from the property's event timeline.
 
     Same definitions as the sold metrics with `as_of` in place of the sold date, so a listing that sells later
@@ -105,7 +105,9 @@ def active_metrics(events, mls, as_of, list_price):
         price_vs_original   list_price - original_price
 
     `list_price` is today's asking price from the search results. When it differs from the last asking price in the
-    page history (the history lags, or the page was fetched earlier), it counts as a change on `as_of`.
+    page history (the history lags, or the page was fetched earlier), it counts as a change, dated the first day of the
+    unbroken run of censuses showing that price: `earlier_prices` is (day, price or None when not in that census) for
+    the censuses before `as_of`, NEWEST FIRST. It is only read as far back as needed. Without it the date is `as_of`.
     Every value is None where the events needed for it are missing. Pure: `as_of` is passed in, never read from the clock."""
     result = dict.fromkeys(ACTIVE_METRICS)
     own = [e for e in _chronological(e for e in events if e["mls"] == mls) if e["event_date"] <= as_of]
@@ -115,7 +117,14 @@ def active_metrics(events, mls, as_of, list_price):
         if e["event_type"] in ACTIVE_ASKING_EVENTS and e["price"] and (not series or series[-1][1] != e["price"]):
             series.append((e["event_date"], e["price"]))
     if list_price and (not series or series[-1][1] != list_price):
-        series.append((as_of, int(list_price)))
+        changed_on = as_of
+        if series:
+            for day, price in earlier_prices:
+                if day < series[-1][0] or (price is not None and price != list_price):
+                    break
+                if price is not None:
+                    changed_on = day
+        series.append((changed_on, int(list_price)))
     if not series:
         return result
 
