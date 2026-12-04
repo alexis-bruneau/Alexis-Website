@@ -13,7 +13,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 # Page-view counting for the sold map (docs/ANALYTICS.md). Imported as a package module under gunicorn (app.main:app)
 # and as a plain module under `python app/main.py`, where only the app/ folder is on the path.
 try:
-    from . import accounts, allowance, analytics, chat, favourites, ratelimit
+    from . import accounts, allowance, analytics, chat, favourites, ratelimit, searches
 except ImportError:
     import accounts
     import allowance
@@ -21,11 +21,12 @@ except ImportError:
     import chat
     import favourites
     import ratelimit
+    import searches
 
 # The Redfin pipeline package (pip install -e redfin). These routes only read what it writes to Azure.
 from redfin import config as redfin_config
 from redfin.analytics import neighbourhoods as nbh
-from redfin.analytics.active_filters import (apply_active_filters, beds_mask, plausible_price_ratio,
+from redfin.analytics.active_filters import (apply_active_filters, beds_mask, haversine_km, plausible_price_ratio,
                                              prepare_active_frame)
 from redfin.analytics.property_types import property_group
 from redfin.analytics.sale_curve import sale_curve
@@ -188,12 +189,6 @@ def sanitize_json(obj):
     if obj is pd.NA or obj is pd.NaT:
         return None
     return obj
-
-
-def haversine_km(lon1, lat1, lon2, lat2):
-    lon1, lat1, lon2, lat2 = map(np.radians, [lon1, lat1, lon2, lat2])
-    a = np.sin((lat2 - lat1) / 2.0) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2.0) ** 2
-    return 6371 * 2 * np.arcsin(np.sqrt(a))
 
 
 # ---------------- App -----------------------------------------------------
@@ -471,7 +466,7 @@ def active_cards(mls_list):
         cards[mls] = {"address": clean.get("address"), "price": clean.get("list_price"), "beds": clean.get("beds"),
                       "baths": clean.get("baths"), "ptype": clean.get("property_type_name"),
                       "photo": photo_url(clean.get("photo_blob")), "url": clean.get("url"),
-                      "neighbourhood": names.get(mls)}
+                      "neighbourhood": names.get(mls), "dom": clean.get("days_on_market")}
     return cards
 
 
@@ -492,6 +487,11 @@ def sold_by_mls(mls_list):
 
 favourite_service = favourites.Favourites(account_service.store, active_cards, sold_by_mls)
 app.register_blueprint(favourites.make_blueprint(favourite_service, account_service.current_user))
+
+# ---------------- Saved searches (app/searches.py, D54) ---------------------------------------------------------------
+saved_search_service = searches.Searches(account_service.store, chat_service, active_cards, app.secret_key,
+                                         neighbourhoods=get_neighbourhoods)
+app.register_blueprint(searches.make_blueprint(saved_search_service, account_service.current_user))
 
 
 def parse_area(data):

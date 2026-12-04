@@ -22,14 +22,14 @@ def quote_ok(quote, description):
     return bool(q) and q.lower() in normalise(description).lower()
 
 
-def verify(picks, candidates, allowed_positions, state, column_reason=cards.column_reason):
+def verify(picks, candidates, allowed_positions, state, column_reason=cards.column_reason, max_picks=MAX_PICKS):
     """(verified picks, issue counts). `candidates`: corpus rows (dicts) in shortlist order; `allowed_positions`: the
-    corpus positions that passed the hard filters."""
+    corpus positions that passed the hard filters. `max_picks`: the chat shows 5; a saved search keeps every match."""
     issues = {"foreign_position": 0, "duplicate": 0, "bad_quote": 0, "long_quote": 0, "steering_reason": 0,
               "filter_violation": 0, "replaced_reason": 0}
     allowed, seen, out = set(allowed_positions), set(), []
     for pick in picks:
-        if len(out) >= MAX_PICKS:
+        if len(out) >= max_picks:
             break
         pos = pick.get("position") if isinstance(pick, dict) else None
         if not isinstance(pos, int) or isinstance(pos, bool) or not 1 <= pos <= len(candidates):

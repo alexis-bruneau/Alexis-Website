@@ -29,15 +29,17 @@ connection string in the repo, a workflow or a log**: it lives only in the Conta
 **User accounts** (sign-up with an emailed code, login, reset, admin; both chats need sign-in): plan
 [docs/ACCOUNTS_PLAN.md](docs/ACCOUNTS_PLAN.md) (the owner's decisions, four phases), setup and secrets
 [docs/ACCOUNTS_SETUP.md](docs/ACCOUNTS_SETUP.md), code `app/accounts.py` (D51), the chat allowance `app/allowance.py` (D52),
-favourites `app/favourites.py` (D53).
+favourites `app/favourites.py` (D53), saved searches `app/searches.py` + `redfin/src/redfin/saved/` (D54; the daily run is
+`saved_searches.yml`, which follows the scrape).
 The listing chat's turn logs, 👍/👎 feedback, dashboard and retention (`chatturns`, `chatcontent`, `chatfeedback`):
 [docs/CHAT_TELEMETRY.md](docs/CHAT_TELEMETRY.md).
 
 ## Branch workflow
 
 - Work on feature branches and open a PR to **master**. Don't push to master directly, and don't merge PRs yourself.
-- **master is production**: the scheduled `daily_scrape.yml` runs from master, and `deploy_pages.yml` publishes the site
-  from master, and `deploy_azure.yml` deploys the web app from master. Mention in the PR when a change affects any of them.
+- **master is production**: the scheduled `daily_scrape.yml` runs from master (and `saved_searches.yml` after each
+  successful run of it), `deploy_pages.yml` publishes the site from master, and `deploy_azure.yml` deploys the web app
+  from master. Mention in the PR when a change affects any of them.
 - `eval_prompts.yml` runs only on PRs to master that change a chat prompt (paid, capped at $0.10; setup and baseline
   refresh: redfin/docs/LISTING_AGENT.md, "Eval in CI").
 

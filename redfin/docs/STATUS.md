@@ -5,6 +5,14 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Saved searches, accounts phase 4** (D54, branch `feature/user-accounts-4-saved-searches`, 2026-12-03, tested offline
+  (redfin/tests/test_saved.py, tests/test_searches.py), in a local browser at desktop and phone widths with a fake model,
+  and costed with real Haiku on a local copy of the snapshot; **not merged**): up to 2 per account, from the map's
+  filters and area or from a sentence read once and confirmed; run on save, then daily by `saved_searches.yml` after the
+  scrape; one `/account` tab per search with every current match and a New badge. **The judge prompt's quality is not
+  measured.** Needs GitHub secret `ANTHROPIC_API_KEY` (docs/ACCOUNTS_SETUP.md). Code: `redfin/src/redfin/saved/`,
+  `app/searches.py`.
+
 - **Favourites and the account page, accounts phase 3** (D53, branch `feature/user-accounts-3-favourites` from the phase 2
   branch, 2026-12-03, tested offline (tests/test_favourites.py) and in a local browser at desktop and phone widths on
   fixed data; **not merged**): a heart on the opened listing of `/ottawa_active` saves the home (at most 200; signed out

@@ -17,6 +17,7 @@ census + newest page   --transform.active->  silver/active/listings.parquet     
   per MLS (any day)                          silver/active/reconciled_out.parquet        (the removed ones: mls, sold_date, reason)
                                              silver/active/listing_features|listing_attributes|listing_text|census_extras.parquet (D32)
 silver                 --app/main.py----->  /ottawa_map (sold), /ottawa_active (active)
+silver/active + tables --saved.daily----->  searchmatches (each user's saved searches; after the scrape, D54)
 ```
 
 Details, tables and keys: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -38,6 +39,9 @@ redfin/
       daily.py               the once-a-day command, with how many listings to take (--limit-sold, --limit-active)
       verify.py              read-only freshness check (silver vs newest bronze day and latest census); daily.py runs it last
 
+    search/                the listing chat (docs/LISTING_AGENT.md)
+    saved/                 saved searches (D54): match (filters, pure), judge (the Haiku call), store (Azure Tables),
+                           run (one search), daily (`python -m redfin.saved.daily`, saved_searches.yml; counts-only log)
     analytics/             read-time helpers for the map (property_types, sale_curve, sale_filters, active_filters, neighbourhoods)
     runstats.py            steps report their counts to run/daily.py through a JSON file (no-op outside it)
   scripts/                 one-off maintenance: backfill_images.py, compare_silver.py, build_neighbourhoods.py (City of Ottawa boundaries, not redfin.ca)
@@ -83,6 +87,10 @@ python redfin/scripts/compare_silver.py --show 5        # silver_v2 vs silver on
 SILVER_PREFIX=silver_v2 python app/main.py              # look at it on the map
 python -m redfin.transform.sold --out-prefix silver     # switch (back up silver/ first)
 ```
+
+`.github/workflows/saved_searches.yml` runs `python -m redfin.saved.daily` after each successful daily scrape (needs
+`AZURE_STORAGE_CONNECTION_STRING` and `ANTHROPIC_API_KEY`; cap `SAVED_SEARCH_DAILY_USD`, default $0.25; `--dry-run`
+calls and writes nothing).
 
 Production is `.github/workflows/daily_scrape.yml` on **master** (06:00 UTC): one call to `python -m redfin.run.daily --limit-sold 200
 --limit-active 200 --refresh-url https://quartierinsights.ca/refresh-data --require-refresh` (the whole pipeline, D26): the run fails when

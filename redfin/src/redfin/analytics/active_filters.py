@@ -15,6 +15,7 @@ dict the page sends; every key is optional:
                            this one itself for the map and list; it is sent for the neighbourhood table so the table
                            and the map count the same listings
 """
+import numpy as np
 import pandas as pd
 
 from redfin.analytics.property_types import property_group
@@ -26,6 +27,13 @@ MAX_ACTIVE_PRICE_RATIO = 10
 
 NUMERIC_COLUMNS = ("latitude", "longitude", "list_price", "beds", "baths", "days_on_market", "cumulative_dom",
                    "original_price", "price_changes", "last_change_amount", "last_change_pct", "price_vs_original")
+
+
+def haversine_km(lon1, lat1, lon2, lat2):
+    """Distance in km between two points (scalars or arrays): the map's circle, shared with the saved searches."""
+    lon1, lat1, lon2, lat2 = map(np.radians, [lon1, lat1, lon2, lat2])
+    a = np.sin((lat2 - lat1) / 2.0) ** 2 + np.cos(lat1) * np.cos(lat2) * np.sin((lon2 - lon1) / 2.0) ** 2
+    return 6371 * 2 * np.arcsin(np.sqrt(a))
 
 
 def beds_mask(beds, selected):

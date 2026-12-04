@@ -25,7 +25,7 @@ p { margin: 0 0 12px; }
 form { display: flex; flex-direction: column; gap: 6px; }
 label { font-size: 14px; font-weight: 500; margin-top: 8px; }
 label.check { display: flex; align-items: center; gap: 8px; font-weight: 400; }
-input:not([type="checkbox"]) { min-height: 44px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: 8px; font: inherit; font-size: 16px; background: var(--surface); color: var(--ink); }
+input:not([type="checkbox"]):not([type="radio"]) { min-height: 44px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: 8px; font: inherit; font-size: 16px; background: var(--surface); color: var(--ink); }
 input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 small { color: var(--muted); font-size: 13px; }
 button { min-height: 44px; margin-top: 12px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; font-weight: 500; cursor: pointer; }
@@ -39,7 +39,7 @@ button.danger { background: var(--down); }
 .note.error { border-color: rgba(180, 35, 24, .4); color: var(--down); }
 .note.ok { border-color: rgba(15, 107, 92, .4); color: var(--accent-ink); }
 
-/* ── signed in: the account in tabs (Favourites | saved searches, phase 4 | Settings) ── */
+/* ── signed in: the account in tabs (Favourites | saved searches | Settings) ── */
 .acct.wide { max-width: 960px; }
 .acct-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 12px; }
 .acct-head h1 { margin: 0; }
@@ -76,13 +76,48 @@ button.danger { background: var(--down); }
 .fav-actions button { margin: 0 0 0 auto; }
 button.small { min-height: 36px; padding: 0 12px; font-size: 14px; }
 
+/* ── saved searches (searches.js) ── */
+.tab-group { display: contents; }
+.tabs a span.name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs .count.new { background: var(--accent); border-color: var(--accent); color: #fff; }
+.sr-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.sr-head h2 { margin: 0; font-size: 19px; overflow-wrap: anywhere; }
+.sr-actions, .sr-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.sr-actions button, .sr-confirm button { margin: 0; }
+.sr-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.sr-prompt { margin: 8px 0 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.sr-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; padding: 0; list-style: none; }
+.sr-chips li { padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 13px; }
+.sr-note { margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 14px; color: var(--ink-2); }
+textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--control-line); border-radius: 8px; font: inherit; font-size: 16px; background: var(--surface); color: var(--ink); resize: vertical; }
+textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr-form { max-width: 560px; margin-bottom: 20px; padding: 16px; }
+.sr-form fieldset { margin: 8px 0 0; padding: 0; border: 0; }
+.sr-form legend { padding: 0; font-size: 14px; font-weight: 500; }
+.sr-pair label input { width: 100%; font-weight: 400; margin-top: 4px; }
+.sr-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; align-items: end; }
+.sr-checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.sr-checks.column { flex-direction: column; }
+.sr-checks label { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; margin: 0; font-weight: 400; }
+.sr-checks input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.sr-preview { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 8px; background: #f2f8f7; font-size: 14px; }
+.sr-preview p { margin: 0 0 6px; }
+.sr-preview p:last-child { margin-bottom: 0; }
+.sr-preview .sr-chips { margin: 4px 0 8px; }
+.badge.new { background: var(--accent); color: #fff; }
+.sr-quote { margin: 6px 0 0; padding-left: 10px; border-left: 3px solid var(--line); font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; }
+.sr-reason { margin: 4px 0 0; font-size: 13px; color: var(--ink-2); }
+#srMore { display: block; margin: 16px auto 0; padding: 0 24px; }
+.sr-list-gap { margin-top: 12px; }
+
 /* phones: the tabs are a bar at the bottom of the screen, like the map's (D: bottom tabs) */
 @media (max-width: 900px) {
   body.has-tabs { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
   .acct.wide { margin-top: 20px; }
   .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; margin: 0; gap: 0; padding: 0 0 env(safe-area-inset-bottom);
           background: var(--surface); border-top: 1px solid var(--line); border-bottom: 0; }
-  .tabs a { flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 60px; padding: 4px; font-size: 12px; border-bottom: 0; border-top: 2px solid transparent; margin: 0; position: relative; }
+  .tabs a span.name { max-width: 100%; }
+  .tabs a { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 2px; min-height: 60px; padding: 4px; font-size: 12px; border-bottom: 0; border-top: 2px solid transparent; margin: 0; position: relative; }
   .tabs a.on { border-top-color: var(--accent); }
   .tabs .ico { width: 22px; height: 22px; }
   .tabs .count { position: absolute; top: 6px; left: calc(50% + 8px); }
@@ -92,4 +127,5 @@ button.small { min-height: 36px; padding: 0 12px; font-size: 14px; }
   .fav-body { padding: 10px 12px; }
   .fav-price { font-size: 17px; }
   .panel.narrow { max-width: none; }
+  .sr-pair { grid-template-columns: 1fr; }
 }

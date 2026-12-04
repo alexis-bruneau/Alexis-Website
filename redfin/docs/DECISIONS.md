@@ -1347,3 +1347,55 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
 - **Consequences**: changes the deployed web app (`deploy_azure.yml`); no new secret. `build_site.py` leaves the new
   files out of GitHub Pages. `daily_scrape.yml` is unaffected; the statuses follow its data after each `/refresh-data`.
 - **Status**: accepted (built to the plan); not merged
+
+## D54. Saved searches: filters in code, one cached Haiku verdict per listing, a daily job after the scrape
+
+- **Date**: 2026-12-03
+- **Context**: accounts phase 4 (docs/ACCOUNTS_PLAN.md): at most 2 saved searches per user, from the active map's filters
+  or from a sentence; run on save and daily after the scrape; every current match on its own account tab.
+- **Decision**:
+  - One package, `redfin.saved`, used by the web app (on save) and the daily job. **Filter** searches apply the map's own
+    `apply_active_filters` and area (free). **Prompt** searches store the state of one criteria call, shown for
+    confirmation through a signed 30-minute token (what is saved is what was shown), and apply the chat's hard filters
+    with no relaxing.
+  - Wishes are judged by a **new prompt** (`saved/judge.py`), a copy of the rerank that answers for every candidate (the
+    rerank returns at most 5 of 40, so it cannot say which homes match), batches of 40, Haiku, quotes checked by
+    `search.verify` (now with `max_picks`). The chat's prompts are unchanged.
+  - Verdicts are cached in `searchranked` per (search, MLS, hash of description + tags). A price change does not pay for
+    a new verdict.
+  - Tables: `savedsearches` (PK user), `searchmatches` and `searchranked` (PK search id), `searchspend` (the job's spend
+    per Ottawa day, so a second run gets no new budget).
+  - `saved_searches.yml`: `workflow_run` on a successful "Daily Redfin Scrape" on master, plus `workflow_dispatch`;
+    `python -m redfin.saved.daily`; new or changed listings first, then the backlog, one batch per search in turn; stops
+    at `SAVED_SEARCH_DAILY_USD` (default $0.25; one call can take it just over) and exits 0. The log holds counts only.
+- **The user's decisions** (asked while building): judge every home rather than rank the best 5; on save judge the best
+  80 text matches (charged to the user) and the rest in the daily runs; "Save this search" keeps the map's area, which
+  can be removed; no New badge on the first run (New = first matched in a later run; changed criteria start over).
+- **Choices the plan left open** (change any by asking):
+  - A listing matches only when it **clearly meets every wish** (strict: "fenced backyard" is not "big backyard").
+  - A home that was already there when the search was saved is never New when the backlog reaches it later. A home
+    whose changed text now matches is New. A filter match that leaves and comes back counts as New.
+  - A match waiting for a new verdict (its text changed, budget or key missing) stays, without a quote that is gone.
+  - The tab shows only matches still on the map today; the map's price-change buttons are saved too.
+  - The cap of 2 applies to the admin; 10 previews per hour and 20 changes per minute per account; filter searches are
+    free and work without an API key.
+  - The judge is not registered with the chat's prompt registry, so the chat eval in CI neither runs for it nor tests it.
+- **Alternatives**: the rerank prompt over many groups of 40 keeping its top 5 (misses matches, and which ones depends on
+  the grouping); judging all candidates on save (one broad search measured $0.13, most of a user's day allowance of
+  $0.15, and minutes of waiting); running the job inside the web app (one process, restarts, and a second scheduler).
+- **Measured** (real Haiku, local copy of the 2026-12-02 snapshot, 2,614 listings, in-memory tables; "yesterday" = without
+  the listings 0-1 days on market; not production):
+  - Saving "a house with a big backyard": criteria $0.0002 + 2 judge calls for the best 80 of 1,298 = $0.0099, 25 s.
+  - First daily run (its backlog): 1,218 listings, 31 calls, **$0.130**, 228 s.
+  - A normal day: 20 new candidates, 1 call, **$0.0023**, 6 s. About $0.0001 per listing judged.
+  - The other sample ("3 bedrooms under $700k in Kanata with a finished basement") had no wish: the finished basement is
+    a hard filter, so $0.0007 to read it and no judging.
+  - 288 of 1,318 homes matched "big backyard"; 280 with a verified quote. **Precision and recall are not measured.**
+  - After this run the reason instruction was reworded (reasons said "Card describes..."); one call, $0.0051, checked it.
+  - Offline: redfin/tests/test_saved.py (23), tests/test_searches.py (27).
+- **Consequences**: a new workflow runs after the production scrape (it only reads silver and writes the four tables);
+  `deploy_azure.yml` ships the web change; no new Container App secret; GitHub needs `ANTHROPIC_API_KEY` (already used by
+  `eval_prompts.yml`). Saving a typed search holds one of the chat's 2 slots while it judges (about 25 s). The global
+  daily cap is seeded after a restart from `chatturns`, which does not include saved-search calls. Many broad searches
+  share the job's cap: their backlog takes more days.
+- **Status**: accepted (built to the plan); not merged

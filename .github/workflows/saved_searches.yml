@@ -1,0 +1,61 @@
+name: Saved searches
+
+# Runs every user's saved search (docs/ACCOUNTS_PLAN.md phase 4, D54) over the snapshot the daily scrape just wrote:
+# python -m redfin.saved.daily. Hard filters in code; Haiku only for listings a prompt search has not judged yet, under its
+# own cap per Ottawa day (SAVED_SEARCH_DAILY_USD, default $0.25). It never contacts redfin.ca and writes only the
+# saved-search tables (savedsearches, searchmatches, searchranked, searchspend).
+# The log may be public: the command prints counts only.
+# Needs the secrets AZURE_STORAGE_CONNECTION_STRING (as daily_scrape.yml) and ANTHROPIC_API_KEY (as eval_prompts.yml).
+# To change the cap: repository variable SAVED_SEARCH_DAILY_USD (0 stops all model calls). To switch the whole thing
+# off: Actions > Saved searches > Disable workflow.
+
+on:
+  workflow_run:
+    workflows: ["Daily Redfin Scrape"]   # the `name:` of daily_scrape.yml
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: saved-searches
+  cancel-in-progress: false
+
+jobs:
+  run:
+    # after the scrape only when it succeeded: a failed one may have left silver stale
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check the storage secret is set
+        env:
+          AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
+        run: |
+          if [ -z "$AZURE_STORAGE_CONNECTION_STRING" ]; then
+            echo "::error::The GitHub secret AZURE_STORAGE_CONNECTION_STRING is not set (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./redfin[saved]"
+
+      - name: Run the saved searches
+        env:
+          AZURE_STORAGE_CONNECTION_STRING: ${{ secrets.AZURE_STORAGE_CONNECTION_STRING }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SAVED_SEARCH_DAILY_USD: ${{ vars.SAVED_SEARCH_DAILY_USD }}
+        run: python -m redfin.saved.daily

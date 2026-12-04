@@ -84,7 +84,7 @@
       <p class="links"><a href="#signin">Back to sign in</a></p>
     </section>
 
-    <!-- Signed in: the account, in tabs. Favourites | (phase 4: one tab per saved search) | Settings. The URL hash picks one. -->
+    <!-- Signed in: the account, in tabs. Favourites | one tab per saved search | New search | Settings. The URL hash picks one. -->
     <section id="view-account" hidden>
       <div class="acct-head">
         <h1>Your account</h1>
@@ -94,7 +94,7 @@
         <a role="tab" id="tab-favourites" href="#favourites" aria-controls="panel-favourites">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7Z"/></svg>
           <span>Favourites</span> <span class="count" id="favCount"></span></a>
-        <!-- phase 4: the saved-search tabs go here -->
+        <span id="searchTabs" class="tab-group" role="presentation"></span> <!-- one per saved search, then "New search" (searches.js) -->
         <a role="tab" id="tab-settings" href="#settings" aria-controls="panel-settings">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.7l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.7v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2Z"/><circle cx="12" cy="12" r="3"/></svg>
           <span>Settings</span></a>
@@ -105,6 +105,78 @@
         <p id="favEmpty" class="empty" hidden>No saved homes yet. Open a listing on the <a href="/ottawa_active">map</a> and tap the heart.</p>
         <p id="favLoading" class="empty" hidden>Loading your favourites…</p>
         <div id="favList" class="fav-grid"></div>
+      </div>
+
+      <!-- One saved search (#search-<id>), filled by searches.js -->
+      <div id="panel-search" class="panel" role="tabpanel" hidden>
+        <p id="srLoading" class="empty" hidden>Loading your search…</p>
+        <div id="srView" hidden>
+          <div class="sr-head">
+            <h2 id="srName"></h2>
+            <div class="sr-actions">
+              <button type="button" class="ghost small" id="srEdit">Edit</button>
+              <button type="button" class="ghost small" id="srDelete">Delete</button>
+            </div>
+          </div>
+          <div id="srConfirm" class="sr-confirm" hidden>
+            <span>Delete this saved search and its matches?</span>
+            <button type="button" class="danger small" id="srDeleteYes">Delete search</button>
+            <button type="button" class="ghost small" id="srDeleteNo">Keep it</button>
+          </div>
+          <p id="srPrompt" class="sr-prompt" hidden></p>
+          <ul id="srChips" class="sr-chips" aria-label="What this search looks for"></ul>
+          <p id="srStatus" class="panel-lead"></p>
+          <p id="srPending" class="sr-note" hidden></p>
+          <p id="srTip" class="sr-note" hidden></p>
+
+          <form id="srEditForm" class="card sr-form" novalidate hidden>
+            <label for="seName">Name</label>
+            <input id="seName" required maxlength="40" />
+            <div id="sePromptFields" hidden>
+              <label for="sePrompt">What are you looking for?</label>
+              <textarea id="sePrompt" maxlength="200" rows="3"></textarea>
+              <div id="sePreview" class="sr-preview" hidden></div>
+            </div>
+            <div id="seFilterFields" hidden>
+              <div class="sr-pair">
+                <label>Lowest price ($)<input id="seMinPrice" type="number" min="0" step="10000" inputmode="numeric" /></label>
+                <label>Highest price ($)<input id="seMaxPrice" type="number" min="0" step="10000" inputmode="numeric" /></label>
+              </div>
+              <fieldset><legend>Bedrooms</legend><div id="seBeds" class="sr-checks"></div></fieldset>
+              <fieldset><legend>Property type</legend><div id="seTypes" class="sr-checks"></div></fieldset>
+              <div class="sr-pair">
+                <label>Days on market, from<input id="seMinDom" type="number" min="0" max="3650" inputmode="numeric" /></label>
+                <label>to (7 = listed in the last 7 days)<input id="seMaxDom" type="number" min="0" max="3650" inputmode="numeric" /></label>
+              </div>
+              <fieldset><legend>Price changes</legend><div id="seChanges" class="sr-checks"></div></fieldset>
+              <fieldset><legend>Area</legend><div id="seArea" class="sr-checks column"></div></fieldset>
+            </div>
+            <div class="sr-buttons">
+              <button type="submit" id="seSubmit">Save changes</button>
+              <button type="button" class="ghost" id="seCancel">Cancel</button>
+            </div>
+          </form>
+
+          <p id="srEmpty" class="empty" hidden></p>
+          <div id="srList" class="fav-grid"></div>
+          <button type="button" class="ghost" id="srMore" hidden>Show more</button>
+        </div>
+      </div>
+
+      <!-- A new text search (#new-search): describe it, see what was understood, then save -->
+      <div id="panel-new-search" class="panel card narrow" role="tabpanel" hidden>
+        <h2>New search</h2>
+        <p class="panel-lead">Describe the home you're looking for. To save a search by filters instead, set them on the
+          <a href="/ottawa_active">map</a> and tap “Save this search” in Filters.</p>
+        <form id="newSearchForm" novalidate>
+          <label for="nsName">Name</label>
+          <input id="nsName" required maxlength="40" placeholder="Kanata with a yard" />
+          <label for="nsPrompt">What are you looking for?</label>
+          <textarea id="nsPrompt" required maxlength="200" rows="3" placeholder="3 bedrooms under $700k in Kanata with a finished basement and a big backyard"></textarea>
+          <small>Reading it uses a little of your chat allowance. <a href="/privacy">Privacy</a></small>
+          <div id="nsPreview" class="sr-preview" role="status" hidden></div>
+          <button type="submit" id="nsSubmit">Check my search</button>
+        </form>
       </div>
 
       <div id="panel-settings" class="panel card narrow" role="tabpanel" aria-labelledby="tab-settings" hidden>
@@ -136,6 +208,7 @@
     </section>
   </main>
 
+  <script src="/static/js/searches.js"></script>
   <script src="/static/js/account.js"></script>
 </body>
 

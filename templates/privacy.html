@@ -34,6 +34,10 @@
         <li><b>The homes you save</b> (favourites, at most 200): the listing's MLS number and a copy of its card when you
           saved it (address, price, bedrooms, bathrooms, type, photo and listing links, neighbourhood), so it can still
           be shown after the listing leaves the map.</li>
+        <li><b>Your saved searches</b> (at most 2): the name you give each one; its filters and area (for a circle on the
+          map, the point at its centre and the radius) or the sentence you typed and what was understood from it; the
+          homes that match, with the day each first matched; and, for a typed search, which homes were already checked
+          against your wishes.</li>
       </ul>
       <p>While you sign up or reset your password we keep the code (as a keyed hash, never the code itself), when it
         expires and how many tries were made. These rows are deleted once the code is used, and otherwise within about a
@@ -44,6 +48,9 @@
         model. We keep each message, after removing email addresses and phone numbers, with the answer, for 30 days to
         improve the answers (180 days if you rated that answer). Usage numbers (cost, timing, which listings were
         returned) are kept for a year. These records carry a random id per browser tab, not your email or username.</p>
+      <p>A search you save in words is also sent to Anthropic: once to understand it, then your wishes together with the
+        descriptions of listings, when it is saved and each day after the new listings arrive. Your name, email and
+        username are not sent. These calls are not part of the chat records above.</p>
       <p>Each account has a daily and a weekly chat allowance. To apply it we keep, for your account, one number per day:
         what that day's chat use cost. No message is in it. It is kept until you delete your account.</p>
 
@@ -59,7 +66,9 @@
           Communication Services).</li>
         <li><b>Cloudflare Turnstile</b>: the check on the sign-up and password-reset forms that keeps bots out. It runs
           in your browser on those two forms only.</li>
-        <li><b>Anthropic</b>: processes chat messages to answer them.</li>
+        <li><b>Anthropic</b>: processes chat messages to answer them, and typed saved searches.</li>
+        <li><b>GitHub</b>: runs the daily job that checks saved searches. It reads them from Azure while it runs and
+          keeps no copy; its log holds counts only.</li>
       </ul>
 
       <h2>How long it is kept</h2>
@@ -69,6 +78,7 @@
         <li>Chat messages: 30 days (180 if rated). Chat usage numbers: one year.</li>
         <li>Your daily chat-use totals (for the allowance): until you delete your account.</li>
         <li>Your saved homes: until you remove them or delete your account.</li>
+        <li>Your saved searches and their matches: until you delete the search or your account.</li>
       </ul>
 
       <h2>Deleting your account</h2>
