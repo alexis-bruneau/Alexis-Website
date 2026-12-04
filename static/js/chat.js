@@ -6,6 +6,8 @@
    file applies them through the page's own code (fetchActivePoints, the filter panel, highlightListing).
    One set of filters: the chat and the filter panel are two ways to edit it. Moving the area by hand (radius, Circle |
    Neighbourhood) ends "chat results" mode; the chat's filters stay in its strip.
+   A drawn area (D59, drawarea.js): the search state holds it ("drawn_area"), the map shows it, and an answer that could
+   not place a name offers to draw it. It stays on the map, the chat's, until the visitor clears it.
    Loaded last (after active.js, neighbourhoods.js, period.js, v2.js), whose globals it uses.
    ═══════════════════════════════════════════════════════════ */
 (function listingChat() {
@@ -20,14 +22,16 @@
   const SESSION_STORE = "qi-chat-session-v1";   // a random id per tab, sent with every turn (chat telemetry, D44)
   const thread = $("chatThread"), chipsEl = $("chatChips"), sugEl = $("chatSug"), box = $("chatBox");
 
-  const S = { state: null, history: [], msgs: [], stack: [], shown: [], home: null, busy: false, lang: "en", controller: null };
+  // held: the drawn area as of the last answer. A shape on the map that differs from it was drawn since, and goes with
+  // the next turn.
+  const S = { state: null, history: [], msgs: [], stack: [], shown: [], home: null, held: null, busy: false, lang: "en", controller: null };
   const chatMap = { active: false, mls: [], panel: null, suppressEnd: false };
 
   // ───────── storage (per tab; the page works without it) ─────────
   function save() {
     try {
       sessionStorage.setItem(STORE, JSON.stringify({ state: S.state, history: S.history, msgs: S.msgs.slice(-40),
-        stack: S.stack.slice(-10), shown: S.shown, home: S.home, lang: S.lang, chips: S.chips || [] }));
+        stack: S.stack.slice(-10), shown: S.shown, home: S.home, held: S.held, lang: S.lang, chips: S.chips || [] }));
     } catch (e) { /* private window or storage off */ }
   }
   function load() {
@@ -37,7 +41,7 @@
       const d = JSON.parse(raw);
       // older sessions stored a "welcome" bubble as the first message: the empty chat is drawn on its own now
       Object.assign(S, { state: d.state || null, history: d.history || [], msgs: (d.msgs || []).filter((m) => m.who !== "welcome"), stack: d.stack || [],
-        shown: d.shown || [], home: d.home || null, lang: d.lang || "en", chips: d.chips || [] });
+        shown: d.shown || [], home: d.home || null, held: d.held || null, lang: d.lang || "en", chips: d.chips || [] });
     } catch (e) { /* ignore */ }
   }
   // Groups the turns of one conversation in the logs; the server keeps it only if it is 8-40 of [A-Za-z0-9_-].
@@ -470,6 +474,9 @@
       if (n) parts.push(`<button type="button" class="c-btn cm-only" data-go="map">${fr() ? `Voir ${n} sur la carte` : `Show ${n} on the map`}</button>`);
     }
     (p.notes || []).forEach((n) => parts.push(`<p class="small">${esc(n)}</p>`));
+    if (p.draw_offer && p.turn_id && window.drawArea) {
+      parts.push(`<button type="button" class="c-btn" data-draw="${esc(p.turn_id)}">${fr() ? "Dessiner sur la carte" : "Draw it on the map"}</button>`);
+    }
     if (p.data_note) parts.push(`<p class="small">${esc(p.data_note)}</p>`);
     return `<div class="bot">${parts.join("")}</div>`;
   }
@@ -758,7 +765,14 @@
     const picked = SOLD ? S.picked && S.picked.mls : typeof focusedMls !== "undefined" && focusedMls;
     return { selected_mls: picked || S.home || null, shown_mls: S.shown };
   }
-  async function send(body, { echo } = {}) {
+  // The shape to send with a turn: the map's drawn area when the chat has not seen it (drawn, or edited, by hand)
+  function newShape(action) {
+    if (SOLD || !window.drawArea || areaMode !== "draw") return null;
+    if (action && (action.type === "draw" || (action.type === "remove" && action.key === "drawn_area"))) return null;
+    const points = window.drawArea.points();
+    return points && JSON.stringify(points) !== JSON.stringify(S.held) ? points : null;
+  }
+  async function send(body, { echo, undoTo } = {}) {
     if (S.busy) return;
     S.busy = true;
     leaveEmpty();
@@ -786,7 +800,8 @@
           return;
         }
       }
-      const { status, data } = await askTurn({ ...body, ...(SOLD ? { map: "sold" } : {}), state: S.state || {},
+      const drawn = newShape(body.action);
+      const { status, data } = await askTurn({ ...body, ...(SOLD ? { map: "sold" } : {}), ...(drawn ? { drawn } : {}), state: S.state || {},
         history: S.history.slice(-4), context: context(), session_id: sessionId(),
         ...(free ? { free: true } : {}), ...(token ? { turnstile_token: token } : {}) }, (event) => showProgress(work, event));
       work.remove();
@@ -812,12 +827,14 @@
         scrollEnd();        // the suggestions came back under the thread: keep the whole message in view
         return;
       }
-      await applyAnswer(data, body);
+      await applyAnswer(data, body, undoTo);
     } catch (e) {
       work.remove();
       renderChips();
       if (e.name !== "AbortError") push({ who: "sys", text: "I couldn't answer that. Your filters didn't change." });
     } finally {
+      // a "Clear" that did not go through: the search still has its area, so the map shows it again
+      if (window.drawArea && S.state && S.state.drawn_area && !window.drawArea.points()) window.drawArea.set(S.state.drawn_area);
       S.busy = false;
       S.controller = null;
       updateSend();
@@ -852,7 +869,7 @@
     send({ action });
   }
 
-  async function applyAnswer(p, body) {
+  async function applyAnswer(p, body, undoTo) {
     if (p.route === "command") {
       if (p.command === "undo") return undo();
       if (p.command === "start_over") return startOver();
@@ -860,7 +877,7 @@
     S.lang = p.language || S.lang;
     const isSearch = Array.isArray(p.matched_mls);
     if (isSearch && S.state && JSON.stringify(S.state) !== JSON.stringify(p.state) && !(body.action && body.action.type === "restore" && body.undo)) {
-      S.stack.push(S.state);
+      S.stack.push(undoTo || S.state);
     }
     S.state = p.state;
     S.chips = p.chips;
@@ -876,6 +893,7 @@
     renderChips();
     renderSuggestions(p.suggestions);
     chrome();   // the answer's language may differ from the last one
+    await followShape(p.state);
     if (isSearch) await showOnMap(p.state, p.ranked_mls || p.matched_mls);
     if (SOLD && isSearch && !p.ranked_mls && p.counts && p.counts.matched > p.matched_mls.length) {
       setDataStatus("limit", `The map and list show the newest ${p.matched_mls.length.toLocaleString()} of ${p.counts.matched.toLocaleString()} sales the chat found. The figures count only those.`);
@@ -909,14 +927,36 @@
     document.querySelectorAll("#changeFilter .ptype-btn").forEach((b) => b.classList.toggle("selected", selectedChanges.includes(b.dataset.change)));
     chatMap.panel = snapshot();
   }
+  // Switches the area buttons without that ending the chat's results
+  async function switchArea(mode) {
+    if (typeof setAreaMode !== "function") return;
+    chatMap.suppressEnd = true;
+    await setAreaMode(mode);
+    chatMap.suppressEnd = false;
+  }
+  // The search's drawn area on the map. A shape drawn for the map alone, which the chat never had, is left alone.
+  async function followShape(state) {
+    const draw = window.drawArea;
+    if (!draw) return;
+    const shape = (state && state.drawn_area) || null;
+    if (shape) {
+      S.held = shape;
+      draw.set(shape);
+      draw.show(areaMode === "draw" || chatMap.active ? "edit" : "held");
+    } else if (S.held) {
+      S.held = null;
+      draw.set(null);
+      if (areaMode === "draw") await switchArea("circle");
+    }
+  }
   async function showOnMap(state, mls) {
+    const shape = window.drawArea && state.drawn_area;
+    if (window.drawArea) window.drawArea.cancel();
     chatMap.active = true;
     chatMap.mls = mls;
-    if (areaMode === "neighbourhood" && typeof setAreaMode === "function") {
-      chatMap.suppressEnd = true;
-      await setAreaMode("circle");
-      chatMap.suppressEnd = false;
-    }
+    if (shape && !SOLD) await switchArea("draw");            // the active map: the drawn area is the area
+    else if (areaMode === "neighbourhood") await switchArea("circle");
+    if (shape) window.drawArea.show("edit");
     map.closePopup();
     map.removeLayer(circle);
     map.removeLayer(handle);
@@ -927,8 +967,10 @@
   }
   function fitToResults() {
     const pts = ((SOLD ? PAGE.points() : basePoints) || []).filter((p) => p.latitude != null && p.longitude != null);
-    if (!pts.length) return;
-    const bounds = L.latLngBounds(pts.map((p) => [p.latitude, p.longitude]));
+    const shape = (S.state && S.state.drawn_area) || null;
+    if (!pts.length && !shape) return;
+    // a drawn area stays whole on screen; otherwise the results
+    const bounds = L.latLngBounds(shape || pts.map((p) => [p.latitude, p.longitude]));
     const pad = typeof visibleMapPadding === "function" ? visibleMapPadding(30) : { padding: [30, 30] };
     // sold map: the open chat panel covers the left of the map too (visibleMapPadding only knows the list and the table)
     if (SOLD && !PHONE.matches && isOpen() && pad.paddingTopLeft) {
@@ -943,7 +985,9 @@
     chatMap.mls = [];
     $("chatMapBanner").hidden = true;
     map.closePopup();
-    if (areaMode !== "neighbourhood") { circle.addTo(map); handle.addTo(map); }
+    if (areaMode === "circle") { circle.addTo(map); handle.addTo(map); }
+    // "Back to my area" in draw mode: the shape is that area. In another mode it stays, dashed, the chat's until cleared
+    if (window.drawArea) window.drawArea.show(areaMode === "draw" ? "edit" : chatHoldsArea() ? "held" : "none");
     if (note) push({ who: "sys", text: note });
     redraw();
   }
@@ -1026,6 +1070,51 @@
       send({ action: { type: "set", values } });
     },
   };
+  // ───────── the drawn area (D59) ─────────
+  const chatHoldsArea = () => !!(S.state && S.state.drawn_area);
+  window.chatHoldsArea = chatHoldsArea;
+  // A drawn point dragged (points) or "Clear" (null), from neighbourhoods.js. True: the chat has taken it and will
+  // redraw the map with its answer.
+  window.chatDraw = (points) => {
+    if (!chatHoldsArea()) return false;
+    if (chatMap.active && !S.busy) {
+      if (!points) push({ who: "sys", text: fr() ? "Retiré : Zone dessinée" : "Removed: Drawn area" });
+      send({ action: points ? { type: "draw", points } : { type: "remove", key: "drawn_area" } });
+      return true;
+    }
+    // the map is the visitor's own: the chat's search follows the change, for its next turn
+    S.state = { ...S.state, drawn_area: points };
+    if (!points) {
+      S.held = null;
+      S.chips = (S.chips || []).filter((c) => c.key !== "drawn_area");
+      renderChips();
+    }
+    save();
+    return false;
+  };
+  // "Draw it on the map": draw the place the search could not find, then run that search inside the shape
+  function drawFor(offer) {
+    const draw = window.drawArea;
+    if (PHONE.matches) goTab("map");
+    draw.start({
+      cancel: () => { if (PHONE.matches) goTab("ask"); },
+      done: async (points) => {
+        if (!SOLD) await switchArea("draw");
+        draw.show("edit");
+        if (PHONE.matches) goTab("ask");
+        if (S.busy) return;                    // a turn is running: the shape goes with the next one
+        push({ who: "me", text: fr() ? "Chercher dans la zone dessinée" : "Search the area I drew" });
+        if (offer.question) {                  // a question about sales: the same one, about the shape
+          redraw();
+          send({ action: { type: "draw", points, question: offer.question } });
+        } else {
+          S.state = offer.state;               // the search of that message; Undo goes back to it without the name
+          send({ action: { type: "draw", points } }, { undoTo: { ...offer.state, areas: [] } });
+        }
+      },
+    });
+  }
+
   // Moving the area by hand ends chat results (capture phase: before the page's own handlers run)
   $("radiusInput").addEventListener("change", () => endChatMap(fr() ? "Carte revenue à votre secteur." : "The map is back to your own area. The chat's filters stay in its strip."), true);
   document.querySelectorAll("#areaToggle .area-btn").forEach((b) => b.addEventListener("click", () => endChatMap(fr() ? "Carte revenue à votre secteur." : "The map is back to your own area. The chat's filters stay in its strip."), true));
@@ -1063,7 +1152,12 @@
     send({ action: { type: "restore" }, undo: true });
   }
   function startOver() {
-    S.state = null; S.history = []; S.msgs = []; S.stack = []; S.shown = []; S.chips = []; S.home = null;
+    const hadShape = window.drawArea && (chatHoldsArea() || S.held);
+    S.state = null; S.history = []; S.msgs = []; S.stack = []; S.shown = []; S.chips = []; S.home = null; S.held = null;
+    if (hadShape) {
+      window.drawArea.set(null);
+      if (areaMode === "draw") switchArea("circle");
+    }
     endChatMap();
     chatMap.panel = null;
     $("clearFilters").click();   // back to the page's default filters, as the reset of the filter panel does
@@ -1140,6 +1234,12 @@
     if (aboutLink) { openAbout(aboutLink); return; }
     const fbEl = e.target.closest(".fb[data-turn]");
     if (fbEl) { onFeedback(e, fbEl); return; }
+    const draw = e.target.closest("[data-draw]");
+    if (draw) {
+      const m = fbMsg(draw.dataset.draw);
+      if (m && !S.busy) drawFor(m.payload.draw_offer);
+      return;
+    }
     const go = e.target.closest("[data-go]");
     if (go) {
       if (go.dataset.go === "listings") window.setView("listings");
@@ -1161,6 +1261,10 @@
 
   // ───────── restore the conversation of this tab ─────────
   load();
+  if (window.drawArea && chatHoldsArea()) {
+    window.drawArea.set(S.state.drawn_area);
+    window.drawArea.show("held");
+  }
   renderChips();
   refreshTabs();
   if (document.body.dataset.mtab === "ask") start();

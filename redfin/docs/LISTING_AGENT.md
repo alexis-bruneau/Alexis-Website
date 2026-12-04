@@ -90,6 +90,30 @@ python -m redfin.search.eval run --map sold --allow-api --ids SP1,SP2,SP3,SP4,SP
   cards, column reasons and one-home sheet, and in the sentence of a market question.
 - **Flags**: `criteria.settle_diff` drops the flag that restates a percentage in the model's answer (see D50).
 
+## A drawn area (D59)
+
+A shape drawn on the map is a search state key, **`drawn_area`**: `[[lat, lng], ...]`, 3 to 50 points, not closed, 5
+decimals, checked by `analytics/drawn_area.clean_polygon`. It replaces `areas` in the filters, the market figures and
+saved prompt searches. Its label ("Drawn area" / "your drawn area") is written by code per language, not stored.
+
+**It is not part of the model's wire format.** `to_wire`, the schemas and the prompts have no such field, `extract`
+returns it null, and `rerank.build_user` leaves it out. Keep it that way: coordinates never go to a model, and a turn
+with a shape costs the same tokens as one without.
+
+| Turn | What happens to the shape (`criteria.carry_drawn`) |
+|---|---|
+| Follow-up, or a new search naming no place | kept |
+| A newly named place | cleared; the place is searched |
+| "anywhere", "all of Ottawa", "the whole city" (a market question: also "in Ottawa") | cleared |
+| The chip "Drawn area ×" (`{"type": "remove", "key": "drawn_area"}`), Start over | cleared |
+| A place the model copied from an earlier message | ignored, kept |
+| A shape drawn since the last answer (`/ask` body `drawn`) | wins over a place typed with it; one note says so |
+
+`/ask` also takes the action `{"type": "draw", "points": [...]}` (search the shape instead of any name; with `question`,
+the market question of an earlier answer). An answer that could not place a name carries `draw_offer`
+(`{"state": ...}` or `{"question": ...}`), which the page turns into "Draw it on the map". Any bad shape in a request is
+a 400 with the message, before any limit or model call.
+
 ## Questions about one home (2026-11-30, D41)
 
 Not part of the proposal below. A specific question about the selected home ("is the basement finished?") is answered

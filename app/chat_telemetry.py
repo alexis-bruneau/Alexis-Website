@@ -128,6 +128,20 @@ def _app_version():
 APP_VERSION = _app_version()
 
 
+# A drawn area (D59) is coordinates: stored text keeps only how many points it had
+SHAPE_KEYS = ("drawn_area", "points", "drawn")
+
+
+def without_shapes(value):
+    """A copy of a state or an action with every drawn shape replaced by {"vertices": n}."""
+    if isinstance(value, dict):
+        return {k: {"vertices": len(v) if isinstance(v, list) else 0} if k in SHAPE_KEYS and v is not None
+                else without_shapes(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [without_shapes(v) for v in value]
+    return value
+
+
 def step_timings(out, records):
     """{step: seconds} for one turn: the non-model steps from the engine's `timings`, the model steps (criteria,
     rerank, answer) from the calls' own records."""
@@ -141,19 +155,21 @@ def step_timings(out, records):
 
 def build_turn_rows(turn_id, *, session_id="", kind="message", out=None, records=(), seconds=0.0, error_type="",
                     http_status=200, message=None, action=None, now=None, store_text=True, streamed=False,
-                    progress_seconds=None, map="active", anon=False):
+                    progress_seconds=None, map="active", anon=False, drawn_vertices=0):
     """(chatturns entity, chatcontent entity or None) for one turn. Pure. `out` is the engine's result (None when the
     turn failed), `records` the model calls the turn made (including a call that failed after it was billed).
     `streamed`: the page asked for the two-step answer (D47); `progress_seconds`: when its progress line was ready
     (None: no progress line, stored as 0). `map`: which chat the turn came from, "active" or "sold" (D48; a row
     written before the column existed is an active turn). `anon`: a signed-out visitor's free question (D58); a row
-    written before the column existed is a signed-in turn."""
+    written before the column existed is a signed-in turn. `drawn_vertices`: the points of the drawn area the request
+    held (D59), used when the turn failed; a finished turn says itself what it used. Only the count is kept."""
     now = now or utcnow()
     out = out or {}
     records = [r for r in records or [] if r.get("purpose") != "turn"]
     day = turn_day(turn_id) or now.date().isoformat()
     counts = out.get("counts") or {}
     route = out.get("route_after_action") if out.get("route") == "ui_action" else out.get("route")
+    vertices = int((out.get("drawn_vertices") if out else drawn_vertices) or 0)
     versions = {}
     for r in records:
         if r.get("purpose") and r.get("prompt_version"):
@@ -177,17 +193,18 @@ def build_turn_rows(turn_id, *, session_id="", kind="message", out=None, records
         "matched": int(counts.get("matched") or 0), "searched": int(counts.get("searched") or 0),
         "mls": json.dumps([str(r.get("mls")) for r in (out.get("results") or [])][:MAX_MLS]),
         "error_type": str(error_type or ""), "http_status": int(http_status),
+        "drawn": vertices > 0, "drawn_vertices": vertices,
     }
     if not store_text:
         return turn, None
     content = {
         "PartitionKey": day, "RowKey": turn_id, "kind": kind,
         "message": _cut(scrub(message), MAX_MESSAGE_CHARS) if message else "",
-        "action": _json(action, MAX_TEXT_CHARS) if action is not None else "",
+        "action": _json(without_shapes(action), MAX_TEXT_CHARS) if action is not None else "",
         "headline": _cut(scrub(out.get("headline") or out.get("question") or ""), MAX_TEXT_CHARS),
         "summary": _cut(scrub(out.get("summary") or ""), MAX_TEXT_CHARS),
         "answer": _json(out.get("answer"), MAX_TEXT_CHARS) if out.get("answer") else "",
-        "state": _json(out.get("state")) if out.get("state") is not None else "",
+        "state": _json(without_shapes(out.get("state"))) if out.get("state") is not None else "",
     }
     return turn, content
 

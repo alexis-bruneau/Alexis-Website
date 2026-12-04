@@ -154,3 +154,5 @@ Active listings only (`/ottawa_active`). The sold map gets no accounts, hearts o
   only fresh listings." (Use the map's existing days-on-market filter if there is one; otherwise add one to the saved
   criteria.) Edit and delete a search from its tab.
 - Notifications by email: not now.
+- Added 2026-12-04 (D59): a search's area can also be a shape drawn on the map,
+  `{"type": "polygon", "points": [[lat, lng], ...]}` (3 to 50 points), shown as "Drawn area" and matched in code.

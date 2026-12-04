@@ -1,5 +1,5 @@
 /* "Save this search" at the end of the active map's filter panel (D54, app/searches.py): saves the map's area (circle,
-   neighbourhood or all of Ottawa) and its filters under a name. Signed out, it asks to sign in. Reads active.js's
+   neighbourhood, drawn shape or all of Ottawa) and its filters under a name. Signed out, it asks to sign in. Reads active.js's
    currentFilters(), areaMode, selectedNeighbourhood and circle; its tab is on /account (searches.js). */
 (function saveSearch() {
   const box = document.getElementById("saveSearch");
@@ -25,6 +25,7 @@
         ? { value: { type: "neighbourhood", id: selectedNeighbourhood.id }, words: selectedNeighbourhood.name }
         : { value: { type: "all" }, words: "All of Ottawa (no neighbourhood is picked)" };
     }
+    if (areaMode === "draw") return { value: { type: "polygon", points: window.drawArea.points() }, words: "Your drawn area" };
     const center = circle.getLatLng(), km = circle.getRadius() / 1000;
     return { value: { type: "circle", center: [center.lat, center.lng], radius_km: km }, words: `Within ${Number(km.toFixed(2))} km of the circle's centre` };
   }

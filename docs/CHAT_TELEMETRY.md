@@ -62,6 +62,7 @@ PartitionKey = the turn's UTC date (`2026-12-01`), RowKey = `turn_id`, in all th
 | `matched`, `searched` | `counts.matched` / `counts.searched` |
 | `mls` | JSON list of the returned MLS numbers, at most 5 |
 | `error_type`, `http_status` | `BudgetExceeded`, `ModelOutputError`, another exception class, or empty; the status sent |
+| `drawn`, `drawn_vertices` | the turn used an area drawn on the map (D59), and its number of points (never the coordinates); rows from before the columns used none |
 
 **Prompt version**: for each model purpose (`criteria`, `rerank`, `answer`), the first 12 hex characters of
 `sha256(SYSTEM + json.dumps(SCHEMA, sort_keys=True))`, computed once at import (`llm.register_prompt`) and stored in
@@ -81,6 +82,8 @@ cost and 👎 rate before and after a prompt change.
 | `headline`, `summary` | what the chat answered (the headline, or the clarify question) |
 | `answer` | the D41 answer JSON (verdict, text, quotes), when there is one |
 | `state` | the resulting search state (JSON); empty when the turn failed |
+
+A drawn area (D59) is never stored: in `action` and `state` every shape is replaced by `{"vertices": n}`.
 
 Before saving, every field is **scrubbed**: email addresses become `[email]`, phone numbers `[phone]` (North American
 numbers with or without `+1`, spaces, dots, dashes or brackets; a longer run of digits such as a price or coordinates is

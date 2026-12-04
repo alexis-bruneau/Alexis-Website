@@ -10,8 +10,10 @@ import json
 import re
 from datetime import date
 
+from redfin.analytics.drawn_area import clean_polygon, cleaned_or_none
 from redfin.search import llm
 from redfin.search.percent import DIFF_CHOICES, DIFF_KEYS, DIFF_NUMBERS, has_diff
+from redfin.search.retrieve import fold
 from redfin.search.stats import METRICS, PERIODS
 
 PTYPES = ["Condo", "Townhome", "Single-family", "Multi-family"]          # analytics.property_types groups (map buttons)
@@ -58,6 +60,9 @@ def empty_state(map="active"):
     state.update({k: [] for k in LIST_KEYS})
     state.update({k: None for k in TEXT_KEYS})
     state["soft"] = []
+    # The shape the visitor drew on the map ([[lat, lng], ...], analytics/drawn_area.py, D59). Code sets and carries it:
+    # it is in no schema and no prompt (to_wire leaves it out), so the model never sees a coordinate.
+    state["drawn_area"] = None
     state["market"] = None
     state["focus"] = None          # {"kind", "rank", "address"}: "tell me about the cheapest one" (one_home route)
     state["command"] = None        # "undo" / "start_over"
@@ -305,7 +310,55 @@ def extract(model_client, message, state=None, history=None, model=llm.HAIKU, ro
                                     user=build_user(message, state, history, selected, map, as_of, percent),
                                     schema=sold_schema(percent) if sold else schema(percent), max_tokens=3000,
                                     effort="low", route=route)
-    return settle_diff(normalise(from_wire(raw, map), map), state, map), record
+    out = settle_diff(normalise(from_wire(raw, map), map), state, map)
+    out["drawn_area"] = None           # only code sets it (carry_drawn): never something a model returned
+    return out, record
+
+
+# ---------------- the drawn area (D59): carried in code, never shown to the model ------------------------------------
+
+# "anywhere", "all of Ottawa", "the whole city": the visitor leaves the drawn area. Not "anywhere in the drawn area".
+ANYWHERE_RE = re.compile(
+    r"\b(anywhere|everywhere)\b(?!\s+(in|inside|within)\s+(the\s+|my\s+|this\s+|that\s+)?(drawn|area|shape|zone))"
+    r"|\ball (of |over )?(ottawa|the city)\b|\b(whole|entire) (city|of ottawa)\b|\bcity[- ]?wide\b"
+    r"|\bpartout\b|\bn['’]importe o[uù]\b|\btoute (la ville|l['’]ottawa)\b|\btout ottawa\b", re.IGNORECASE)
+# A question about sales that names the city asks about all of it, not about the shape
+CITY_RE = re.compile(r"\b(in|across|around|à|a) ottawa\b", re.IGNORECASE)
+
+
+def with_drawn(state, points):
+    """(the state searching the shape `points` instead of any named area, the names it replaces)."""
+    replaced = list(state.get("areas") or [])
+    return {**state, "drawn_area": clean_polygon(points), "areas": []}, replaced
+
+
+def _only_from_history(name, message, history):
+    """True when the model took a place name from an earlier message, not from this one."""
+    key, said = fold(name), fold(message)
+    if key in said:
+        return False
+    earlier = [fold(t.get("content")) for t in (history or [])[-4:] if t.get("role", "user") == "user"]
+    return any(key in text for text in earlier if text != said)
+
+
+def carry_drawn(state, previous, message, history=None, fresh=False):
+    """(state, replaced names): what happens to the drawn area after the criteria call read a message.
+
+    The area in `previous` stays on a follow-up, and on a new search that names no place. It is cleared when the message
+    names a place or says "anywhere / all of Ottawa" (on a market question also "in Ottawa"). `fresh`: the shape was
+    drawn with this very turn; then it wins over a place named with it, and that name is returned so the answer can say
+    so. A name the model only copied from an earlier message changes nothing."""
+    drawn = (previous or {}).get("drawn_area")
+    if not drawn:
+        return state, []
+    named = [a for a in state.get("areas") or [] if not _only_from_history(a, message, history)]
+    if fresh:
+        return {**state, "drawn_area": drawn, "areas": []}, named
+    if named:
+        return {**state, "drawn_area": None, "areas": named}, []
+    if ANYWHERE_RE.search(message) or (state.get("market") and CITY_RE.search(message)):
+        return {**state, "drawn_area": None, "areas": []}, []
+    return {**state, "drawn_area": drawn, "areas": []}, []
 
 
 # ---------------- normalisation (pure) -----------------------------------------------------------------------------
@@ -434,6 +487,7 @@ def normalise(raw, map="active"):
                  and not STEERING_RE.search(t)][:8]
         soft.append({"text": text, "terms": terms})
     state["soft"] = soft[:6]
+    state["drawn_area"] = cleaned_or_none(raw.get("drawn_area")) if raw.get("drawn_area") else None
     if state["school"] and STEERING_RE.search(state["school"]):
         steering.append(state["school"])
         state["school"] = None
@@ -479,7 +533,7 @@ def carried(state):
 def has_anchor(state):
     """True when the state has anything to search on (a hard criterion or a soft wish)."""
     return any(state.get(k) is not None for k in (*NUMBER_KEYS, *BOOL_KEYS, "school", *SOLD_KEYS)) or any(
-        state.get(k) for k in ("ptypes", "sub_types", "areas", "soft"))
+        state.get(k) for k in ("ptypes", "sub_types", "areas", "soft", "drawn_area"))
 
 
 # ---------------- UI actions: no API call ---------------------------------------------------------------------------
@@ -491,6 +545,8 @@ def apply_action(state, action, reference_price=None, map="active"):
     asking price in the last answer). Also:
         {"type": "set", "values": {...}}   set filters (the map's filter panel, or a clarify button)
         {"type": "restore"}                search the given state again (undo: the client sends the old state)
+        {"type": "draw", "points": [...]}  search the shape drawn on the map instead of any named area (D59);
+                                           {"type": "remove", "key": "drawn_area"} drops it
     On the sold map the sold-only fields can be set and removed too ({"type": "remove", "key": "sold_dates"} drops
     the period). {"type": "remove", "key": "diff_pct"} drops the percentage (size, direction and basis together).
     Raises ValueError for an unknown action."""
@@ -499,6 +555,8 @@ def apply_action(state, action, reference_price=None, map="active"):
     kind = (action or {}).get("type")
     if kind == "restore":
         return state
+    if kind == "draw":
+        return with_drawn(state, action.get("points"))[0]
     if kind == "set":
         values = action.get("values")
         if not isinstance(values, dict):
@@ -517,6 +575,8 @@ def apply_action(state, action, reference_price=None, map="active"):
         if values.get("sold_vs_ask") is not None and state.get("diff_basis") == "last":
             values = {**{k: None for k in DIFF_KEYS}, **values}
         out = normalise({**state, **values}, map)
+        if values.get("areas"):                       # naming a place leaves the drawn area
+            out["drawn_area"] = None
         if any(k in values for k in DIFF_KEYS):
             out = settle_diff(out, state, map)
         return carried(out)
@@ -539,6 +599,8 @@ def apply_action(state, action, reference_price=None, map="active"):
             state.update({k: None for k in (*SOLD_DATE_KEYS, "sold_within_months")})
         elif key in LIST_KEYS or key == "soft":
             state[key] = []
+        elif key == "drawn_area":
+            state["drawn_area"] = None
         elif key == "diff_pct":
             state.update({k: None for k in DIFF_KEYS})
         elif key == "price":

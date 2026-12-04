@@ -10,7 +10,9 @@ Routes:
                        loaded, and the usage meter (app/allowance.py) of the signed-in user. Signed out, with free
                        questions switched on, also "free": {remaining, total, reason: null|"used"|"paused", site_key}
     POST /ask          one turn: {"message": "..."} (at most MAX_MESSAGE characters; one Haiku call) or {"action": {...}} (a button, no API call), with
-                       {"state", "history", "context", "session_id", "map"?}. Checks the session FIRST: signed out without
+                       {"state", "history", "context", "session_id", "map"?, "drawn"?}. "drawn" (D59) is a shape drawn on
+                       the map since the last turn; it, state.drawn_area and a "draw" action's points are checked first
+                       (analytics/drawn_area.py), and a bad one is a 400 with the reason, before any limit is used. Checks the session FIRST: signed out without
                        "free": true, nothing loads, nothing is called and no budget is used (401). The answer, and the error of a turn that did
                        work, carries a server-made `turn_id` and the user's `meter` after the turn's spend.
                        With "stream": true (D47) a turn that passed every check answers application/x-ndjson, one
@@ -72,6 +74,7 @@ except ImportError:
     import ratelimit
 
 from redfin import config as redfin_config
+from redfin.analytics.drawn_area import DrawnAreaError, clean_polygon
 from redfin.search import data, engine, guard, llm
 
 MAX_MESSAGE = 200          # characters per typed message; the page's textarea maxlength comes from here
@@ -347,6 +350,23 @@ SOLD_RESULT_FIELDS = ("rank", "mls", "address", "url", "sold_price", "sold_date"
 MAPS = ("active", "sold")
 
 
+def _check_drawing(body, action):
+    """(the shape drawn with this turn or None, how many points the turn's drawn area has). Every shape in the request
+    is checked here, before anything runs or is counted: DrawnAreaError carries the message for the visitor. A bad shape
+    is refused rather than dropped, which would silently search all of Ottawa."""
+    drawn = body.get("drawn")
+    if drawn is not None:
+        drawn = clean_polygon(drawn)
+    vertices = len(drawn or [])
+    state = body.get("state")
+    if isinstance(state, dict) and state.get("drawn_area") is not None:
+        held = clean_polygon(state["drawn_area"])
+        vertices = vertices or len(held)
+    if action and action.get("type") == "draw":
+        vertices = len(clean_polygon(action.get("points")))
+    return drawn, vertices
+
+
 def public_payload(out, map="active"):
     """What the browser gets: the answer and the page actions. No costs, tokens or internal state."""
     fields = SOLD_RESULT_FIELDS if map == "sold" else RESULT_FIELDS
@@ -363,6 +383,8 @@ def public_payload(out, map="active"):
         "state": out.get("state"), "chips": out.get("chips") or [], "changes": out.get("changes"),
         "matched_mls": out.get("matched_mls"), "ranked_mls": out.get("ranked_mls"), "select_mls": out.get("select_mls"),
         "suggestions": out.get("suggestions") or [], "command": out.get("command"), "cached": out.get("cached", False),
+        # a place the search could not find: the page offers to draw it instead (D59)
+        **({"draw_offer": out["draw_offer"]} if out.get("draw_offer") else {}),
         "counts": {"matched": (out.get("counts") or {}).get("matched"),
                    "searched": (out.get("counts") or {}).get("searched")},
         "as_of": out.get("as_of"),
@@ -465,6 +487,10 @@ def make_blueprint(service):
             return jsonify({"error": f"Messages are limited to {MAX_MESSAGE} characters."}), 400
         if action is not None and not isinstance(action, dict):
             return jsonify({"error": "Bad action."}), 400
+        try:
+            drawn, drawn_points = _check_drawing(body, action)
+        except DrawnAreaError as exc:
+            return jsonify({"error": str(exc)}), 400
         visitor = _visitor()
         free = service.free if anon else None
         used, expires = free.read(request.cookies.get(free_chat.COOKIE_NAME)) if anon else (0, None)
@@ -524,7 +550,7 @@ def make_blueprint(service):
         def logged(out=None, error_type="", http_status=200):
             service.issued.add(turn_id)                # feedback is accepted for this turn from now on
             telemetry.write_turn(turn_id, out=out, error_type=error_type, http_status=http_status,
-                                 seconds=time.perf_counter() - started, streamed=stream,
+                                 seconds=time.perf_counter() - started, streamed=stream, drawn_vertices=drawn_points,
                                  progress_seconds=progress_at[0] if progress_at else None, **turn)
 
         def failed(error_type, status, text, retry_after=None):
@@ -548,11 +574,12 @@ def make_blueprint(service):
                 if message:
                     out = engine.run_turn(corpus, model, message, state=state, history=_clean_history(body.get("history")),
                                           context=context, cache=cache, allow_rerank=rerank,
-                                          allow_answers=service.allow_answers, on_progress=hook, map=map)
+                                          allow_answers=service.allow_answers, on_progress=hook, map=map,
+                                          drawn=drawn)
                 else:
                     out = engine.run_action(corpus, state, action, model_client=model, cache=cache,
                                             allow_rerank=rerank, context=context, on_progress=hook,
-                                            map=map)
+                                            map=map, drawn=drawn)
             except llm.BudgetExceeded:
                 return failed("BudgetExceeded", 429, allowances.GLOBAL_USED, _reset_wait(allowances.GLOBAL_USED))
             except AllowanceUsed as exc:               # a button turn that needed a model call
@@ -575,6 +602,8 @@ def make_blueprint(service):
                                     "kind": "message" if message else "action",
                                     **({"map": map} if map != "active" else {}),
                                     **({"anon": True} if anon else {}),
+                                    # that an area was drawn and how many points, never where
+                                    **({"drawn_vertices": out["drawn_vertices"]} if out.get("drawn_vertices") else {}),
                                     "guard": out.get("guard"),
                                     "verdict": (out.get("answer") or {}).get("verdict"),
                                     "calls": len(usage), "input_tokens": sum(u.get("input_tokens", 0) for u in usage),

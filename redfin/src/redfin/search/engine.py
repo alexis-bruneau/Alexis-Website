@@ -25,6 +25,12 @@ Routes, relaxing, ranking, verification and progress are the same on both; the s
 filters (retrieve), cards, sentences, chips, buttons and one-home picks. Its results carry the sale (sold_price,
 sold_date, list_price_at_sale, diff_vs_ask, diff_vs_original) in place of the asking price.
 
+A drawn area (D59): the state key "drawn_area" (a shape on the map) replaces named areas in the filters and the market
+figures. `drawn` on run_turn / run_action is a shape drawn with this turn: it wins over a place named with it, and the
+answer says so. The shape is carried between turns in code (criteria.carry_drawn); no prompt holds it. A result that used it has
+"drawn_vertices" (for the telemetry), and an answer that could not place a name has "draw_offer": what
+the page sends back, with the shape, to search it instead ({"state"}, or {"question"} for market figures).
+
 `on_progress` (D47, optional on run_turn, run_action and search): called once, after the criteria call and the filters
 and just before the rerank call, with `progress_event`'s dict (state, chips, changes, counts, a "Checking N homes"
 headline written in code). Never on another route or a cache hit, and nothing from the rerank goes into it: the page
@@ -151,6 +157,8 @@ def chips(state, lang="en", map="active"):
         add("sub_types", ", ".join(state["sub_types"]))
     if state.get("areas"):
         add("areas", ", ".join(state["areas"]))
+    if state.get("drawn_area"):
+        add("drawn_area", "Zone dessinée" if fr else "Drawn area")
     if state.get("max_dom") is not None:
         words = ("jours pour vendre", "days to sell") if sold else ("jours", "days listed")
         add("max_dom", f"≤ {state['max_dom']} {words[0] if fr else words[1]}")
@@ -603,6 +611,7 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
                         "question": question, "summary": "", "notes": notes, "relaxed": [], "issues": {},
                         "as_of": corpus.as_of, "counts": {"searched": corpus.size, "matched": 0},
                         "matched_mls": None, "select_mls": None, "usage": [], "cost_usd": 0.0,
+                        "draw_offer": {"state": state},
                         "suggestions": [], "timings": {"filters": _since(step)},
                         "seconds": round(time.perf_counter() - started, 3)}, lang)
     if first.unresolved_areas:
@@ -687,6 +696,9 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
            "suggestions": suggestions(route, effective if route != "no_match" else state, results, corpus, lang),
            "usage": records, "cost_usd": round(sum(r["usd"] for r in records), 6), "timings": timings,
            "seconds": round(time.perf_counter() - started, 3)}
+    if first.unresolved_areas:
+        out["draw_offer"] = {"state": state}
+    _used_shape(out, state)
     _finish(out, lang)
     if key:
         cache.put(key, {**out, "usage": [], "cost_usd": 0.0})
@@ -736,8 +748,41 @@ def off_topic_turn(corpus, previous, lang="en", guard_reason="model", started=No
     return _finish(out, lang)
 
 
+def market(corpus, question, previous, lang):
+    """The sold figures a question asks for, as a turn's result. `question` holds the question's own filters; the search
+    the visitor built (`previous`) stays as it was."""
+    answer = stats.compute(corpus, question)
+    route = "market_stats" if not answer["question"] else "clarify"
+    out = {"cached": False, "state": previous, "effective_state": question, "results": [], "relaxed": [], "issues": {},
+           "as_of": corpus.as_of, "usage": [], "cost_usd": 0.0, "route": route, "stats": answer["stats"],
+           "question": answer["question"], "summary": answer["summary"],
+           "notes": answer["notes"] + routes.fixed_notes(question),
+           "counts": {"searched": 0 if corpus.sold is None else len(corpus.sold), "matched": 0},
+           "suggestions": suggestions(route, previous, [], corpus, lang) if route == "market_stats" else []}
+    # a place it could not find: the same question can be asked of a drawn shape instead
+    if question.get("areas") and (answer["question"] or any(n["key"] == "area_partial" for n in answer["notes"])):
+        out["draw_offer"] = {"question": question}
+    _used_shape(out, question)
+    return _finish(out, lang)
+
+
+def _used_shape(out, state):
+    """"drawn_vertices" on a result that used a drawn area (for the telemetry: the count, never the points)."""
+    if state.get("drawn_area"):
+        out["drawn_vertices"] = len(state["drawn_area"])
+
+
+def _say_replaced(out, replaced, lang):
+    """One line when the drawn area won over a place the visitor had named."""
+    if replaced and out["route"] not in ("off_topic", "command"):
+        note = text.render({"key": "drawn_wins", "names": ", ".join(dict.fromkeys(replaced))}, lang)
+        out["notes"] = [note, *out["notes"]]
+        out["note_keys"] = ["drawn_wins", *out.get("note_keys", [])]
+
+
 def run_turn(corpus, model_client, message, state=None, history=None, context=None, cache=None,
-             rerank_model=llm_mod.HAIKU, allow_rerank=True, allow_answers=True, on_progress=None, map="active"):
+             rerank_model=llm_mod.HAIKU, allow_rerank=True, allow_answers=True, on_progress=None, map="active",
+             drawn=None):
     """A typed message: the code guard, then one criteria call, then the route the new state calls for. A message the
     guard catches (prompt injection, "write me a poem") gets the off-topic reply with no model call at all.
     `allow_answers` False: a question about one home gets its fact sheet instead of an answer (D41).
@@ -745,6 +790,9 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
     started = time.perf_counter()
     _check_map(corpus, map)
     previous = carried(criteria.normalise(state or {}, map))
+    replaced = []
+    if drawn is not None:                      # a shape drawn since the last turn: it is the area from here on
+        previous, replaced = criteria.with_drawn(previous, drawn)
     blocked = guard.screen(message)
     if blocked:
         lang = previous.get("language") or "en"
@@ -755,7 +803,11 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
                                          selected=bool((context or {}).get("selected_mls")), map=map,
                                          as_of=corpus.as_of)
     lang = new_state.get("language") or "en"
-    pre = routes.pre_search_route(new_state, previous)
+    pre = routes.pre_search_route(new_state, previous)     # on what the model read, before the shape is carried
+    new_state, named = criteria.carry_drawn(new_state, previous, message, history, fresh=drawn is not None)
+    replaced += named
+    if pre == "clarify" and has_anchor(new_state):
+        pre = None                             # a drawn area alone is enough to search on
     if pre == "home_answer" and not allow_answers:
         pre = "one_home"
     kept = carried(new_state)
@@ -775,14 +827,7 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
     elif pre == "home_answer":
         out = home_answer(corpus, model_client, message, previous, new_state, history, context)
     elif pre == "market_stats":
-        answer = stats.compute(corpus, new_state)
-        route = "market_stats" if not answer["question"] else "clarify"
-        # the question's own filters were used for the figures; the search the visitor built stays as it was
-        out = {**base, "route": route, "state": previous, "stats": answer["stats"], "question": answer["question"],
-               "summary": answer["summary"], "notes": answer["notes"] + routes.fixed_notes(new_state),
-               "counts": {"searched": 0 if corpus.sold is None else len(corpus.sold), "matched": 0},
-               "suggestions": suggestions(route, previous, [], corpus, lang) if route == "market_stats" else []}
-        _finish(out, lang)
+        out = market(corpus, new_state, previous, lang)
     elif pre:
         question = None
         if pre == "clarify":
@@ -795,6 +840,9 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
         if new_state.get("off_topic"):      # a mixed message: search() drops per-turn fields (and caches without them)
             out["notes"] = [*out["notes"], text.render({"key": "off_topic_note"}, lang)]
             out["note_keys"] = [*out.get("note_keys", []), "off_topic_note"]
+    if pre in ("one_home", "home_answer"):
+        _used_shape(out, out["state"])
+    _say_replaced(out, replaced, lang)
     record["route"] = out["route"]
     out["usage"] = [record, *out["usage"]]
     out["cost_usd"] = round(sum(r["usd"] for r in out["usage"]), 6)
@@ -805,20 +853,37 @@ def run_turn(corpus, model_client, message, state=None, history=None, context=No
 
 
 def run_action(corpus, state, action, reference_price=None, model_client=None, cache=None,
-               rerank_model=llm_mod.HAIKU, allow_rerank=True, context=None, on_progress=None, map="active"):
+               rerank_model=llm_mod.HAIKU, allow_rerank=True, context=None, on_progress=None, map="active",
+               drawn=None):
     """A button: the state changes in code (no criteria call). Searches again; reranks only if the route needs it and
     ranking is allowed. {"type": "focus", "mls"|"rank"} answers about one home."""
     _check_map(corpus, map)
     previous = carried(criteria.normalise(state or {}, map))
+    replaced = []
+    if drawn is not None:
+        previous, replaced = criteria.with_drawn(previous, drawn)
     lang = previous.get("language") or "en"
-    if (action or {}).get("type") == "focus":
+    kind = (action or {}).get("type")
+    if kind == "draw":
+        replaced += previous["areas"]
+    if kind == "focus":
         focus = {"mls": action["mls"]} if action.get("mls") else {"kind": "shown_rank", "rank": action.get("rank", 1)}
         out = _finish(one_home(corpus, previous, focus, context), lang)
+        _used_shape(out, out["state"])
+    elif kind == "draw" and isinstance(action.get("question"), dict):
+        # the market question that named a place we could not find, asked again of the drawn shape: no model call
+        question = criteria.normalise(action["question"], map)
+        replaced = question["areas"]
+        shape, _ = criteria.with_drawn(question, action.get("points"))
+        shape["market"] = question["market"] or {"metrics": ["average_price", "median_price"], "period": "this_year"}
+        out = market(corpus, shape, criteria.apply_action(previous, {"type": "draw", "points": action["points"]},
+                                                          map=map), lang)
     else:
         reference = reference_price or (action or {}).get("reference_price")
         new_state = criteria.apply_action(previous, action, reference, map=map)
         out = search(corpus, new_state, model_client, cache, rerank_model, allow_rerank,
                      on_progress=_progress(on_progress, previous, lang, map), map=map)
+    _say_replaced(out, replaced, lang)
     out["action"] = action
     out["route_after_action"] = out["route"]
     out["route"] = "ui_action" if not out["usage"] else out["route"]

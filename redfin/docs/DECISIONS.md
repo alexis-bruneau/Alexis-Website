@@ -1488,3 +1488,38 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   model, no Azure and Cloudflare's public test site key, both maps at 1280x800, 390x844 and 844x390. Effect on sign-ups:
   TBD. Daily cost of signed-out use: TBD.
 - **Status**: accepted; not merged
+
+## D59. A drawn area: one shape for the map, the chat and saved searches, kept in the state and never sent to a model
+
+- **Problem**: an area could only be a circle, a neighbourhood or a name the model read. When the chat could not place a
+  name ("I couldn't find X in Ottawa") the visitor had nowhere to go but retyping.
+- **Decision**: a polygon drawn on the map. One check for every entry point (`analytics/drawn_area.py`): 3 to 50 points,
+  inside the box `static/js/mapbounds.js` calls SANE (a test keeps them equal), no self-crossing, 0.05 to 4,000 km²,
+  rounded to 5 decimals; refused with a message, 400. The chat keeps it in the state as `drawn_area`; the map takes
+  `{"type": "polygon", "points": [...]}`; a saved search stores the same area object and the daily job matches it in code
+  (`shapely.contains_xy`).
+- **The model is told nothing.** The wire format, schemas and prompts are unchanged, so the criteria request is the same
+  to the character with and without a shape (a test compares them): no added tokens, and no prompt version change. The
+  rerank prompt dumps the state's hard criteria, so it leaves `drawn_area` out explicitly.
+- **Carry and clear are code** (`criteria.carry_drawn`): kept on follow-ups and new searches that name no place;
+  cleared by a newly named place, "anywhere" / "all of Ottawa" (on a market question also "in Ottawa"), or the chip. A
+  name the model only copied from an earlier message changes nothing. A shape drawn with the turn itself wins over a
+  name typed with it, and the answer says so.
+- **"Draw it on the map"** redoes the search as an action (`{"type": "draw"}`), not by sending the message again: no
+  second model call, no question or allowance spent. An unknown place in a question about sales is redone the same way.
+- **A bad shape is refused, never dropped**: dropping it would silently search all of Ottawa. Self-crossing shapes are
+  rejected instead of repaired with `make_valid`, which can turn one drawing into pieces the visitor did not draw.
+- **Telemetry**: `chatturns` has `drawn` and `drawn_vertices`; the stored state and action replace every shape with its
+  point count.
+- **Map tool**: our own `static/js/drawarea.js`, not Leaflet-Geoman: one polygon with add, drag and close is all that
+  is needed, and the phone's buttons and the toolbar would be ours either way. The client repeats no rule: it asks the
+  data route, which answers 400 with the message.
+- **Both chats**: the sold map's chat shares the engine, so it takes a drawn area too (offer, chip, point dragging).
+  The sold map has no "Draw area" button of its own: its filters were not in scope.
+- **Fixed on the way**: leaving Neighbourhood mode left the "Colour by" legend on screen (`map.removeLayer` does nothing
+  to a Leaflet control).
+- **Measured**: offline. 62 tests in `redfin/tests/test_drawn_area.py`, 16 in `tests/test_drawn_area_web.py`; two golden
+  hashes updated, each equal to its old value with the new null key removed. Browser check without Azure (made-up
+  listings, a scripted model) at desktop, phone and landscape widths. Real-model behaviour on "anywhere" and on follow-ups
+  with a shape: not measured (no prompt changed). Use in production: TBD.
+- **Status**: accepted; not merged

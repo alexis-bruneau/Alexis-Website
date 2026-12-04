@@ -652,7 +652,7 @@ function appendAreaBanner(container, total) {
   container.appendChild(banner);
 }
 
-// ─── switching between Circle and Neighbourhood ────────────────
+// ─── switching between Circle, Neighbourhood and a drawn area ──
 async function setAreaMode(mode) {
   if (mode === areaMode) return;
   areaMode = mode;
@@ -664,8 +664,32 @@ async function setAreaMode(mode) {
   });
   const radiusGroup = document.getElementById("radiusGroup");
   const areasBtn = document.getElementById("toggleAreas");
+  // The drawn area (drawarea.js, D59): the area in "draw" mode; in the others it stays on the map, dashed, only while
+  // the chat's search still uses it
+  if (window.drawArea) {
+    window.drawArea.show(mode === "draw" ? "edit" : window.chatHoldsArea && window.chatHoldsArea() ? "held" : "none");
+  }
 
-  if (mode === "neighbourhood") {
+  const dropNeighbourhoodLayers = () => {
+    if (nbState.layer) map.removeLayer(nbState.layer);
+    if (nbLegend) nbLegend.remove();                 // a control, not a layer: map.removeLayer() leaves it
+    const legendCorner = document.querySelector(".leaflet-bottom.leaflet-left");
+    if (legendCorner) legendCorner.style.bottom = "";
+    selectedNeighbourhood = null;
+    nbState.hoverId = null;
+  };
+
+  if (mode === "draw") {
+    dropNeighbourhoodLayers();
+    if (radiusGroup) radiusGroup.hidden = true;
+    if (areasBtn) areasBtn.hidden = true;
+    map.removeLayer(circle);
+    map.removeLayer(handle);
+    updateAreaTitle();
+    if (currentView === "areas") setView("insights");   // setView would close the chat panel: only from the table
+    if (window._syncMobileTabs) window._syncMobileTabs();
+    NB.refetch();
+  } else if (mode === "neighbourhood") {
     if (radiusGroup) radiusGroup.hidden = true;
     if (areasBtn) areasBtn.hidden = false;
     map.removeLayer(circle);
@@ -687,16 +711,11 @@ async function setAreaMode(mode) {
     setView("areas");                                    // table beside the map (desktop) / Areas tab (phones)
     if (window._syncMobileTabs) window._syncMobileTabs("areas");
   } else {
-    if (nbState.layer) map.removeLayer(nbState.layer);
-    if (nbLegend) map.removeLayer(nbLegend);
-    const legendCorner = document.querySelector(".leaflet-bottom.leaflet-left");
-    if (legendCorner) legendCorner.style.bottom = "";
-    selectedNeighbourhood = null;
+    dropNeighbourhoodLayers();
     if (radiusGroup) radiusGroup.hidden = false;
     if (areasBtn) areasBtn.hidden = true;
     circle.addTo(map);
     handle.addTo(map);
-    nbState.hoverId = null;
     updateAreaTitle();
     if (currentView === "areas") setView("insights");
     if (window._syncMobileTabs) window._syncMobileTabs();   // drops the Areas tab
@@ -704,8 +723,34 @@ async function setAreaMode(mode) {
   }
 }
 
+/** An area button. "Draw area" with no shape yet starts drawing; the mode changes only once a shape is closed, so
+    cancelling leaves the area as it was. */
+function pickAreaMode(mode) {
+  const draw = window.drawArea;
+  if (mode !== "draw") {
+    if (draw) draw.cancel();
+    setAreaMode(mode);
+    return;
+  }
+  if (!draw) return;
+  // on a phone the buttons are on the Filters tab: drawing happens on the map
+  if (window.matchMedia("(max-width: 900px), (max-height: 500px) and (orientation: landscape)").matches
+      && window._syncMobileTabs) window._syncMobileTabs("map");
+  if (areaMode === "draw" || draw.isDrawing()) return;
+  if (draw.points()) setAreaMode("draw");
+  else draw.start({ done: () => setAreaMode("draw") });
+}
 document.querySelectorAll("#areaToggle .area-btn").forEach(btn =>
-  btn.addEventListener("click", () => setAreaMode(btn.dataset.mode)));
+  btn.addEventListener("click", () => pickAreaMode(btn.dataset.mode)));
+// A drawn point dragged, the shape redrawn or cleared. The chat takes it when the shape is its search's (chat.js).
+if (window.drawArea) {
+  window.drawArea.onChange(points => {
+    if (window.chatDraw && window.chatDraw(points)) return;
+    if (!points) { if (areaMode === "draw") setAreaMode("circle"); return; }
+    if (areaMode === "draw") NB.refetch();
+    else if (document.querySelector('#areaToggle [data-mode="draw"]')) setAreaMode("draw");
+  });
+}
 document.getElementById("toggleAreas").addEventListener("click", () => setView(currentView === "areas" ? "insights" : "areas"));
 document.getElementById("areaClear").addEventListener("click", clearNeighbourhoodSelection);
 initAreaTables();

@@ -36,6 +36,8 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Resume bullets
 
+- Added a draw-your-own-area filter shared by an interactive map, an LLM search chat and a daily batch job, keeping the
+  coordinates out of every model prompt and log (no added tokens) by applying one validated polygon in code.
 - Opened a paid LLM chat to anonymous visitors with layered abuse and cost limits and no stored IP address: an
   HMAC-signed cookie counter, an in-memory per-network limit (IPv6 /64), a server-checked bot challenge and a separate
   daily dollar budget, with tries refunded when a turn fails, including after a streamed response has started.
@@ -93,6 +95,20 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 ---
 
 ## Log
+
+### 2026-12-04 — A user-drawn geospatial filter shared by the map, the LLM chat and the daily job
+**Area:** product | algorithm | security
+**Decision / what:** A polygon drawn on the map filters the map, the listing chat and saved searches through one
+validation and point-in-polygon module. The chat keeps it in its client-held state; the model never sees it. When the
+model reads a place name that matches no area, the answer offers to draw it and re-runs the same parsed search.
+**Why / trade-offs:** Handling the shape entirely in code keeps coordinates out of prompts and logs and adds no tokens,
+at the price of carry-and-clear rules written by hand (a new place name or "anywhere" drops the shape) instead of left
+to the model. Server-only validation avoids two copies of the geometry rules, at the price of one request per drawn or
+dragged shape. A small hand-written Leaflet tool instead of an editing plugin.
+**Tech:** Shapely (`contains_xy`), Flask, Leaflet 1.9, pandas; no new service or paid API.
+**Impact:** TBD (use in production; share of unknown-place answers followed by a drawing).
+**Refs:** D59, [drawn_area.py](../redfin/src/redfin/analytics/drawn_area.py),
+[drawarea.js](../static/js/drawarea.js), branch `feature/draw-area`
 
 ### 2026-12-04 — Free chat questions for anonymous visitors, with layered limits
 **Area:** security
