@@ -179,3 +179,6 @@ redfin/data/search_ledger.jsonl
 redfin/data/eval_snapshot/
 redfin/data/eval_runs/
 redfin/data/eval_judge_cache.jsonl
+
+# GitHub Pages build output (python build_site.py)
+_site/

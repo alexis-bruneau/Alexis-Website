@@ -2,127 +2,111 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Grayscale to Coloured Image - Alexis Portfolio</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RRT vs RRT* | Alexis Bruneau</title>
+  <meta name="description" content="This project was designed to delve into sampling-based motion planning, specifically utilizing rapidly-exploring random trees (RRT) algorithms. The task…">
+  <link rel="icon" href="static/images/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="static/images/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600&family=Montserrat:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/css/bootstrap.min.css">
-  <link rel="stylesheet" href="static/css/style.css">
-  <link rel="stylesheet" href="static/css/menu_bar.css">
-  <link rel="stylesheet" href="static/css/pdf_image.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/css/home.css">
+  <link rel="stylesheet" href="static/css/project.css">
+  <script src="static/js/home.js"></script>
 </head>
 <body>
-  <!-- ***********************  Side Bar  *********************** -->
-  <div id="menu"></div>
-  
-  <main>
-    <!-- ***********************  PROJECT DESCRIPTION  *********************** -->
-    <header>
-      <div class="content-wrap">
-        <h1>RRT vs RRT* </h1>
-        <p>
-          This project was designed to delve into sampling-based motion planning, specifically utilizing rapidly-exploring random trees (RRT) algorithms. 
-          The task involved developing motion planning solutions for a Dubins-type vehicle, a model widely used in robotics, which has restrictions on the path's 
-          curvature and assumes the vehicle can only move forward.
-        </p>
-       
-        <p>
-          Two separate motion planning algorithms were implemented: a standard RRT-based planner and an RRT*-based planner. Both these planners were developed to navigate
-          a 2D planar world with circular obstacles, with each planner accepting the same problem setup including the world map, list of obstacles, start pose, and goal pose.
-          The objective was to devise a list of nodes defining a valid path from the start to the goal state.
-        </p>
 
-        <p>
-          The project concluded with a comparative performance analysis of the RRT and RRT* planners, visualized through a bar chart plot of 1,000 random instances of a challenging
-           Dubins planning problem. The analysis focused on the average path length to highlight the efficiency gains made possible by the use of RRT*. 
-        </p>
-        
-      </div>
-    </header>
+<a class="skip" href="#main">Skip to content</a>
 
-    <!-- ***********************  PROJECT CONTENT  *********************** -->
-    <!-- Add your project content here -->
-    
-      <section class="pdf-results">
-        <div class="paper-content-wrap">
-          <div class="image-pdf-container">
-            <h2 class="paper">Project Paper</h2>
-            <a href="Project_PDF_Reports/RRT_Paper.pdf"  target="_blank">
-                <div class="image-overlay">
-                    <img src="static/images/RRT_Paper.png" alt="Results">
-                    <div class="image-text">Click to view full report</div>
-                </div>
-            </a>
-        </div>      
-        </div>
-      </section>
-      
-    
+<nav id="nav" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="index.html">Alexis Bruneau</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="navlinks">
+      <span class="menu-icon" aria-hidden="true"></span>Menu
+    </button>
+    <ul id="navlinks">
+      <li><a href="index.html#dashboard">Dashboard</a></li>
+      <li><a class="here" href="index.html#projects">Projects</a></li>
+      <li><a href="index.html#experience">Experience</a></li>
+      <li><a href="index.html#skills">Skills</a></li>
+      <li><a href="#contact">Contact</a></li>
+    </ul>
+  </div>
+  <div id="progress"></div>
+</nav>
 
-      <section class="Robot_Arm_Grasping_Dark_Blue">
-        <div class="content-wrap text-center">
-          <h2>RRT vs RRT* Simulation</h2>
-          <p>
-            In this section, we can see RRT (left) vs RRT* (right) for one iteration. The purpose of this project
-            was to display the difference between RRT and RRT*. 
-          </p>
-      
-          <div class="image-container-2-image">
-            <div class="image-wrapper-edge">
-              <img src="static/images/RRT_Result.gif" alt="Image 1">
-              <div class="image-caption">RRT Simulation</div>
-            </div>
-            <div class="image-wrapper-edge">
-              <img src="static/images/RRT_Star_Result.gif" alt="Image 2">
-              <div class="image-caption">RRT* Simulation</div>
-            </div>
-          </div>
-        </div>
-    </section>
+<header class="hero sub-hero">
+  <canvas id="graph" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <p class="role intro">Motion planning</p>
+    <h1 class="intro">RRT vs RRT*</h1>
+    <div class="btns intro">
+      <a class="btn solid" href="Project_PDF_Reports/RRT_Paper.pdf" target="_blank" rel="noopener">Read the report (PDF)</a>
+      <a class="btn" href="index.html#projects">All projects</a>
+    </div>
+  </div>
+</header>
 
-    <section class="Robot_Arm_Grasping">
-      <div class="content-wrap text-center">
-        <h2>Average Cost & Computational Time</h2>
-        <p>
-          In this section, RRT and RRT* was tested for 1000 simulations and its average cost and computational time were compared. 
-          The results were as expected where the average cost was higher for RRT with a score of 50 and RRT* having 32. On the other side,
-          RRT computational time was much lower with average time of 0.06 seconds per iteration while RRT* had an average time of 0.3 seconds. 
-          The figures underneath displays the results of the average cost and computational and an overlay of the result of RRT and RRT* path for single simulations.
-        </p>
+<main id="main">
 
-        <div class="image-container text-center">
-          <img src="static/images/RRT_1000_Simulation_Result.png" alt="Results">
-          <div class="image-caption">Comparisson Results</div>
-        </div>
-
-        <div class="image-container-2-image">
-          <div class="image-wrapper-edge">
-            <img src="static/images/RRT_RRT_Star_Sim1.png" alt="Image 1">
-            <div class="image-caption">RRT vs RRT Simulation 1</div>
-          </div>
-          <div class="image-wrapper-edge">
-            <img src="static/images/RRT_RRT_Star_Sim2.png" alt="Image 2">
-            <div class="image-caption">RRT vs RRT Simulation 2</div>
-          </div>
-        </div>
-      </div>    
+  <section class="block">
+    <div class="wrap read">
+      <h2>Overview</h2>
+      <p>This project was designed to delve into sampling-based motion planning, specifically utilizing rapidly-exploring random trees (RRT) algorithms. The task involved developing motion planning solutions for a Dubins-type vehicle, a model widely used in robotics, which has restrictions on the path's curvature and assumes the vehicle can only move forward.</p>
+      <p>Two separate motion planning algorithms were implemented: a standard RRT-based planner and an RRT*-based planner. Both these planners were developed to navigate a 2D planar world with circular obstacles, with each planner accepting the same problem setup including the world map, list of obstacles, start pose, and goal pose. The objective was to devise a list of nodes defining a valid path from the start to the goal state.</p>
+      <p>The project concluded with a comparative performance analysis of the RRT and RRT* planners, visualized through a bar chart plot of 1,000 random instances of a challenging Dubins planning problem. The analysis focused on the average path length to highlight the efficiency gains made possible by the use of RRT*.</p>
+    </div>
   </section>
-      
 
-      <footer>
-        <div id="contact"></div>
-      </footer>     
-  </main>
+  <section class="block">
+    <div class="wrap read">
+      <h2>Project paper</h2>
+      <a class="paper-card reveal" href="Project_PDF_Reports/RRT_Paper.pdf" target="_blank" rel="noopener">
+        <img src="static/images/RRT_Paper.png" width="574" height="742" alt="First page of the project report" loading="lazy">
+        <span>Read the full report (PDF)</span>
+      </a>
+    </div>
+  </section>
 
-  <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
-  <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
-  <script src="static/js/MenuBar.js"></script>
-  <script>
-    $(document).ready(function(){
-        $("#menu").load("menu_bar.html");
-        $("#contact").load("Contact.html")
-    });
-    </script>
+  <section class="block">
+    <div class="wrap read">
+      <h2>RRT vs RRT* Simulation</h2>
+      <p>In this section, we can see RRT (left) vs RRT* (right) for one iteration. The purpose of this project was to display the difference between RRT and RRT*.</p>
+      <div class="figs two">
+        <figure class="reveal"><img src="static/images/RRT_Result.gif" width="638" height="552" alt="Animation of the RRT planner building a path" loading="lazy"><figcaption>RRT Simulation</figcaption></figure>
+        <figure class="reveal"><img src="static/images/RRT_Star_Result.gif" width="1080" height="1080" alt="Animation of the RRT* planner building a path" loading="lazy"><figcaption>RRT* Simulation</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap read">
+      <h2>Average Cost &amp; Computational Time</h2>
+      <p>In this section, RRT and RRT* was tested for 1000 simulations and its average cost and computational time were compared. The results were as expected where the average cost was higher for RRT with a score of 50 and RRT* having 32. On the other side, RRT computational time was much lower with average time of 0.06 seconds per iteration while RRT* had an average time of 0.3 seconds. The figures underneath displays the results of the average cost and computational and an overlay of the result of RRT and RRT* path for single simulations.</p>
+      <div class="figs">
+        <figure class="reveal"><img src="static/images/RRT_1000_Simulation_Result.png" width="642" height="356" alt="Chart comparing RRT and RRT* over 1,000 simulations" loading="lazy"><figcaption>Comparisson Results</figcaption></figure>
+      </div>
+      <div class="figs two">
+        <figure class="reveal"><img src="static/images/RRT_RRT_Star_Sim1.png" width="531" height="412" alt="RRT and RRT* paths overlaid, first simulation" loading="lazy"><figcaption>RRT vs RRT Simulation 1</figcaption></figure>
+        <figure class="reveal"><img src="static/images/RRT_RRT_Star_Sim2.png" width="515" height="413" alt="RRT and RRT* paths overlaid, second simulation" loading="lazy"><figcaption>RRT vs RRT Simulation 2</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <div class="back"><a class="btn dark" href="index.html#projects">Back to all projects</a></div>
+
+</main>
+
+<footer id="contact">
+  <div class="wrap reveal">
+    <h2>Let's keep in touch</h2>
+    <div class="btns">
+      <a class="btn solid" href="mailto:alexisbruneauwork@gmail.com">Email me</a>
+      <a class="btn" href="https://www.linkedin.com/in/alexisbruneau/" target="_blank" rel="noopener">LinkedIn</a>
+      <a class="btn" href="https://github.com/alexis-bruneau/UoftProjects" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</footer>
+
 </body>
 </html>

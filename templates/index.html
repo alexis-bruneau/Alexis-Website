@@ -1,125 +1,340 @@
-<!-- ***********************  Reference  *********************** 
-The baseline of this code comes from the CSS Essential Training course offered by Christina Truong. 
-Her course / files can be found on this link: https://www.linkedin.com/learning/css-essential-training-3/styling-documents-consistently?autoplay=true
-***********************  Referemce  *********************** -->
-
 <!DOCTYPE html>
+<!-- Served two ways: copied as a static file by build_site.py (GitHub Pages) and rendered by Flask's render_template
+     (app/main.py), so this is a Jinja template: keep paths relative and never write double braces, brace-percent or
+     brace-hash here. Styles: static/css/home.css. Behaviour: static/js/home.js. -->
 <html lang="en">
-
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Alexis Portfolio</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600&family=Montserrat:wght@400;600&family=Inter:wght@400;500;600;700&display=swap"
-    rel="stylesheet" />
-  <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/css/bootstrap.min.css" />
-  <link rel="stylesheet" href="static/css/style.css" />
-  <link rel="stylesheet" href="static/css/menu_bar.css" />
-
-  <link rel="stylesheet" type="text/css" href="static/css/carousel.css" />
-
-  <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
-  <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
-  <script src="static/js/MenuBar.js"></script>
-  <script src="static/js/Email.js"></script>
-  <script src="static/js/CarouselTest.js"></script>
-  <script src="static/js/GreyScale_FileUpload.js"></script>
-  <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Alexis Bruneau | Data Architect &amp; Governance Specialist</title>
+  <meta name="description" content="Portfolio of Alexis Bruneau, data architect and governance specialist: an Ottawa real estate dashboard and projects in computer vision, robotics, deep learning and machine learning.">
+  <link rel="icon" href="static/images/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="static/images/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/css/home.css">
+  <script src="static/js/home.js"></script>
 </head>
+<body>
 
-<body class="homepage">
-  <!-- ***********************  Side Bar  *********************** -->
-  <div id="menu"></div>
+<a class="skip" href="#main">Skip to content</a>
 
-  <main>
-    <!-- ***********************  ABOUT / PROFILE  *********************** -->
-    <header>
-      <div class="content-wrap">
-        <div class="header-content">
-          <div class="header-text">
-            <h1>Alexis Bruneau</h1>
-            <p class="role-title">Data Architect & Governance Specialist</p>
+<nav id="nav" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="#top">Alexis Bruneau</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="navlinks">
+      <span class="menu-icon" aria-hidden="true"></span>Menu
+    </button>
+    <ul id="navlinks">
+      <li><a href="#dashboard">Dashboard</a></li>
+      <li><a href="#projects">Projects</a></li>
+      <li><a href="#experience">Experience</a></li>
+      <li><a href="#skills">Skills</a></li>
+      <li><a href="#contact">Contact</a></li>
+    </ul>
+  </div>
+  <div id="progress"></div>
+</nav>
 
-            <p>
-              Welcome to my portfolio. I'm Alexis Bruneau, a Data Architect & Governance Specialist with a
-              specialized Master of Engineering from the University of Toronto.
-              This site is a curated collection of my work in Data Governance,
-              AI/ML Analytics, and Enterprise Data Solutions.
-            </p>
-
-            <p>
-              In this space, you'll discover a range of applications from an
-              automated essay grading system that harnesses NLP to evaluate
-              written content, to a sophisticated analysis tool evaluating
-              classifiers for stock equity performance, and a crowd flow tracker
-              utilizing computer vision to monitor and analyze movements in public
-              spaces. My toolkit—encompassing Python, SQL, and Power BI—enables me
-              to turn complex datasets into strategic insights.
-            </p>
-          </div>
-          <div class="header-image">
-            <img src="static/images/headshot.jpg" alt="Alexis Bruneau Professional Headshot" class="headshot">
-          </div>
-        </div>
-      </div>
-    </header>
-
-    <!-- ********************  PROJECTS / PORTFOLIO  ********************* -->
-    <!-- Test -->
-    <h2 class="carousel-title">Project Paper</h2>
-    <div id="carousel">
-      <div class="hideLeft" data-href="Project_PDF_Reports/Motion Planning for Autonomous Vehicles.pdf">
-        <img src="static/images/Autonomous_vehicle_paper.png" />
-        <a href="#" class="image-overlay" style="display: none">
-          <div class="image-text">Click to view full report</div>
-        </a>
-      </div>
-      <div class="prev" data-href="Project_PDF_Reports/Autonomous Robotic Dishwasher Arm.pdf">
-        <img src="static/images/Robotic_Arm_Prediction_Paper.png" />
-        <a href="#" class="image-overlay" style="display: none">
-          <div class="image-text">Click to view full report</div>
-        </a>
-      </div>
-
-      <div class="selected"
-        data-href="Project_PDF_Reports/Evaluating Preprocessing Alternatives for Ore-Waste Classification - Thesis.pdf">
-        <img src="static/images/Evaluating Preprocessing Alternatives for Ore-Waste Classification - Thesis.png" />
-        <a href="#" class="image-overlay" style="display: none">
-          <div class="image-text">Click to view full report</div>
-        </a>
-      </div>
-
-      <div class="next" data-href="Project_PDF_Reports/People Tracker.pdf">
-        <img src="static/images/People_tracker_pdf.png" />
-        <a href="#" class="image-overlay" style="display: none">
-          <div class="image-text">Click to view full report</div>
-        </a>
+<header class="hero" id="top">
+  <canvas id="graph" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <div>
+      <h1 class="intro">Alexis Bruneau</h1>
+      <p class="role intro">Data Architect &amp; Governance Specialist</p>
+      <p class="lead intro">I design governed data platforms and build the analytics and AI that run on them. MEng, University of Toronto.</p>
+      <div class="btns intro">
+        <a class="btn solid" href="#projects">View projects</a>
+        <a class="btn" href="#contact">Contact me</a>
       </div>
     </div>
+    <img class="face intro" src="static/images/home-headshot.webp" width="520" height="689" alt="Alexis Bruneau">
+  </div>
+</header>
 
-    <!-- ***********************  WORK EXPERIENCE  *********************** -->
+<main id="main">
 
-    <div id="Experience_Work"></div>
+<section id="dashboard">
+  <div class="wrap feature">
+    <a class="browser reveal" href="https://quartierinsights.ca/ottawa_map" target="_blank" rel="noopener" aria-label="Real Estate Dashboard Insights (opens in a new tab)">
+      <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>quartierinsights.ca</span></div>
+      <div class="screen"><img src="static/images/home-dashboard.webp" width="1040" height="650" alt="Map of Ottawa with sold home counts and a monthly price trend chart"></div>
+    </a>
+    <div class="reveal">
+      <p class="tag">Featured, live now</p>
+      <h2>Real Estate Dashboard Insights</h2>
+      <p class="sub flush">Shows insights about Ottawa listings, sold and active: price trends, days on market and sale price against asking, all on a map. Ask the built-in chatbot questions about the listings.</p>
+      <ul class="chips"><li>Python</li><li>Flask</li><li>Azure</li><li>Docker</li><li>Chatbot</li></ul>
+      <a class="btn dark" href="https://quartierinsights.ca/ottawa_map" target="_blank" rel="noopener">Open the dashboard</a>
+    </div>
+  </div>
+</section>
 
-    <!-- ******************  EDUCATION & CERTIFICATIONS ****************** -->
+<section id="projects">
+  <div class="wrap">
+    <h2>Projects</h2>
+    <p class="sub">Hover over a card to see it move. On a phone, cards play as you scroll to them.</p>
+    <div class="filters" role="group" aria-label="Filter projects">
+      <button type="button" class="on" aria-pressed="true" data-f="all">All</button>
+      <button type="button" aria-pressed="false" data-f="robotics">Robotics</button>
+      <button type="button" aria-pressed="false" data-f="deep">Deep learning</button>
+      <button type="button" aria-pressed="false" data-f="ml">Machine learning</button>
+    </div>
+    <p class="sr-only" id="count" aria-live="polite"></p>
+    <div class="grid">
 
-    <!-- *****************  CONTACT INFO / SOCIAL MEDIA  ***************** -->
-    <footer>
-      <div id="contact"></div>
-    </footer>
-  </main>
+      <article class="pcard reveal" data-cat="robotics">
+        <a class="media" href="People%20Tracker.html" aria-label="Crowd flow tracker">
+          <img src="static/images/home-people-tracker-poster.webp" width="426" height="240" alt="Store entrance camera with a tracking zone">
+          <img class="over" data-gif="static/images/People%20Tracker.gif" alt="">
+          <span class="badge" aria-hidden="true">▶ Play</span>
+        </a>
+        <div class="body"><span class="tag">Computer vision</span><h3>Crowd flow tracker</h3>
+          <p>YOLOv7 detects and counts people entering and leaving indoor spaces in real time.</p>
+          <div class="links"><a href="People%20Tracker.html">Details</a><a href="Project_PDF_Reports/People%20Tracker.pdf">Report (PDF)</a></div></div>
+      </article>
 
-  <script>
-    $(document).ready(function () {
-      $("#menu").load("menu_bar.html");
-      $("#contact").load("Contact.html");
-      $("#Experience_Work").load("WorkExperience.html");
-      $("#Carousel_main_page").load("Carousel_JQuerry.html");
-    });
-  </script>
+      <article class="pcard reveal" data-cat="robotics">
+        <a class="media" href="RRT_vs_RRT_Start.html" aria-label="RRT vs RRT*">
+          <img src="static/images/home-rrt-poster.webp" width="720" height="720" alt="Planned paths weaving between circular obstacles">
+          <img class="over" data-gif="static/images/RRT_Star_Result.gif" alt="">
+          <span class="badge" aria-hidden="true">▶ Play</span>
+        </a>
+        <div class="body"><span class="tag">Motion planning</span><h3>RRT vs RRT*</h3>
+          <p>Sampling-based path planning for a Dubins vehicle moving through circular obstacles.</p>
+          <div class="links"><a href="RRT_vs_RRT_Start.html">Details</a><a href="Project_PDF_Reports/RRT_Paper.pdf">Report (PDF)</a><a href="Project_PDF_Reports/Motion%20Planning%20for%20Autonomous%20Vehicles.pdf">AV paper (PDF)</a></div></div>
+      </article>
+
+      <article class="pcard reveal" data-cat="robotics">
+        <a class="media" href="Robot_Arm.html" aria-label="Robotic dishwasher arm">
+          <img src="static/images/home-robot-arm-grasping.webp" width="484" height="410" alt="Cutlery and a cup with grasp points detected">
+          <img class="over" src="static/images/home-robot-arm-detection.webp" width="565" height="600" alt="">
+          <span class="badge" aria-hidden="true">▶ Play</span>
+        </a>
+        <div class="body"><span class="tag">Computer vision</span><h3>Robotic dishwasher arm</h3>
+          <p>Object detection, depth and pose estimation and grasp planning from a single RGB camera.</p>
+          <div class="links"><a href="Robot_Arm.html">Details</a><a href="Project_PDF_Reports/Autonomous%20Robotic%20Dishwasher%20Arm.pdf">Report (PDF)</a></div></div>
+      </article>
+
+      <article class="pcard reveal" data-cat="deep">
+        <a class="media wipe" href="Grayscale.html" aria-label="Grayscale to colour">
+          <img src="static/images/home-grayscale-before.webp" width="411" height="274" alt="Grayscale photos of horses that gain colour">
+          <img class="over" src="static/images/home-grayscale-after.webp" width="411" height="274" alt="">
+          <span class="badge" aria-hidden="true">▶ Colourize</span>
+        </a>
+        <div class="body"><span class="tag">Generative models</span><h3>Grayscale to colour</h3>
+          <p>A conditional GAN with a U-Net that colourizes black and white images in LAB colour space.</p>
+          <div class="links"><a href="Grayscale.html">Details</a></div></div>
+      </article>
+
+      <article class="pcard reveal" data-cat="deep">
+        <a class="media" href="Essay_Grading.html" aria-label="Automated essay scoring">
+          <div class="bars" aria-hidden="true">
+            <div>Cohesion<i style="--w:82%;--d:0ms"></i></div>
+            <div>Syntax<i style="--w:66%;--d:70ms"></i></div>
+            <div>Vocabulary<i style="--w:90%;--d:140ms"></i></div>
+            <div>Phraseology<i style="--w:58%;--d:210ms"></i></div>
+            <div>Grammar<i style="--w:74%;--d:280ms"></i></div>
+            <div>Conventions<i style="--w:68%;--d:350ms"></i></div>
+          </div>
+        </a>
+        <div class="body"><span class="tag">Natural language processing</span><h3>Automated essay scoring</h3>
+          <p>Transformer models (DeBERTa, BERT) score student essays on six criteria. The bars are an illustration.</p>
+          <div class="links"><a href="Essay_Grading.html">Details and video</a></div></div>
+      </article>
+
+      <article class="pcard reveal" data-cat="deep">
+        <a class="media paper" href="Uoft_Thesis.html" aria-label="Ore and waste classification thesis">
+          <img src="static/images/home-thesis-page.webp" width="583" height="751" alt="First page of the thesis">
+        </a>
+        <div class="body"><span class="tag">Thesis, University of Toronto</span><h3>Ore and waste classification from hyperspectral images</h3>
+          <p>PCA cut compute time five times over while improving segmentation accuracy by 5%.</p>
+          <div class="links"><a href="Uoft_Thesis.html">Details</a><a href="Project_PDF_Reports/Evaluating%20Preprocessing%20Alternatives%20for%20Ore-Waste%20Classification%20-%20Thesis.pdf">Thesis (PDF)</a></div></div>
+      </article>
+
+      <article class="pcard reveal" data-cat="robotics">
+        <a class="media fit" href="Point_Cloud.html" aria-label="Point cloud registration">
+          <img src="static/images/home-point-cloud.webp" width="540" height="402" alt="Two registered point clouds of a rabbit">
+        </a>
+        <div class="body"><span class="tag">3D perception</span><h3>Point cloud registration</h3>
+          <p>Feature matching on KITTI stereo pairs and alignment of 3D point clouds.</p>
+          <div class="links"><a href="Point_Cloud.html">Details</a><a href="Project_PDF_Reports/Point_Cloud_Paper.pdf">Report (PDF)</a></div></div>
+      </article>
+
+      <article class="pcard reveal" data-cat="ml">
+        <a class="media paper" href="Stock_Performer.html" aria-label="Equity performance classifiers">
+          <img src="static/images/home-equity-report.webp" width="640" height="822" alt="First page of the equity classifier report">
+        </a>
+        <div class="body"><span class="tag">Classification</span><h3>Equity performance classifiers</h3>
+          <p>Random forest, neural network and SVM compared. Random forest generalized best.</p>
+          <div class="links"><a href="Stock_Performer.html">Details</a><a href="Project_PDF_Reports/Project%20Report%20Evaluating%20Classifiers%20for%20Equity.pdf">Report (PDF)</a></div></div>
+      </article>
+
+    </div>
+  </div>
+</section>
+
+<section id="experience">
+  <div class="wrap">
+    <h2>Experience</h2>
+    <p class="sub">The line fills as you scroll. Open a role to see everything.</p>
+    <div class="timeline" id="timeline">
+      <div class="rail"></div><div class="fill" id="fill"></div>
+
+      <div class="job reveal"><div class="panel">
+        <span class="when">Sept 2025 – Present</span>
+        <h3>Data Architect / Data Governance Specialist</h3>
+        <span class="co">Plooto (Remote)</span>
+        <p class="sum">Led enterprise-wide data governance and security architecture within a Databricks Lakehouse environment.</p>
+        <div class="more" id="job-1"><div><ul>
+          <li>Designed SOC 2–aligned governance framework for PII discovery, classification, sensitivity tagging, and lifecycle controls</li>
+          <li>Implemented least-privilege enterprise access model (catalog/schema/table/column-level grants, dynamic masking, RBAC) across Finance, Risk, and Marketing domains</li>
+          <li>Established naming conventions, metadata standards, stewardship models, and ownership workflows to formalize accountability</li>
+          <li>Built a repeatable data product governance framework (ownership, SLAs, lineage) improving auditability and discoverability</li>
+          <li>Operationalized a self-serve AI analytics workspace (Databricks Genie), curating approved datasets and refining SQL-based context to improve response accuracy and business trust</li>
+        </ul></div></div>
+        <button class="toggle" type="button" aria-expanded="false" aria-controls="job-1">Show more</button>
+      </div></div>
+
+      <div class="job reveal"><div class="panel">
+        <span class="when">Aug 2023 – Nov 2025</span>
+        <h3>Senior Data Scientist</h3>
+        <span class="co">Transport Canada</span>
+        <p class="sum">Led architecture and delivery of enterprise analytics and AI solutions across federal service operations.</p>
+        <div class="more" id="job-2"><div>
+          <h4>Leadership &amp; Architecture</h4>
+          <ul>
+            <li>Led a multidisciplinary analytics team (BI Developer, Data Engineer, UI/UX)</li>
+            <li>Centralized siloed systems into a unified enterprise reporting framework</li>
+            <li>Maintained Dev/Test/Prod environments for Power BI and data pipelines, ensuring controlled releases</li>
+            <li>Supported CI/CD workflows for ADF pipelines and transformation code</li>
+            <li>Implemented monitoring, alerting, and operational runbooks for Databricks &amp; ADF workloads</li>
+          </ul>
+          <h4>Data Engineering</h4>
+          <ul>
+            <li>Designed and orchestrated production-grade ETL pipelines in Databricks (PySpark) + Azure Data Factory</li>
+            <li>Built curated Bronze/Silver/Gold datasets supporting executive dashboards</li>
+            <li>Optimized data models and refresh strategies for scalable reporting</li>
+          </ul>
+          <h4>AI &amp; Advanced Analytics</h4>
+          <ul>
+            <li>Developed LLM-powered summarization pipeline using Azure OpenAI to transform raw customer feedback into stakeholder-ready reports</li>
+            <li>Built RAG pilot (LangChain + FAISS) to retrieve and generate grounded insights from internal datasets</li>
+            <li>Implemented forecasting models to predict transaction volumes for proactive capacity planning</li>
+          </ul>
+        </div></div>
+        <button class="toggle" type="button" aria-expanded="false" aria-controls="job-2">Show more</button>
+      </div></div>
+
+      <div class="job reveal"><div class="panel">
+        <span class="when">Jan 2023 – Aug 2023</span>
+        <h3>Process Mining Analyst</h3>
+        <span class="co">Transport Canada</span>
+        <p class="sum">Designed process mining and operational analytics solutions to improve HR hiring workflows.</p>
+        <div class="more" id="job-3"><div><ul>
+          <li>Built structured event logs using advanced SQL (joins, window functions, aggregation logic)</li>
+          <li>Clustered process variants (K-Means) to identify bottlenecks and throughput inefficiencies</li>
+          <li>Developed Sankey diagrams and funnel dashboards to visualize transition paths and rework loops</li>
+          <li>Automated ETL/data preparation workflows, reducing refresh time and improving data quality</li>
+          <li>Delivered targeted recommendations contributing to measurable reductions in cycle time</li>
+        </ul></div></div>
+        <button class="toggle" type="button" aria-expanded="false" aria-controls="job-3">Show more</button>
+      </div></div>
+
+      <div class="job reveal"><div class="panel">
+        <span class="when">Jan 2022 – Dec 2022</span>
+        <h3>BI Developer</h3>
+        <span class="co">Transport Canada</span>
+        <p class="sum">Developed scalable reporting infrastructure and standardized KPI frameworks.</p>
+        <div class="more" id="job-4"><div><ul>
+          <li>Improved dashboard performance by ~30% via SQL tuning and star schema implementation</li>
+          <li>Built and maintained semantic models and DAX measures for executive reporting</li>
+          <li>Optimized queries for datasets exceeding 5M+ rows</li>
+          <li>Implemented Row-Level Security (RLS) and managed Power BI Service workspaces</li>
+          <li>Partnered with stakeholders to formalize KPI definitions and reporting standards</li>
+        </ul></div></div>
+        <button class="toggle" type="button" aria-expanded="false" aria-controls="job-4">Show more</button>
+      </div></div>
+
+      <div class="job reveal"><div class="panel">
+        <span class="when">Apr 2021 – Sept 2021</span>
+        <h3>RPA Developer</h3>
+        <span class="co">Transport Canada</span>
+        <div class="more" id="job-5"><div><ul>
+          <li>Designed and deployed RPA solutions using UiPath and Blue Prism</li>
+          <li>Modeled enterprise workflows using Appian BPM</li>
+          <li>Gathered client requirements, proposed solutions, and tested bots to solve critical business IT problems</li>
+          <li>Tested automation software and provided technical reports on optimal solutions for specific business cases</li>
+        </ul></div></div>
+        <button class="toggle" type="button" aria-expanded="false" aria-controls="job-5">Show more</button>
+      </div></div>
+
+      <div class="job reveal"><div class="panel">
+        <span class="when">2019 – 2021</span>
+        <h3>Early Career – Process Engineering &amp; Automation</h3>
+        <span class="co">Transport Canada / Canada Post / City of Ottawa</span>
+        <p class="sum">Built foundational expertise in automation, operations analytics, and process optimization.</p>
+        <div class="more" id="job-6"><div><ul>
+          <li>Applied Lean Six Sigma methodologies to large-scale logistics operations</li>
+          <li>Developed forecasting &amp; optimization models (Excel/VBA) for volume projections and inventory planning</li>
+          <li>Built control charts and automated reporting tools to improve operational monitoring</li>
+          <li>Conducted root cause analysis to improve mail processing throughput and operational efficiency</li>
+          <li>Improved letters processed per hour using lean six sigma analysis techniques</li>
+          <li>Optimized inventory levels based on data analysis</li>
+        </ul></div></div>
+        <button class="toggle" type="button" aria-expanded="false" aria-controls="job-6">Show more</button>
+      </div></div>
+
+    </div>
+  </div>
+</section>
+
+<section id="skills">
+  <div class="wrap">
+    <h2>Technical skills</h2>
+    <div class="skills">
+      <div class="skill reveal" style="--tint:#0f6b5c"><h3>Programming</h3><ul>
+        <li style="--i:0">Python</li><li style="--i:1">PySpark</li><li style="--i:2">SQL</li><li style="--i:3">M</li><li style="--i:4">VBA</li>
+      </ul></div>
+      <div class="skill reveal" style="--tint:#1c5cab"><h3>Data Architecture &amp; Governance</h3><ul>
+        <li style="--i:0">Data Architecture</li><li style="--i:1">Data Modeling</li><li style="--i:2">Star Schema</li><li style="--i:3">Medallion Architecture</li><li style="--i:4">Data Governance</li><li style="--i:5">PII Discovery</li><li style="--i:6">Unity Catalog</li><li style="--i:7">RBAC</li><li style="--i:8">Metadata Management</li><li style="--i:9">Data Product Ownership</li><li style="--i:10">Lineage &amp; Auditability</li>
+      </ul></div>
+      <div class="skill reveal" style="--tint:#8a4fbf"><h3>Data Engineering</h3><ul>
+        <li style="--i:0">Azure</li><li style="--i:1">Databricks</li><li style="--i:2">PySpark</li><li style="--i:3">Azure Data Factory</li><li style="--i:4">SQL (Advanced)</li><li style="--i:5">ETL/ELT Pipelines</li><li style="--i:6">CI/CD Workflows</li><li style="--i:7">Azure DevOps</li><li style="--i:8">Monitoring &amp; Alerting</li>
+      </ul></div>
+      <div class="skill reveal" style="--tint:#b45309"><h3>Analytics &amp; BI</h3><ul>
+        <li style="--i:0">Power BI</li><li style="--i:1">Semantic Models</li><li style="--i:2">DAX Optimization</li><li style="--i:3">Row-Level Security</li><li style="--i:4">Performance Tuning</li><li style="--i:5">Executive Dashboards</li>
+      </ul></div>
+      <div class="skill reveal" style="--tint:#be3455"><h3>AI / Machine Learning</h3><ul>
+        <li style="--i:0">LLM Applications</li><li style="--i:1">Azure OpenAI</li><li style="--i:2">RAG (LangChain + FAISS)</li><li style="--i:3">Forecasting Models</li><li style="--i:4">Clustering (K-Means)</li><li style="--i:5">Transformer Models</li><li style="--i:6">PyTorch</li><li style="--i:7">Scikit-learn</li><li style="--i:8">NLP Pipelines</li>
+      </ul></div>
+    </div>
+  </div>
+</section>
+
+<section id="education">
+  <div class="wrap">
+    <h2>Education</h2>
+    <div class="edu">
+      <div class="reveal"><h3>University of Toronto</h3><p>Master of Engineering, 2023<br>Mechanical Engineering, robotics and analytics<br>Grade 4.0</p></div>
+      <div class="reveal"><h3>University of Ottawa</h3><p>BASc Mechanical Engineering, 2022<br>Summa cum laude</p></div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer id="contact">
+  <div class="wrap reveal">
+    <h2>Let's keep in touch</h2>
+    <div class="btns">
+      <a class="btn solid" href="mailto:alexisbruneauwork@gmail.com">Email me</a>
+      <a class="btn" href="https://www.linkedin.com/in/alexisbruneau/" target="_blank" rel="noopener">LinkedIn</a>
+      <a class="btn" href="https://github.com/alexis-bruneau/UoftProjects" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</footer>
+
 </body>
-
 </html>

@@ -2,90 +2,87 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Perception and Point Cloud Registration</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Point cloud registration | Alexis Bruneau</title>
+  <meta name="description" content="This project encompassed two critical aspects: Feature Point Detection and Correspondences, and 3D Point Cloud Registration.">
+  <link rel="icon" href="static/images/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="static/images/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600&family=Montserrat:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/css/bootstrap.min.css">
-  <link rel="stylesheet" href="static/css/style.css">
-  <link rel="stylesheet" href="static/css/menu_bar.css">
-  <link rel="stylesheet" href="static/css/pdf_image.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/css/home.css">
+  <link rel="stylesheet" href="static/css/project.css">
+  <script src="static/js/home.js"></script>
 </head>
 <body>
-  <!-- ***********************  Side Bar  *********************** -->
-  <div id="menu"></div>
-  
-  <main>
-    <!-- ***********************  PROJECT DESCRIPTION  *********************** -->
-    <header>
-      <div class="content-wrap">
-        <h1>Perception and Point Cloud Registration</h1>
-        <p>
-          This project encompassed two critical aspects: Feature Point Detection and Correspondences, and 3D Point Cloud Registration.
-        </p>  
-        
-        <p>
-          In the first phase, Feature Point Detection and Correspondences, the objective entailed the detection 
-          and alignment of feature points in stereo image pairs derived from the 
-          <a href="https://www.cvlibs.net/datasets/kitti/eval_scene_flow.php?benchmark=stereo" target="_blank">KITTI Dataset</a>
-          The ORB detector and descriptor were deployed for identifying 1000 key points per image pair. These key points and 
-          their corresponding descriptors were then meticulously matched between the left and right images, adhering to an epipolar constraint.
-          The project also included an analysis of the appearance of unreliable key
-          points, with a specific emphasis on those in less illuminated areas of the images.
-        </p>     
 
-        <p>
-          The second phase, 3D Point Cloud Registration, was dedicated to the alignment of 3D point clouds utilizing (ICP) algorithm on the 
-          <a href="http://graphics.stanford.edu/data/3Dscanrep/" target="_blank">Stanford 3D Scanning Repository</a>. 
-          The procedure of nearest neighbor search was conducted to discern the optimal matches between the source and target point clouds. The ICP algorithm progressively 
-          fine-tuned the alignment by estimating a 6D pose that minimized the Euclidean distance between matched points. Singular Value Decomposition (SVD) 
-          was employed for pose estimation, and the mean Euclidean distance was computed to assess the quality of alignment.  
-        </p>
+<a class="skip" href="#main">Skip to content</a>
 
-        <p>
-          At its core, the project was designed to demonstrate the intricate process of feature point detection, matching, and 3D point cloud registration techniques.
-          This involved the application of complex algorithms such as ORB, Lowe's ratio test, RANSAC, and SVD, with the ultimate goal of achieving
-          accurate alignment and registration of the point clouds. The evaluation was carried out based on the accuracy of the estimated poses and the alignment of the registered point clouds.  
-        </p>
-      </div>
-    </header>
+<nav id="nav" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="index.html">Alexis Bruneau</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="navlinks">
+      <span class="menu-icon" aria-hidden="true"></span>Menu
+    </button>
+    <ul id="navlinks">
+      <li><a href="index.html#dashboard">Dashboard</a></li>
+      <li><a class="here" href="index.html#projects">Projects</a></li>
+      <li><a href="index.html#experience">Experience</a></li>
+      <li><a href="index.html#skills">Skills</a></li>
+      <li><a href="#contact">Contact</a></li>
+    </ul>
+  </div>
+  <div id="progress"></div>
+</nav>
 
-    <!-- ***********************  PROJECT CONTENT  *********************** -->
-    <!-- Add your project content here -->
-    <section class="pdf-results">
-      <div class="paper-content-wrap">
-        <div class="image-pdf-container">
-          <h2 class="paper">Project Paper</h2>
-          <a href="Project_PDF_Reports/Point_Cloud_Paper.pdf"  target="_blank">
-              <div class="image-overlay">
-                  <img src="static/images/Point_Cloud_Paper.png" alt="Results">
-                  <div class="image-text">Click to view full report</div>
-              </div>
-          </a>
-      </div>      
-      </div>
-    </section>
-    
-    
-    
-    
-    
-      
+<header class="hero sub-hero">
+  <canvas id="graph" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <p class="role intro">3D perception</p>
+    <h1 class="intro">Perception and Point Cloud Registration</h1>
+    <div class="btns intro">
+      <a class="btn solid" href="Project_PDF_Reports/Point_Cloud_Paper.pdf" target="_blank" rel="noopener">Read the report (PDF)</a>
+      <a class="btn" href="index.html#projects">All projects</a>
+    </div>
+  </div>
+</header>
 
-      <footer>
-        <div id="contact"></div>
-      </footer>    
-  </main>
+<main id="main">
 
-  <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
-  <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
-  <script src="static/js/MenuBar.js"></script>
-  <script>
-    $(document).ready(function(){
-        $("#menu").load("menu_bar.html");
-        $("#contact").load("Contact.html")
-    });
-    </script>
+  <section class="block">
+    <div class="wrap read">
+      <h2>Overview</h2>
+      <p>This project encompassed two critical aspects: Feature Point Detection and Correspondences, and 3D Point Cloud Registration.</p>
+      <p>In the first phase, Feature Point Detection and Correspondences, the objective entailed the detection and alignment of feature points in stereo image pairs derived from the <a href="https://www.cvlibs.net/datasets/kitti/eval_scene_flow.php?benchmark=stereo" target="_blank" rel="noopener">KITTI Dataset</a> The ORB detector and descriptor were deployed for identifying 1000 key points per image pair. These key points and their corresponding descriptors were then meticulously matched between the left and right images, adhering to an epipolar constraint. The project also included an analysis of the appearance of unreliable key points, with a specific emphasis on those in less illuminated areas of the images.</p>
+      <p>The second phase, 3D Point Cloud Registration, was dedicated to the alignment of 3D point clouds utilizing (ICP) algorithm on the <a href="http://graphics.stanford.edu/data/3Dscanrep/" target="_blank" rel="noopener">Stanford 3D Scanning Repository</a>. The procedure of nearest neighbor search was conducted to discern the optimal matches between the source and target point clouds. The ICP algorithm progressively fine-tuned the alignment by estimating a 6D pose that minimized the Euclidean distance between matched points. Singular Value Decomposition (SVD) was employed for pose estimation, and the mean Euclidean distance was computed to assess the quality of alignment.</p>
+      <p>At its core, the project was designed to demonstrate the intricate process of feature point detection, matching, and 3D point cloud registration techniques. This involved the application of complex algorithms such as ORB, Lowe's ratio test, RANSAC, and SVD, with the ultimate goal of achieving accurate alignment and registration of the point clouds. The evaluation was carried out based on the accuracy of the estimated poses and the alignment of the registered point clouds.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap read">
+      <h2>Project paper</h2>
+      <a class="paper-card reveal" href="Project_PDF_Reports/Point_Cloud_Paper.pdf" target="_blank" rel="noopener">
+        <img src="static/images/Point_Cloud_Paper.png" width="620" height="803" alt="First page of the project report" loading="lazy">
+        <span>Read the full report (PDF)</span>
+      </a>
+    </div>
+  </section>
+
+  <div class="back"><a class="btn dark" href="index.html#projects">Back to all projects</a></div>
+
+</main>
+
+<footer id="contact">
+  <div class="wrap reveal">
+    <h2>Let's keep in touch</h2>
+    <div class="btns">
+      <a class="btn solid" href="mailto:alexisbruneauwork@gmail.com">Email me</a>
+      <a class="btn" href="https://www.linkedin.com/in/alexisbruneau/" target="_blank" rel="noopener">LinkedIn</a>
+      <a class="btn" href="https://github.com/alexis-bruneau/UoftProjects" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</footer>
+
 </body>
 </html>
