@@ -185,14 +185,105 @@
   }).observe(document.body, { attributes: true, attributeFilter: ["data-mtab"] });
   $("chatBackPill").addEventListener("click", () => { delete document.body.dataset.chatReturn; goTab("ask"); });
 
-  // ───────── sign-in gate (accounts: app/accounts.py, D51) ─────────
+  // ───────── sign-in gate (accounts: app/accounts.py, D51) and free questions when signed out (D58) ─────────
+  // `free` is the server's word on a signed-out visitor: {remaining, total, reason: null|"used"|"paused", site_key},
+  // from /ask/status and every answer; null when signed in (or when there are no free questions: the plain gate).
+  let free = null;
+  const spent = () => !!(free && free.reason);
+  const gatePrompt = $("chatSignIn");
+  const PLAIN = { title: gatePrompt.querySelector(".chat-signin-title").textContent, text: gatePrompt.querySelector(".chat-signin-text").textContent };
+  // The sign-up prompt, plain ("Sign in to ask…") or with why the free questions stopped and what an account adds
+  function fillPrompt(el, reason) {
+    el.querySelector(".chat-signin-title").textContent = reason ? whyStopped(reason) : PLAIN.title;
+    el.querySelector(".chat-signin-text").textContent = !reason ? PLAIN.text
+      : fr() ? "Créez un compte gratuit pour continuer." : "Create a free account to keep asking.";
+    el.querySelector(".chat-signin-perks").hidden = !reason;
+    const [signIn, signUp] = el.querySelectorAll(".chat-signin-btn");
+    signIn.classList.toggle("ghost", !!reason);
+    signUp.classList.toggle("ghost", !reason);
+  }
+  const whyStopped = (reason) => (reason === "paused" ? (fr() ? "Les questions gratuites sont suspendues pour aujourd'hui" : "Free questions are paused for today")
+    : fr() ? "Vos questions gratuites sont utilisées" : "You've used your free questions");
+  // The line under the box: what is left, or (the box gone, the prompt maybe below the fold) why it stopped
+  function freeLine() {
+    if (!free) return;
+    const n = free.remaining, t = free.total;
+    $("chatFreeText").textContent = spent() ? whyStopped(free.reason)
+      : fr() ? `Il reste ${n} de ${t} questions gratuites` : `${n} of ${t} free questions left`;
+    $("chatFreeSignUp").textContent = spent() ? (fr() ? "Créer un compte" : "Create account")
+      : fr() ? "Créer un compte pour en poser plus" : "Sign up for more";
+  }
+  // Draws what `free` says: the line under the box, or (none left) the sign-up prompt in the box's place
+  function setFree(next) {
+    free = next || null;
+    [$("chatMenuAccount"), $("chatLogout"), panel.querySelector(".chat-menu-who")].forEach((el) => { el.hidden = !!free; });
+    $("chatFree").hidden = !free;
+    $("chatHint").hidden = !!free;
+    $("chatForm").hidden = spent();
+    $("chatTurnstile").hidden = !free || spent();
+    sugEl.hidden = spent();
+    freeLine();
+    let card = thread.querySelector(".chat-join");
+    if (!spent() || isEmpty()) { if (card) card.remove(); return; }
+    const added = !card;
+    if (added) {
+      card = gatePrompt.cloneNode(true);
+      card.removeAttribute("id");
+      card.hidden = false;
+      card.classList.add("chat-join");
+      thread.appendChild(card);
+    }
+    fillPrompt(card, free.reason);
+    if (added) {   // keep the last answer's start in view, with the prompt under it
+      const last = [...thread.querySelectorAll(".bot, .me")].pop();
+      if (last) thread.scrollTop += last.getBoundingClientRect().top - thread.getBoundingClientRect().top - 8;
+    }
+  }
+
+  // Turnstile (Cloudflare's bot check) for free questions only; its script is loaded when a signed-out visitor can ask
+  let tsWidget = null, tsLoading = false;
+  function loadTurnstile() {
+    if (window.turnstile || tsLoading) return;
+    tsLoading = true;
+    const s = document.createElement("script");
+    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    s.async = true;
+    s.onerror = () => { tsLoading = false; s.remove(); };   // blocked or offline: tried again on the next question
+    document.head.appendChild(s);
+  }
+  // The widget's token, waiting up to 20 s (it is usually ready before the visitor has typed). "" when there is none.
+  async function humanToken() {
+    const until = Date.now() + 20000;
+    loadTurnstile();
+    while (free && Date.now() < until) {
+      if (window.turnstile) {
+        if (tsWidget === null) tsWidget = window.turnstile.render("#chatTurnstile", { sitekey: free.site_key, appearance: "interaction-only" });
+        const token = window.turnstile.getResponse(tsWidget);
+        if (token) return token;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    return "";
+  }
+  function resetTurnstile() {   // a token works once
+    if (tsWidget !== null && window.turnstile) window.turnstile.reset(tsWidget);
+  }
+
   let started = false;
   async function start() {
     if (started) return;
     started = true;
     try {
       const { data } = await api("/ask/status", null, "GET");
-      if (!data.authed) return showGate("signin");
+      if (!data.authed) {
+        setFree(data.free);
+        if (!free || (spent() && isEmpty())) return showGate("signin");
+        renderMeter(null);
+        showMain();
+        if (!spent()) humanToken();   // gets the check done before the first question
+        return;
+      }
+      setFree(null);
       $("chatWho").textContent = data.username || "";
       renderMeter(data.meter);
       showMain();
@@ -205,6 +296,7 @@
     $("chatMain").hidden = true;
     $("chatLogin").hidden = false;
     $("chatSignIn").hidden = kind !== "signin";
+    fillPrompt(gatePrompt, spent() ? free.reason : null);
     $("chatGateNote").textContent = note || (kind === "error" ? "Couldn't reach the chat. Try again later." : "");
   }
   $("chatLogout").addEventListener("click", async () => {
@@ -212,6 +304,7 @@
     try { await api("/account/logout", {}); } catch (e) { /* the cookie expires anyway */ }
     started = false;
     renderMeter(null);
+    setFree(null);
     showGate("signin");
   });
   // Back from the account page (/account?next=/ottawa_active#chat): open the chat.
@@ -287,6 +380,7 @@
     $("chatLogin").hidden = true;
     $("chatMain").hidden = false;
     renderAll();
+    setFree(free);
     autoGrow();
     box.focus({ preventScroll: true });
   }
@@ -405,7 +499,7 @@
     ["wrong_fact", "Wrong fact", "Fait inexact"], ["too_slow", "Too slow", "Trop lent"], ["other", "Other", "Autre"]];
   function fbHtml(m) {
     const id = m.payload && m.payload.turn_id;
-    if (!id) return "";
+    if (!id || free) return "";   // ratings need an account
     const f = m.fb || {};
     const note = { sending: fr() ? "Envoi…" : "Sending…", sent: fr() ? "Merci !" : "Thanks!",
       error: fr() ? "Pas envoyé. Réessayez." : "Not sent. Try again." }[f.state] || "";
@@ -495,6 +589,8 @@
     leaveEmpty();
     S.msgs.push(m);
     thread.insertAdjacentHTML("beforeend", msgHtml(m));
+    const join = thread.querySelector(".chat-join");
+    if (join) thread.appendChild(join);   // the sign-up prompt stays last
     chrome();
     save();
     scrollEnd();
@@ -525,6 +621,7 @@
     box.placeholder = SOLD ? (fr() ? "Questions sur les propriétés vendues à Ottawa" : "Ask about homes sold in Ottawa")
       : fr() ? "Questions sur les propriétés à vendre à Ottawa" : "Ask about homes for sale in Ottawa";
     if (meterNow) drawMeter();
+    freeLine();
   }
 
   function renderChips(list) {
@@ -625,7 +722,7 @@
 
   // ───────── the ⋯ menu: Signed in as, Account, Privacy, Sign out (menu button pattern) ─────────
   const moreBtn = $("chatMoreBtn"), menu = $("chatMoreMenu");
-  const menuItems = () => [...menu.querySelectorAll('[role="menuitem"]')];
+  const menuItems = () => [...menu.querySelectorAll('[role="menuitem"]')].filter((el) => !el.hidden);
   function openMenu(focusLast) {
     menu.hidden = false;
     moreBtn.setAttribute("aria-expanded", "true");
@@ -676,12 +773,38 @@
     scrollEnd();
     updateSend();
     S.controller = new AbortController();
+    let token = "", next = null;   // a free question's check, and the free questions left after this turn
     try {
+      if (free && body.message) {
+        token = await humanToken();
+        if (!token) {
+          work.remove();
+          S.history.pop();
+          box.value = body.message;   // kept, to send again
+          onBoxChange();
+          push({ who: "sys", text: fr() ? "Impossible de vérifier que vous êtes humain. Rechargez la page ou connectez-vous." : "Couldn't check that you're human. Reload the page and try again, or sign in." });
+          return;
+        }
+      }
       const { status, data } = await askTurn({ ...body, ...(SOLD ? { map: "sold" } : {}), state: S.state || {},
-        history: S.history.slice(-4), context: context(), session_id: sessionId() }, (event) => showProgress(work, event));
+        history: S.history.slice(-4), context: context(), session_id: sessionId(),
+        ...(free ? { free: true } : {}), ...(token ? { turnstile_token: token } : {}) }, (event) => showProgress(work, event));
       work.remove();
-      if (status === 401) { started = false; renderMeter(null); showGate("signin", "Your session ended. Sign in again."); return; }
+      if (status === 401) {
+        const wasFree = !!free;
+        started = false;
+        renderMeter(null);
+        setFree(null);
+        showGate("signin", wasFree ? "" : "Your session ended. Sign in again.");
+        return;
+      }
       renderMeter(data.meter);
+      next = free && data.free;
+      if (status === 429 && next && next.reason) {   // no free question left: the prompt says why
+        renderChips();
+        if (body.message) S.history.pop();
+        return;
+      }
       if (status !== 200) {
         renderChips();      // a progress line may have shown the new filters: back to the ones in use
         push({ who: "sys", text: data.error || "I couldn't answer that. Your filters didn't change." });
@@ -698,6 +821,11 @@
       S.busy = false;
       S.controller = null;
       updateSend();
+      if (token) resetTurnstile();
+      if (next) {
+        setFree(next);
+        if (spent() && isEmpty()) showGate("signin");   // the last question was "start over": the prompt alone
+      }
     }
   }
   // The filters are done and the slow ranking call is running: show the new chips and "Checking N homes for …" in the
@@ -942,6 +1070,7 @@
     renderAll();
     autoGrow();
     save();
+    if (spent()) showGate("signin");   // an empty chat with no question left: the prompt alone
   }
   $("chatUndo").addEventListener("click", undo);
   $("chatReset").addEventListener("click", startOver);

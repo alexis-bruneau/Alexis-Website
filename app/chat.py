@@ -1,5 +1,5 @@
-"""The listing chat on /ottawa_active and, since D48, on /ottawa_map (sold homes): for signed-in users, work in
-progress (P12, D35; accounts D51).
+"""The listing chat on /ottawa_active and, since D48, on /ottawa_map (sold homes): for signed-in users, plus a few free
+questions for signed-out visitors (D58); work in progress (P12, D35; accounts D51).
 
 One set of routes serves both maps. `"map": "sold"` in the /ask body searches the sales; without it (or with "active")
 nothing changed. Sign-in, limits, slots, budget, ledger, streaming and telemetry are shared; each map has its
@@ -7,10 +7,11 @@ own data loader and result cache, and neither map's tables are read until its ow
 
 Routes:
     GET  /ask/status   {enabled, authed, ready, username, meter}: this browser is signed in (app/accounts.py), the data
-                       loaded, and the usage meter (app/allowance.py) of the signed-in user
+                       loaded, and the usage meter (app/allowance.py) of the signed-in user. Signed out, with free
+                       questions switched on, also "free": {remaining, total, reason: null|"used"|"paused", site_key}
     POST /ask          one turn: {"message": "..."} (at most MAX_MESSAGE characters; one Haiku call) or {"action": {...}} (a button, no API call), with
-                       {"state", "history", "context", "session_id", "map"?}. Checks the session FIRST: signed out, nothing loads,
-                       nothing is called and no budget is used (401). The answer, and the error of a turn that did
+                       {"state", "history", "context", "session_id", "map"?}. Checks the session FIRST: signed out without
+                       "free": true, nothing loads, nothing is called and no budget is used (401). The answer, and the error of a turn that did
                        work, carries a server-made `turn_id` and the user's `meter` after the turn's spend.
                        With "stream": true (D47) a turn that passed every check answers application/x-ndjson, one
                        JSON object per line: {"type": "progress", ...} once, only on a ranked search, as soon as the
@@ -24,6 +25,11 @@ Both POSTs need the X-Requested-With header (accounts.CSRF_HEADER), so a cross-s
 Safety rules (from the build prompt):
 - Who may chat, on both maps: a signed-in user (D51, app/accounts.py), passed in as `current_user`. CHAT_PASSWORD and
   /ask/login are gone. The session cookie is the accounts' one (Flask, signed with SECRET_KEY, 30 days).
+- Free questions (D58, app/free_chat.py): a signed-out request that says "free": true. A typed message needs a Turnstile
+  token ("turnstile_token"), a try left in the browser's cookie and on the connection, and money left in the signed-out
+  visitors' own budget (CHAT_ANON_DAILY_USD, which also counts toward CHAT_DAILY_USD); all checked before the model is
+  called. A turn that does not end in an answer from a billed call gives the try back. A button costs no try and never
+  calls the model. Signed-out turns may hold all but one of the CHAT_CONCURRENCY slots, and use no allowance or meter.
 - Limits, in memory (one gunicorn worker and one replica, D24/D28; with more, each would count on its own):
   CHAT_PER_HOUR / CHAT_PER_DAY typed messages per user id (D52), CHAT_ACTIONS_PER_MINUTE button presses per visitor, at
   most CHAT_CONCURRENCY turns at once ("busy, try again"), and CHAT_DAILY_USD (default 2.00) of API spend for the whole
@@ -54,14 +60,15 @@ import threading
 import time
 from collections import OrderedDict
 
-from flask import Blueprint, Response, jsonify, request, stream_with_context
+from flask import Blueprint, Response, jsonify, make_response, request, stream_with_context
 
 try:
-    from . import accounts, allowance as allowances, chat_telemetry as telemetry, ratelimit
+    from . import accounts, allowance as allowances, chat_telemetry as telemetry, free_chat, ratelimit
 except ImportError:
     import accounts
     import allowance as allowances
     import chat_telemetry as telemetry
+    import free_chat
     import ratelimit
 
 from redfin import config as redfin_config
@@ -172,7 +179,7 @@ class TurnLLM(llm.LLM):
 class ChatService:
     def __init__(self, current_user=None, loader=None, client_factory=None, per_hour=30, per_day=100,
                  actions_per_minute=60, concurrency=2, daily_usd=2.0, allow_rerank=False, allow_answers=False,
-                 log=None, sold_loader=None, allowance=None):
+                 log=None, sold_loader=None, allowance=None, free=None):
         self.current_user = current_user or (lambda: None)   # the signed-in user (dict) or None
         self.loader = loader or data.CorpusLoader(data.azure_tables)
         # the sold map's chat (D48): built only when a sold turn needs it
@@ -190,6 +197,10 @@ class ChatService:
         # per-user allowance (D52); without one (tests of other things) it is kept in memory
         self.allowance = allowance or allowances.Allowance(accounts.Store(accounts.memory_tables()))
         self.daily_usd = daily_usd
+        # free questions for signed-out visitors (D58); without a FreeChat the chat needs sign-in
+        self.free = free
+        self.anon_ledger = DailyLedger()                     # what signed-out turns cost today (also in self.ledger)
+        self.anon_slots = threading.BoundedSemaphore(max(1, concurrency - 1))     # one slot is kept for signed-in users
         self.allow_rerank = allow_rerank
         self.allow_answers = allow_answers
         self.cache = engine.ResultCache()
@@ -198,9 +209,9 @@ class ChatService:
         self._client = None
 
     @classmethod
-    def from_env(cls, current_user=None, allowance=None):
+    def from_env(cls, current_user=None, allowance=None, free=None):
         has_key = bool(os.getenv("ANTHROPIC_API_KEY"))
-        return cls(current_user=current_user, allowance=allowance,
+        return cls(current_user=current_user, allowance=allowance, free=free,
                    client_factory=llm.make_client if has_key else None,
                    per_hour=_env_int("CHAT_PER_HOUR", 30), per_day=_env_int("CHAT_PER_DAY", 100),
                    actions_per_minute=_env_int("CHAT_ACTIONS_PER_MINUTE", 60),
@@ -240,10 +251,37 @@ class ChatService:
         admin = bool(user and user.get("admin"))
         return TurnLLM(base.client, ledger=TurnLedger(self.ledger, records),
                        budget_usd=float("inf") if admin else base.budget_usd, run_id=base.run_id,
-                       gate=None if admin else (lambda: self.allowance.refusal(user)))
+                       gate=None if admin or user is None else (lambda: self.allowance.refusal(user)))
 
     def meter(self, user):
         return self.allowance.meter(user)
+
+    # ---- free questions (D58) -------------------------------------------------------------------------------------
+    def free_on(self):
+        return self.free is not None and self.free.enabled and self.client_factory is not None
+
+    def free_state(self, used, visitor):
+        """What the page is told about a signed-out visitor who has used `used` questions in this browser."""
+        left = self.free.left(used, visitor)
+        paused = self.anon_ledger.total() >= self.free.daily_usd or self.ledger.total() >= self.daily_usd
+        reason = "used" if left == 0 else "paused" if paused else None
+        return {"remaining": 0 if reason else left, "total": self.free.per_browser, "reason": reason,
+                "site_key": self.free.site_key}
+
+    def take_slot(self, anon):
+        """A concurrency slot for one turn, or False when busy."""
+        if anon and not self.anon_slots.acquire(blocking=False):
+            return False
+        if self.slots.acquire(blocking=False):
+            return True
+        if anon:
+            self.anon_slots.release()
+        return False
+
+    def release_slot(self, anon):
+        self.slots.release()
+        if anon:
+            self.anon_slots.release()
 
     def seed_spend(self):
         """Once per process, before its first turn: the Ottawa day's spend already in chatturns joins the daily ledger,
@@ -256,7 +294,10 @@ class ChatService:
                 return
             self._seeded = True
             try:
-                self.ledger.seed(telemetry.spend_between(*allowances.day_bounds(allowances.utcnow())))
+                today = allowances.day_bounds(allowances.utcnow())
+                self.ledger.seed(telemetry.spend_between(*today))
+                if self.free_on():
+                    self.anon_ledger.seed(telemetry.spend_between(*today, anon_only=True))
             except Exception as exc:
                 telemetry._log_failure("reading today's spend", exc)
 
@@ -269,6 +310,15 @@ def _too_many(wait, message, meter=None):
     response = jsonify({"error": message, **({"meter": meter} if meter else {})})
     response.status_code = 429
     response.headers["Retry-After"] = str(int(wait))
+    return response
+
+
+def _refused(message, status, free=None, retry_after=None):
+    """A free question refused before anything ran."""
+    response = jsonify({"error": message, **({"free": free} if free else {})})
+    response.status_code = status
+    if retry_after:
+        response.headers["Retry-After"] = str(int(retry_after))
     return response
 
 
@@ -330,8 +380,9 @@ def _clean_history(history):
     return out
 
 
-def _error(turn_id, message, status, retry_after=None, meter=None):
-    response = jsonify({"error": message, "turn_id": turn_id, **({"meter": meter} if meter else {})})
+def _error(turn_id, message, status, retry_after=None, meter=None, free=None):
+    response = jsonify({"error": message, "turn_id": turn_id, **({"meter": meter} if meter else {}),
+                        **({"free": free} if free else {})})
     response.status_code = status
     if retry_after:
         response.headers["Retry-After"] = str(int(retry_after))
@@ -373,16 +424,25 @@ def make_blueprint(service):
     @bp.route("/ask/status", methods=["GET"])
     def status():
         user = service.current_user()
+        free = None
+        if user is None and service.free_on():
+            service.seed_spend()                       # the budgets as of today, also right after a restart
+            used, _ = service.free.read(request.cookies.get(free_chat.COOKIE_NAME))
+            free = service.free_state(used, _visitor())
         response = jsonify({"enabled": True, "authed": user is not None, "username": user and user["username"],
-                            "ready": service.loader.ready, "meter": service.meter(user)})
+                            "ready": service.loader.ready, "meter": service.meter(user),
+                            **({"free": free} if free else {})})
         response.headers["Cache-Control"] = "no-store"
         return response
 
     @bp.route("/ask", methods=["POST"])
     def ask():
         user = service.current_user()                  # read here: the streamed turn's thread has no request context
-        if user is None:                               # first: nothing loads, nothing is called when signed out
-            return jsonify({"error": "Sign in to use the chat."}), 401
+        anon = user is None
+        if anon:                                       # first: nothing loads, nothing is called when signed out
+            asked = request.get_json(silent=True)      # unless the page asks for a free question and there are any
+            if not (service.free_on() and isinstance(asked, dict) and asked.get("free") is True):
+                return jsonify({"error": "Sign in to use the chat."}), 401
         if not request.headers.get(accounts.CSRF_HEADER):
             return jsonify({"error": "Missing request header."}), 403
         if not request.is_json:
@@ -406,7 +466,25 @@ def make_blueprint(service):
         if action is not None and not isinstance(action, dict):
             return jsonify({"error": "Bad action."}), 400
         visitor = _visitor()
-        if message:
+        free = service.free if anon else None
+        used, expires = free.read(request.cookies.get(free_chat.COOKIE_NAME)) if anon else (0, None)
+        if anon and message:                           # every check of a free question, before any model call
+            model = service.model()
+            wait = service.hour_limiter.hit(f"anon:{visitor}")     # also bounds the tries that are given back
+            if wait:
+                return _refused("Too many requests. Try again later.", 429, retry_after=wait)
+            service.seed_spend()
+            state_now = service.free_state(used, visitor)
+            if state_now["reason"]:
+                text = free_chat.USED if state_now["reason"] == "used" else free_chat.PAUSED
+                return _refused(text, 429, state_now)
+            try:
+                human = free.turnstile.verify(body.get("turnstile_token"))
+            except accounts.TurnstileUnavailable:
+                return _refused("Couldn't check that you're human. Try again in a minute.", 503)
+            if not human:
+                return _refused(accounts.CHECK_FAILED, 403)
+        elif message:
             model = service.model()
             if model is None:
                 return jsonify({"error": "The chat isn't set up on this server (no API key)."}), 503
@@ -423,8 +501,13 @@ def make_blueprint(service):
             wait = service.action_limiter.hit(visitor)
             if wait:
                 return _too_many(wait, "Too many requests. Wait a minute, then try again.")
-        if not service.slots.acquire(blocking=False):
+            if anon:
+                model = None                           # a signed-out button never calls the model
+        if not service.take_slot(anon):
             return jsonify({"error": "The assistant is busy, try again in a minute."}), 503
+        if anon and message and not free.take(visitor):    # counted before the turn, given back if it fails
+            service.release_slot(anon)
+            return _refused(free_chat.USED, 429, service.free_state(free.per_browser, visitor))
         started = time.perf_counter()
         turn_id = telemetry.new_turn_id()              # made before the work, so every outcome below can carry it
         records = []
@@ -432,7 +515,10 @@ def make_blueprint(service):
             model = service.turn_model(records, user)
         stream = body.get("stream") is True
         turn = {"session_id": body.get("session_id"), "kind": "message" if message else "action",
-                "message": message, "action": None if message else action, "records": records, "map": map}
+                "message": message, "action": None if message else action, "records": records, "map": map,
+                "anon": anon}
+        counted = []                                   # [True] once a free question ended in an answer
+        rerank = service.allow_rerank and not (anon and not message)
         progress_at = []                               # seconds from the start to the progress line (streamed turns)
 
         def logged(out=None, error_type="", http_status=200):
@@ -461,11 +547,11 @@ def make_blueprint(service):
                 context = _clean_context(body.get("context"))
                 if message:
                     out = engine.run_turn(corpus, model, message, state=state, history=_clean_history(body.get("history")),
-                                          context=context, cache=cache, allow_rerank=service.allow_rerank,
+                                          context=context, cache=cache, allow_rerank=rerank,
                                           allow_answers=service.allow_answers, on_progress=hook, map=map)
                 else:
                     out = engine.run_action(corpus, state, action, model_client=model, cache=cache,
-                                            allow_rerank=service.allow_rerank, context=context, on_progress=hook,
+                                            allow_rerank=rerank, context=context, on_progress=hook,
                                             map=map)
             except llm.BudgetExceeded:
                 return failed("BudgetExceeded", 429, allowances.GLOBAL_USED, _reset_wait(allowances.GLOBAL_USED))
@@ -482,12 +568,13 @@ def make_blueprint(service):
                 sys.stderr.write(f"ERROR in /ask: {type(exc).__name__}\n")
                 return failed(type(exc).__name__, 500, GENERIC_ERROR)
             finally:
-                service.slots.release()
+                service.release_slot(anon)
             logged(out)
             usage = out.get("usage") or []
             service.log(json.dumps({"turn_id": turn_id, "chat": out.get("route"),
                                     "kind": "message" if message else "action",
                                     **({"map": map} if map != "active" else {}),
+                                    **({"anon": True} if anon else {}),
                                     "guard": out.get("guard"),
                                     "verdict": (out.get("answer") or {}).get("verdict"),
                                     "calls": len(usage), "input_tokens": sum(u.get("input_tokens", 0) for u in usage),
@@ -501,20 +588,48 @@ def make_blueprint(service):
 
         def execute_and_charge(on_progress=None):
             """The turn, then its billed dollars (every call, also one that failed after it was billed) go to the
-            user's allowance. Then the meter is read, so the answer shows the spend of this turn."""
+            user's allowance, or to the signed-out visitors' budget. Then the meter is read, so the answer shows the
+            spend of this turn. A free question that did not end in an answer from a billed call is given back."""
+            result = None
             try:
-                return execute(on_progress)
+                result = execute(on_progress)
+                return result
             finally:
-                service.allowance.add(user["id"], round(sum(r.get("usd", 0.0) for r in records), 6))
+                usd = round(sum(r.get("usd", 0.0) for r in records), 6)
+                if not anon:
+                    service.allowance.add(user["id"], usd)
+                else:
+                    if usd:
+                        service.anon_ledger.add({"purpose": "anon", "usd": usd})
+                    if message:
+                        if result is not None and result[0] == "final" and records:
+                            counted.append(True)
+                        else:
+                            free.give_back(visitor, turn_id)
+
+        def tally():
+            """What the page draws after a turn: the user's meter (D52), or the free questions left (D58)."""
+            if anon:
+                return {"free": service.free_state(used + len(counted), visitor)}
+            return {"meter": service.meter(user)}
+
+        def with_cookie(response):
+            """Writes the browser's count with this try added."""
+            until = expires or free.new_expiry()
+            response.set_cookie(free_chat.COOKIE_NAME, free.cookie(used + 1, until, turn_id),
+                                max_age=max(1, int(until - free.clock())), httponly=True, samesite="Lax",
+                                secure=not accounts.is_local_request(), path="/")
+            return response
 
         def respond(result):
-            """The plain JSON answer of a result, with the user's meter (D52)."""
+            """The plain JSON answer of a result."""
             kind, status, value, retry_after = result
             if kind == "final":
-                return jsonify({**value, "meter": service.meter(user)})
+                response = jsonify({**value, **tally()})
+                return with_cookie(response) if counted else response
             if kind == "refused":
                 return jsonify({"error": value}), status
-            return _error(turn_id, value, status, retry_after, service.meter(user))
+            return _error(turn_id, value, status, retry_after, **tally())
 
         if not stream:
             return respond(execute_and_charge())
@@ -538,18 +653,23 @@ def make_blueprint(service):
 
         def lines():
             if first_kind == "done":                   # not a ranked search: no progress line, the answer only
-                yield _line({"type": "final", **first[2], "meter": service.meter(user)})
+                yield _line({"type": "final", **first[2], **tally()})
                 return
             yield _line({"type": "progress", "turn_id": turn_id, **first})
             kind, result = events.get()
             while kind != "done":
                 kind, result = events.get()
             if result[0] == "final":
-                yield _line({"type": "final", **result[2], "meter": service.meter(user)})
+                yield _line({"type": "final", **result[2], **tally()})
             else:
-                yield _line({"type": "error", "error": result[2], "turn_id": turn_id, "meter": service.meter(user)})
+                yield _line({"type": "error", "error": result[2], "turn_id": turn_id, **tally()})
 
-        return Response(stream_with_context(lines()), mimetype=NDJSON, headers=STREAM_HEADERS)
+        response = make_response(Response(stream_with_context(lines()), mimetype=NDJSON, headers=STREAM_HEADERS))
+        # The headers leave before a ranked search is over, so its cookie goes out with the try added; if the turn then
+        # fails, give_back marks this turn_id and the cookie reads one lower (free_chat.read).
+        if anon and message and (counted or first_kind == "progress"):
+            with_cookie(response)
+        return response
 
     @bp.route("/ask/feedback", methods=["POST"])
     def feedback():

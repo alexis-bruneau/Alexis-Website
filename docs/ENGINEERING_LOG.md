@@ -36,6 +36,9 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 
 ## Resume bullets
 
+- Opened a paid LLM chat to anonymous visitors with layered abuse and cost limits and no stored IP address: an
+  HMAC-signed cookie counter, an in-memory per-network limit (IPv6 /64), a server-checked bot challenge and a separate
+  daily dollar budget, with tries refunded when a turn fails, including after a streamed response has started.
 - Added saved searches whose LLM cost follows new data, not catalogue size: hard filters in code, one cached verdict per
   search, listing and text hash, a post-scrape GitHub Actions job under a persisted daily spend cap; measured on a local
   snapshot of 2,614 listings, one broad search cost $0.13 to backfill and $0.002 on a normal day.
@@ -90,6 +93,20 @@ census, 116 neighbourhood polygons, 154 offline unit tests. Single developer, pe
 ---
 
 ## Log
+
+### 2026-12-04 — Free chat questions for anonymous visitors, with layered limits
+**Area:** security
+**Decision / what:** Signed-out visitors get two questions. A question runs only if a signed cookie counter, a per-network
+counter held in memory, a Cloudflare Turnstile token and a separate daily dollar budget (inside the app-wide cap) all allow
+it, all checked before the model is called. Only successful answers count; a failure is refunded, including after a
+two-step response has already sent its headers. Signed-in users keep their own budget and one reserved concurrency slot.
+**Why / trade-offs:** Trying the product should raise sign-ups (not yet measured) without an open-ended bill or storing IP
+addresses. Each layer covers another's hole: cookies can be cleared, shared addresses make a strict network limit unfair,
+and the budget bounds whatever gets through. The network count lives in one process, which is correct for one replica only.
+Rejected: fingerprinting (privacy) and hashed IPs in storage (not needed at one replica). Fails closed without Turnstile keys.
+**Tech:** Flask, HMAC-signed cookies, Cloudflare Turnstile, NDJSON streaming, Azure Tables telemetry.
+**Impact:** worst-case anonymous spend bounded at $0.50 per day plus the turns in flight; effect on sign-ups TBD.
+**Refs:** D58; `app/free_chat.py`, `app/chat.py`, `tests/test_free_chat.py`.
 
 ### 2026-12-03 — Saved searches: a cached per-listing LLM verdict, run after the scrape under its own cap
 **Area:** architecture

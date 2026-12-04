@@ -141,12 +141,13 @@ def step_timings(out, records):
 
 def build_turn_rows(turn_id, *, session_id="", kind="message", out=None, records=(), seconds=0.0, error_type="",
                     http_status=200, message=None, action=None, now=None, store_text=True, streamed=False,
-                    progress_seconds=None, map="active"):
+                    progress_seconds=None, map="active", anon=False):
     """(chatturns entity, chatcontent entity or None) for one turn. Pure. `out` is the engine's result (None when the
     turn failed), `records` the model calls the turn made (including a call that failed after it was billed).
     `streamed`: the page asked for the two-step answer (D47); `progress_seconds`: when its progress line was ready
     (None: no progress line, stored as 0). `map`: which chat the turn came from, "active" or "sold" (D48; a row
-    written before the column existed is an active turn)."""
+    written before the column existed is an active turn). `anon`: a signed-out visitor's free question (D58); a row
+    written before the column existed is a signed-in turn."""
     now = now or utcnow()
     out = out or {}
     records = [r for r in records or [] if r.get("purpose") != "turn"]
@@ -159,7 +160,7 @@ def build_turn_rows(turn_id, *, session_id="", kind="message", out=None, records
             versions[r["purpose"]] = r["prompt_version"]
     turn = {
         "PartitionKey": day, "RowKey": turn_id, "turn_id": turn_id, "session_id": clean_session_id(session_id),
-        "created_at": now.isoformat(), "kind": kind, "map": str(map or "active"), "route": str(route or ""),
+        "created_at": now.isoformat(), "kind": kind, "map": str(map or "active"), "anon": bool(anon), "route": str(route or ""),
         "cached": bool(out.get("cached")),
         "guard": str(out.get("guard") or ""), "verdict": str((out.get("answer") or {}).get("verdict") or ""),
         "models": json.dumps(sorted({r["model"] for r in records if r.get("model")})),
@@ -314,17 +315,18 @@ def flush(timeout=5.0):
     return done.wait(timeout)
 
 
-def spend_between(start, end):
+def spend_between(start, end, anon_only=False):
     """Dollars of the turns written in [start, end) (aware datetimes): seeds the chat's daily cap after a restart with
     the Ottawa day's spend so far (app/chat.py). An Ottawa day spans two UTC dates, so both partitions are read and
-    each row is kept by its `created_at`. 0.0 when disabled. Raises on an Azure error (the caller decides)."""
+    each row is kept by its `created_at`. 0.0 when disabled. Raises on an Azure error (the caller decides).
+    `anon_only`: the signed-out visitors' turns only (their own daily budget, D58)."""
     if not is_enabled():
         return 0.0
     start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
     total, day, last = 0.0, start.date(), (end - timedelta(microseconds=1)).date()
     while day <= last:
         rows = _get_clients()[TURNS_TABLE].query_entities("PartitionKey eq @day", parameters={"day": day.isoformat()},
-                                                          select=["usd", "created_at"])
+                                                          select=["usd", "created_at", "anon"])
         for r in rows:
             try:
                 created = datetime.fromisoformat(str(r.get("created_at")))
@@ -332,7 +334,7 @@ def spend_between(start, end):
                 continue
             if created.tzinfo is None:
                 created = created.replace(tzinfo=timezone.utc)
-            if start <= created < end:
+            if start <= created < end and (r.get("anon") or not anon_only):
                 total += float(r.get("usd") or 0.0)
         day += timedelta(days=1)
     return round(total, 6)

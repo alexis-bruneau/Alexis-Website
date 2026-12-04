@@ -13,13 +13,14 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 # Page-view counting for the sold map (docs/ANALYTICS.md). Imported as a package module under gunicorn (app.main:app)
 # and as a plain module under `python app/main.py`, where only the app/ folder is on the path.
 try:
-    from . import accounts, allowance, analytics, chat, favourites, ratelimit, searches
+    from . import accounts, allowance, analytics, chat, favourites, free_chat, ratelimit, searches
 except ImportError:
     import accounts
     import allowance
     import analytics
     import chat
     import favourites
+    import free_chat
     import ratelimit
     import searches
 
@@ -218,10 +219,12 @@ accounts.configure_session(app, accounts.secret_key_from_env())
 account_service = accounts.AccountService.from_env(app.secret_key)
 app.register_blueprint(accounts.make_blueprint(account_service))
 
-# The listing chat (app/chat.py, D35): /ask routes for signed-in users, nothing loads until a signed-in turn. Each user's
+# The listing chat (app/chat.py, D35): /ask routes for signed-in users and, within limits, a few free questions for
+# signed-out visitors (app/free_chat.py, D58); nothing loads until a turn passed those checks. Each user's
 # spend is kept in the accounts' storage (`userspend`, D52), so a restart keeps it.
 chat_service = chat.ChatService.from_env(current_user=account_service.current_user,
-                                         allowance=allowance.Allowance(account_service.store))
+                                         allowance=allowance.Allowance(account_service.store),
+                                         free=free_chat.FreeChat.from_env(account_service.sign, account_service.turnstile))
 app.register_blueprint(chat.make_blueprint(chat_service))
 
 # How often one visitor may call the four data routes, counted together (D30). Far above what using a map sends (one

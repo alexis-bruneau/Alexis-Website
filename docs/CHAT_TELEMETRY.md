@@ -8,7 +8,7 @@ Same storage account and the same pattern as the page-view analytics ([ANALYTICS
 
 ## How a turn is logged
 
-1. `/ask` checks the sign-in (D51, a signed-in account; [ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md)), the header, the input and the limits first. A refusal there (400, 401, 403, 415, 429 for the user's day or
+1. `/ask` checks the sign-in (D51, a signed-in account; [ACCOUNTS_SETUP.md](ACCOUNTS_SETUP.md)) or, signed out, the free-question limits (D58, below), the header, the input and the limits first. A refusal there (400, 401, 403, 415, 429 for the user's day or
    week allowance on a typed message (D52), the hourly / daily / button limits, 503 "busy" or "no API key") does no
    work and writes nothing.
 2. Then the server makes a `turn_id` (`20261201T153012123456-1a2b3c4d`: UTC time to the microsecond + 8 random hex
@@ -48,6 +48,7 @@ PartitionKey = the turn's UTC date (`2026-12-01`), RowKey = `turn_id`, in all th
 |---|---|
 | `turn_id`, `session_id` | the turn; a random id per browser tab (`sessionStorage`), kept only if it is 8-40 of `[A-Za-z0-9_-]`, else empty |
 | `created_at` | UTC time (ISO) |
+| `anon` | a signed-out visitor's turn (D58); rows from before the column are signed-in turns |
 | `kind` | `message` (typed) or `action` (a button) |
 | `route` | the engine's route; for a button, the route the search took (`filters_only`, `rerank`, ...); empty on an error |
 | `cached`, `guard`, `verdict` | the result came from the cache; the code guard's reason (D37); the answer verdict (D41) |
@@ -126,6 +127,16 @@ Ottawa day's `usd` sum from `chatturns` to that ledger, once (`chat_telemetry.sp
 UTC dates, so both partitions are read and each row is kept by its `created_at`. If the read fails, the chat keeps
 working and the cap counts this process's turns only (as before). The admin is not stopped by the cap; its turns
 still count toward it.
+
+## Free questions when signed out (D58)
+
+Code: [app/free_chat.py](../app/free_chat.py). A signed-out visitor may ask `FREE_QUESTIONS` (2) per browser (cookie
+`qi_free`, signed, 7 days) and `FREE_PER_NETWORK` (6) per connection per 24 hours (in memory only; the address is never
+written), after a Turnstile check, while signed-out turns have spent less than `CHAT_ANON_DAILY_USD` (0.50) this Ottawa
+day. That spend also counts toward `CHAT_DAILY_USD`, and after a restart it is re-read from the `anon` rows of
+`chatturns`. Their turns are logged like any other, with `anon` true and the same per-tab `session_id`; no address or hash
+of one. A refused free question writes nothing. No allowance, no meter and no feedback. Off unless `TURNSTILE_SECRET` and
+`TURNSTILE_SITE_KEY` are set; any of the three limits at 0 switches it off.
 
 ## Per-user allowance and the usage meter (D52)
 

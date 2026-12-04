@@ -12,10 +12,12 @@ OUT = ROOT / "_site"
 
 # Pages that need the Flask/Azure backend (or aren't ready) stay out of the public site.
 EXCLUDE_TEMPLATES = {"ottawa_map.html", "ottawa_active.html", "ASL.html", "Webscraping.html",
-                     "account.html", "privacy.html"}   # accounts (D51): Flask-rendered
+                     "account.html", "privacy.html",   # accounts (D51): Flask-rendered
+                     "_account_join.html", "_account_perks.html"}                # + account entry (D56)
 EXCLUDE_STATIC = {"js/map.js", "js/neighbourhoods.js", "js/active.js", "js/mapbounds.js","css/map.css", "js/asl.js", "js/webscraper.js",
                   "js/account.js", "css/account.css", "js/favourites.js", "css/favourites.css",   # + favourites (D53)
-                  "js/searches.js", "js/savesearch.js"}                                           # + saved searches (D54)
+                  "js/searches.js", "js/savesearch.js",                                           # + saved searches (D54)
+                  "js/accountnav.js", "css/accountnav.css"}                                       # + account entry (D56)
 
 # The real-estate dashboard runs on Azure (Container App ca-alexis-web) under its own domain. The published menu links
 # there; change this one line if the address changes.

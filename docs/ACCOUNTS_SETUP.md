@@ -31,6 +31,11 @@ Code: [app/accounts.py](../app/accounts.py). Tests: `python -m pytest tests/test
 `CHAT_PASSWORD` is no longer read (step 7 removes it). Without `TURNSTILE_SECRET` the bot check is skipped and the app
 logs one warning at start: fine locally, never in production.
 
+The same two Turnstile values also guard the chat's free questions for signed-out visitors (D58): without both, there
+are none. Optional plain environment variables: `FREE_QUESTIONS` (2, per browser), `FREE_PER_NETWORK` (6, per connection
+per 24 h) and `CHAT_ANON_DAILY_USD` (0.50 per Ottawa day, all signed-out turns); 0 in any of them switches the free
+questions off. The widget should be in **Managed** or **Invisible** mode (the chat shows it only when it needs a click).
+
 ## Step 1: Azure Communication Services Email and the domain
 
 Cost: about $0.25 per 1,000 emails, plus a tiny per-MB charge. No monthly fee.

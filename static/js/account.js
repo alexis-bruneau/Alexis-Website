@@ -48,6 +48,9 @@
     if (!signedIn && !["signin", "signup", "reset"].includes(view)) view = "signin";
     ["signin", "signup", "reset"].forEach((v) => { $("view-" + v).hidden = signedIn || v !== view; });
     $("view-account").hidden = !signedIn;
+    const pitch = !signedIn && view !== "reset";      // what an account adds, beside sign-in and sign-up (D56)
+    $("acctPitch").hidden = !pitch;
+    document.querySelector("main.acct").classList.toggle("with-pitch", pitch);
     document.querySelector("main.acct").classList.toggle("wide", signedIn);
     document.body.classList.toggle("has-tabs", signedIn);
     if (view === "signup") renderWidget("tsSignup");
@@ -105,8 +108,14 @@
     note(data.error || "Couldn't sign in.", "error");
   });
 
-  // ───────── sign up ─────────
+  // ───────── sign up: details (step 1), then the emailed code (step 2) ─────────
   let signupEmail = "";
+  function signupStep(two) {
+    $("signupForm").hidden = two;
+    $("verifyForm").hidden = !two;
+    $("suStep").textContent = two ? "Step 2 of 2" : "Step 1 of 2";
+    $("suTitle").textContent = two ? "Check your email" : "Create your free account";
+  }
   onSubmit($("signupForm"), async () => {
     signupEmail = $("suEmail").value.trim();
     const { status, data } = await post("/account/signup", {
@@ -116,11 +125,9 @@
     resetWidget("tsSignup");
     if (status !== 200) return note(data.error || "Couldn't sign up.", "error");
     $("suPassword").value = "";
-    $("signupForm").hidden = true;
-    $("verifyForm").hidden = false;
+    signupStep(true);
     $("verifyEmail").textContent = signupEmail;
-    $("vCode").focus();
-    note(data.message, "ok");
+    $("vCode").focus();            // the card says where the code went; no note repeating it
   });
   onSubmit($("verifyForm"), async () => {
     const { status, data } = await post("/account/signup/verify", { email: signupEmail, code: $("vCode").value.trim() });
@@ -135,6 +142,13 @@
       note(data.message || data.error, data.ok ? "ok" : "error");
     } catch (e) { note("Couldn't reach the server. Try again.", "error"); }
     finally { setTimeout(() => { btn.disabled = false; }, 2000); }
+  });
+
+  $("changeEmail").addEventListener("click", () => {
+    note("");
+    $("vCode").value = "";
+    signupStep(false);
+    $("suEmail").focus();
   });
 
   // ───────── password reset ─────────
@@ -259,5 +273,31 @@
     note("Your account and everything stored with it are deleted.", "ok");
   });
 
+  // ───────── Show / Hide on every password field ─────────
+  document.querySelectorAll('input[type="password"]').forEach((input) => {
+    const wrap = document.createElement("span");
+    wrap.className = "pw";
+    input.replaceWith(wrap);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pw-toggle";
+    btn.textContent = "Show";
+    btn.setAttribute("aria-controls", input.id);
+    btn.setAttribute("aria-pressed", "false");
+    btn.setAttribute("aria-label", "Show password");
+    wrap.append(input, btn);
+    btn.addEventListener("click", () => {
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.textContent = show ? "Hide" : "Show";
+      btn.setAttribute("aria-pressed", String(show));
+      btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    });
+    input.form && input.form.addEventListener("submit", () => {   // never leave a password showing after a submit
+      input.type = "password"; btn.textContent = "Show"; btn.setAttribute("aria-pressed", "false"); btn.setAttribute("aria-label", "Show password");
+    });
+  });
+
+  $("backLink").href = NEXT;
   refresh();
 })();

@@ -11,6 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
   <link rel="stylesheet" href="/static/css/account.css" />
+  <link rel="stylesheet" href="/static/css/accountnav.css" />
   {% if turnstile_site_key %}
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
   {% endif %}
@@ -19,28 +20,31 @@
 <body data-turnstile="{{ turnstile_site_key }}" data-next="{{ next_path }}">
   <header class="acct-top">
     <a class="brand" href="/ottawa_active">QuartierInsights</a>
-    <a href="/ottawa_active">Back to the map</a>
+    <a id="backLink" href="/ottawa_active">Back to the map</a>
   </header>
 
   <main class="acct">
     <p id="acctNote" class="note" role="status" hidden></p>
 
+    <!-- Signed out: the form on the left, what an account adds on the right (D56; under the form on a phone) -->
+    <div class="gate">
     <!-- Sign in -->
     <section id="view-signin" class="card" hidden>
       <h1>Sign in</h1>
       <form id="signinForm" novalidate>
         <label for="siLogin">Email or username</label>
         <input id="siLogin" name="login" autocomplete="username" required maxlength="254" />
-        <label for="siPassword">Password</label>
+        <span class="label-row"><label for="siPassword">Password</label><a href="#reset">Forgot your password?</a></span>
         <input id="siPassword" name="password" type="password" autocomplete="current-password" required maxlength="128" />
         <button type="submit">Sign in</button>
       </form>
-      <p class="links"><a href="#reset">Forgot your password?</a> · <a href="#signup">Create an account</a></p>
+      <p class="links switch">New to QuartierInsights? <a href="#signup">Create a free account</a></p>
     </section>
 
     <!-- Sign up: details, then the code -->
     <section id="view-signup" class="card" hidden>
-      <h1>Create an account</h1>
+      <p class="step" id="suStep">Step 1 of 2</p>
+      <h1 id="suTitle">Create your free account</h1>
       <form id="signupForm" novalidate>
         <label for="suEmail">Email</label>
         <input id="suEmail" name="email" type="email" autocomplete="email" required maxlength="254" />
@@ -49,19 +53,23 @@
         <small id="suUsernameHelp">3-20 letters, digits or _, starting with a letter. Only you see it.</small>
         <label for="suPassword">Password</label>
         <input id="suPassword" name="password" type="password" autocomplete="new-password" required minlength="10" maxlength="128" aria-describedby="suPasswordHelp" />
-        <small id="suPasswordHelp">10 characters or more.</small>
+        <small id="suPasswordHelp">10 characters or more, not your username or email.</small>
         <div class="ts" id="tsSignup"></div>
-        <button type="submit">Send me a code</button>
-        <small>We store your email, username and a hash of your password. <a href="/privacy">Privacy</a></small>
+        <button type="submit">Email me a code</button>
+        <small>Next, enter the 6-digit code we send to confirm your email.</small>
       </form>
       <form id="verifyForm" novalidate hidden>
         <p>Enter the 6-digit code we sent to <b id="verifyEmail"></b>. It expires in 10 minutes.</p>
         <label for="vCode">Code</label>
-        <input id="vCode" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="\d{6}" maxlength="6" required />
+        <input id="vCode" class="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="\d{6}" maxlength="6" required />
         <button type="submit">Create my account</button>
-        <button type="button" class="ghost" id="resendSignup">Send a new code</button>
+        <small>No email? Check your spam folder, or send a new code.</small>
+        <div class="row-buttons">
+          <button type="button" class="ghost" id="resendSignup">Send a new code</button>
+          <button type="button" class="ghost" id="changeEmail">Use another email</button>
+        </div>
       </form>
-      <p class="links"><a href="#signin">I already have an account</a></p>
+      <p class="links switch">Already have an account? <a href="#signin">Sign in</a></p>
     </section>
 
     <!-- Password reset: email, then the code and a new password -->
@@ -83,6 +91,14 @@
       </form>
       <p class="links"><a href="#signin">Back to sign in</a></p>
     </section>
+
+    <aside id="acctPitch" class="pitch" aria-labelledby="pitchTitle" hidden>
+      <h2 id="pitchTitle">What a free account adds</h2>
+      {% include "_account_perks.html" %}
+      <p class="pitch-fine">Your account holds your email, your username, a hash of your password and what you save. You
+        can delete it, and everything in it, from Settings at any time. <a href="/privacy">Privacy</a></p>
+    </aside>
+    </div>
 
     <!-- Signed in: the account, in tabs. Favourites | one tab per saved search | New search | Settings. The URL hash picks one. -->
     <section id="view-account" hidden>
