@@ -2,85 +2,93 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Grayscale to Coloured Image - Alexis Portfolio</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crowd flow tracker | Alexis Bruneau</title>
+  <meta name="description" content="In this study, we present an Enhanced People Flow Management system using a YOLOv7-based Multiple Object Tracking (MOT) approach. Amid the post-COVID19…">
+  <link rel="icon" href="static/images/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="static/images/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600&family=Montserrat:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/css/bootstrap.min.css">
-  <link rel="stylesheet" href="static/css/style.css">
-  <link rel="stylesheet" href="static/css/menu_bar.css">
-  <link rel="stylesheet" href="static/css/pdf_image.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/css/home.css">
+  <link rel="stylesheet" href="static/css/project.css">
+  <script src="static/js/home.js"></script>
 </head>
 <body>
-  <!-- ***********************  Side Bar  *********************** -->
-  <div id="menu"></div>
-  
-  <main>
-    <!-- ***********************  PROJECT DESCRIPTION  *********************** -->
-    <header>
-      <div class="content-wrap">
-        <h1>A YOLOv7-Based Multiple Object Tracking Approach</h1>
-        <p>
-          In this study, we present an Enhanced People Flow Management system using a YOLOv7-based Multiple Object Tracking (MOT) approach. 
-          Amid the post-COVID19 societal reopening, managing crowd density becomes crucial to prevent incidents caused by overcrowding. To address this,
-          we have developed an algorithm to detect, track, and count individuals in real-time, specifically designed for indoor environments like stores, 
-          restaurants, and concert venues. The model leverages YOLOv7 for detecting people and generating bounding boxes, which then facilitates multiple
-          object tracking between video frames. Furthermore, we have implemented bidirectional tracking to differentiate incoming and outgoing traffic
-          accurately. The system is trained using the 
-          <a href="https://motchallenge.net/data/MOT15/" target="_blank">MOT15 Dataset</a>,
-          MOT15 dataset, achieving a MOTA score of 94.3% and a MOTP score of 39.1%. 
-        </p>        
+
+<a class="skip" href="#main">Skip to content</a>
+
+<nav id="nav" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="index.html">Alexis Bruneau</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="navlinks">
+      <span class="menu-icon" aria-hidden="true"></span>Menu
+    </button>
+    <ul id="navlinks">
+      <li><a href="index.html#dashboard">Dashboard</a></li>
+      <li><a class="here" href="index.html#projects">Projects</a></li>
+      <li><a href="index.html#experience">Experience</a></li>
+      <li><a href="index.html#skills">Skills</a></li>
+      <li><a href="#contact">Contact</a></li>
+    </ul>
+  </div>
+  <div id="progress"></div>
+</nav>
+
+<header class="hero sub-hero">
+  <canvas id="graph" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <p class="role intro">Computer vision</p>
+    <h1 class="intro">A YOLOv7-Based Multiple Object Tracking Approach</h1>
+    <div class="btns intro">
+      <a class="btn solid" href="Project_PDF_Reports/People%20Tracker.pdf" target="_blank" rel="noopener">Read the report (PDF)</a>
+      <a class="btn" href="index.html#projects">All projects</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+  <section class="block">
+    <div class="wrap read">
+      <h2>Overview</h2>
+      <p>In this study, we present an Enhanced People Flow Management system using a YOLOv7-based Multiple Object Tracking (MOT) approach. Amid the post-COVID19 societal reopening, managing crowd density becomes crucial to prevent incidents caused by overcrowding. To address this, we have developed an algorithm to detect, track, and count individuals in real-time, specifically designed for indoor environments like stores, restaurants, and concert venues. The model leverages YOLOv7 for detecting people and generating bounding boxes, which then facilitates multiple object tracking between video frames. Furthermore, we have implemented bidirectional tracking to differentiate incoming and outgoing traffic accurately. The system is trained using the <a href="https://motchallenge.net/data/MOT15/" target="_blank" rel="noopener">MOT15 Dataset</a>, MOT15 dataset, achieving a MOTA score of 94.3% and a MOTP score of 39.1%.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap read">
+      <h2>Video Results</h2>
+      <div class="figs">
+        <figure class="reveal"><img src="static/images/People%20Tracker.gif" width="426" height="240" alt="Video of people being detected and counted at a store entrance" loading="lazy"></figure>
       </div>
-    </header>
+    </div>
+  </section>
 
-    <!-- ***********************  PROJECT CONTENT  *********************** -->
-    <!-- Add your project content here -->
-    <section class="grayscale-results">
-      <div class="content-wrap">
-        <h2>Video Results</h2>        
-          <div class="gif-container">
-            <img src="static/images/People Tracker.gif" alt="People Tracking Gif"> 
-          </div>        
-      </div>
-    </section>
-    
+  <section class="block">
+    <div class="wrap read">
+      <h2>Project paper</h2>
+      <a class="paper-card reveal" href="Project_PDF_Reports/People%20Tracker.pdf" target="_blank" rel="noopener">
+        <img src="static/images/People_tracker_pdf.png" width="547" height="706" alt="First page of the project report" loading="lazy">
+        <span>Read the full report (PDF)</span>
+      </a>
+    </div>
+  </section>
 
+  <div class="back"><a class="btn dark" href="index.html#projects">Back to all projects</a></div>
 
+</main>
 
-    <section class="pdf-results">
-      <div class="paper-content-wrap">
-        <div class="image-pdf-container">
-          <h2 class="paper">Project Paper</h2>
-          <a href="Project_PDF_Reports/People Tracker.pdf"  target="_blank">
-              <div class="image-overlay">
-                  <img src="static/images/People_tracker_pdf.png" alt="Results">
-                  <div class="image-text">Click to view full report</div>
-              </div>
-          </a>
-      </div>      
-      </div>
-    </section>
-    
-    
-    
-    
-    
-      
+<footer id="contact">
+  <div class="wrap reveal">
+    <h2>Let's keep in touch</h2>
+    <div class="btns">
+      <a class="btn solid" href="mailto:alexisbruneauwork@gmail.com">Email me</a>
+      <a class="btn" href="https://www.linkedin.com/in/alexisbruneau/" target="_blank" rel="noopener">LinkedIn</a>
+      <a class="btn" href="https://github.com/alexis-bruneau/UoftProjects" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</footer>
 
-      <footer>
-        <div id="contact"></div>
-      </footer>    
-  </main>
-
-  <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
-  <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
-  <script src="static/js/MenuBar.js"></script>
-  <script>
-    $(document).ready(function(){
-        $("#menu").load("menu_bar.html");
-        $("#contact").load("Contact.html")
-    });
-    </script>
 </body>
 </html>

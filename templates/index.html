@@ -29,8 +29,8 @@
     <ul id="navlinks">
       <li><a href="#dashboard">Dashboard</a></li>
       <li><a href="#projects">Projects</a></li>
-      <li><a href="#skills">Skills</a></li>
       <li><a href="#experience">Experience</a></li>
+      <li><a href="#skills">Skills</a></li>
       <li><a href="#contact">Contact</a></li>
     </ul>
   </div>
@@ -55,26 +55,17 @@
 
 <main id="main">
 
-<section class="stats" aria-label="Highlights">
-  <div class="wrap">
-    <div class="stat reveal"><b data-count="30" data-pre="~" data-suf="%">~30%</b><span>faster dashboards through SQL tuning and a star schema</span></div>
-    <div class="stat reveal"><b data-count="5" data-suf="M+">5M+</b><span>rows in the datasets I optimized queries for</span></div>
-    <div class="stat reveal"><b data-count="5" data-suf="×">5×</b><span>less compute time using PCA in my thesis</span></div>
-    <div class="stat reveal"><b data-count="4" data-dec="1">4.0</b><span>grade, Master of Engineering, University of Toronto</span></div>
-  </div>
-</section>
-
 <section id="dashboard">
   <div class="wrap feature">
-    <a class="browser reveal" href="https://quartierinsights.ca/ottawa_map" target="_blank" rel="noopener" aria-label="Ottawa Real Estate Dashboard (opens in a new tab)">
+    <a class="browser reveal" href="https://quartierinsights.ca/ottawa_map" target="_blank" rel="noopener" aria-label="Real Estate Dashboard Insights (opens in a new tab)">
       <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>quartierinsights.ca</span></div>
       <div class="screen"><img src="static/images/home-dashboard.webp" width="1040" height="650" alt="Map of Ottawa with sold home counts and a monthly price trend chart"></div>
     </a>
     <div class="reveal">
       <p class="tag">Featured, live now</p>
-      <h2>Ottawa Real Estate Dashboard</h2>
-      <p class="sub flush">Sold and active listings on a map, with monthly price trends, days on market and sale price against asking. A daily pipeline keeps the data current.</p>
-      <ul class="chips"><li>Python</li><li>Flask</li><li>Azure</li><li>Leaflet</li><li>Docker</li></ul>
+      <h2>Real Estate Dashboard Insights</h2>
+      <p class="sub flush">Shows insights about Ottawa listings, sold and active: price trends, days on market and sale price against asking, all on a map. Ask the built-in chatbot questions about the listings.</p>
+      <ul class="chips"><li>Python</li><li>Flask</li><li>Azure</li><li>Docker</li><li>Chatbot</li></ul>
       <a class="btn dark" href="https://quartierinsights.ca/ottawa_map" target="_blank" rel="noopener">Open the dashboard</a>
     </div>
   </div>
@@ -180,30 +171,6 @@
           <div class="links"><a href="Stock_Performer.html">Details</a><a href="Project_PDF_Reports/Project%20Report%20Evaluating%20Classifiers%20for%20Equity.pdf">Report (PDF)</a></div></div>
       </article>
 
-    </div>
-  </div>
-</section>
-
-<section id="skills">
-  <div class="wrap">
-    <h2>Technical skills</h2>
-    <p class="sub">Dark tags mark core strengths.</p>
-    <div class="skills">
-      <div class="skill reveal" style="--tint:#0f6b5c"><h3>Programming</h3><ul>
-        <li style="--i:0" class="core">Python</li><li style="--i:1">PySpark</li><li style="--i:2" class="core">SQL</li><li style="--i:3">M</li><li style="--i:4">VBA</li>
-      </ul></div>
-      <div class="skill reveal" style="--tint:#1c5cab"><h3>Data Architecture &amp; Governance</h3><ul>
-        <li style="--i:0" class="core">Data Architecture</li><li style="--i:1">Data Modeling</li><li style="--i:2">Star Schema</li><li style="--i:3">Medallion Architecture</li><li style="--i:4" class="core">Data Governance</li><li style="--i:5">PII Discovery</li><li style="--i:6">Unity Catalog</li><li style="--i:7">RBAC</li><li style="--i:8">Metadata Management</li><li style="--i:9">Data Product Ownership</li><li style="--i:10">Lineage &amp; Auditability</li>
-      </ul></div>
-      <div class="skill reveal" style="--tint:#8a4fbf"><h3>Data Engineering</h3><ul>
-        <li style="--i:0">Azure</li><li style="--i:1" class="core">Databricks</li><li style="--i:2">PySpark</li><li style="--i:3">Azure Data Factory</li><li style="--i:4">SQL (Advanced)</li><li style="--i:5">ETL/ELT Pipelines</li><li style="--i:6">CI/CD Workflows</li><li style="--i:7">Azure DevOps</li><li style="--i:8">Monitoring &amp; Alerting</li>
-      </ul></div>
-      <div class="skill reveal" style="--tint:#b45309"><h3>Analytics &amp; BI</h3><ul>
-        <li style="--i:0" class="core">Power BI</li><li style="--i:1">Semantic Models</li><li style="--i:2">DAX Optimization</li><li style="--i:3">Row-Level Security</li><li style="--i:4">Performance Tuning</li><li style="--i:5">Executive Dashboards</li>
-      </ul></div>
-      <div class="skill reveal" style="--tint:#be3455"><h3>AI / Machine Learning</h3><ul>
-        <li style="--i:0" class="core">LLM Applications</li><li style="--i:1">Azure OpenAI</li><li style="--i:2">RAG (LangChain + FAISS)</li><li style="--i:3">Forecasting Models</li><li style="--i:4">Clustering (K-Means)</li><li style="--i:5">Transformer Models</li><li style="--i:6">PyTorch</li><li style="--i:7">Scikit-learn</li><li style="--i:8">NLP Pipelines</li>
-      </ul></div>
     </div>
   </div>
 </section>
@@ -319,6 +286,29 @@
         <button class="toggle" type="button" aria-expanded="false" aria-controls="job-6">Show more</button>
       </div></div>
 
+    </div>
+  </div>
+</section>
+
+<section id="skills">
+  <div class="wrap">
+    <h2>Technical skills</h2>
+    <div class="skills">
+      <div class="skill reveal" style="--tint:#0f6b5c"><h3>Programming</h3><ul>
+        <li style="--i:0">Python</li><li style="--i:1">PySpark</li><li style="--i:2">SQL</li><li style="--i:3">M</li><li style="--i:4">VBA</li>
+      </ul></div>
+      <div class="skill reveal" style="--tint:#1c5cab"><h3>Data Architecture &amp; Governance</h3><ul>
+        <li style="--i:0">Data Architecture</li><li style="--i:1">Data Modeling</li><li style="--i:2">Star Schema</li><li style="--i:3">Medallion Architecture</li><li style="--i:4">Data Governance</li><li style="--i:5">PII Discovery</li><li style="--i:6">Unity Catalog</li><li style="--i:7">RBAC</li><li style="--i:8">Metadata Management</li><li style="--i:9">Data Product Ownership</li><li style="--i:10">Lineage &amp; Auditability</li>
+      </ul></div>
+      <div class="skill reveal" style="--tint:#8a4fbf"><h3>Data Engineering</h3><ul>
+        <li style="--i:0">Azure</li><li style="--i:1">Databricks</li><li style="--i:2">PySpark</li><li style="--i:3">Azure Data Factory</li><li style="--i:4">SQL (Advanced)</li><li style="--i:5">ETL/ELT Pipelines</li><li style="--i:6">CI/CD Workflows</li><li style="--i:7">Azure DevOps</li><li style="--i:8">Monitoring &amp; Alerting</li>
+      </ul></div>
+      <div class="skill reveal" style="--tint:#b45309"><h3>Analytics &amp; BI</h3><ul>
+        <li style="--i:0">Power BI</li><li style="--i:1">Semantic Models</li><li style="--i:2">DAX Optimization</li><li style="--i:3">Row-Level Security</li><li style="--i:4">Performance Tuning</li><li style="--i:5">Executive Dashboards</li>
+      </ul></div>
+      <div class="skill reveal" style="--tint:#be3455"><h3>AI / Machine Learning</h3><ul>
+        <li style="--i:0">LLM Applications</li><li style="--i:1">Azure OpenAI</li><li style="--i:2">RAG (LangChain + FAISS)</li><li style="--i:3">Forecasting Models</li><li style="--i:4">Clustering (K-Means)</li><li style="--i:5">Transformer Models</li><li style="--i:6">PyTorch</li><li style="--i:7">Scikit-learn</li><li style="--i:8">NLP Pipelines</li>
+      </ul></div>
     </div>
   </div>
 </section>

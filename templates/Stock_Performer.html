@@ -2,75 +2,84 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Grayscale to Coloured Image - Alexis Portfolio</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Equity performance classifiers | Alexis Bruneau</title>
+  <meta name="description" content="The work done in this project aimed to explore machine learning approaches for predicting equity performance in the stock market. The study focused on…">
+  <link rel="icon" href="static/images/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="static/images/apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;600&family=Montserrat:wght@400;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/css/bootstrap.min.css">
-  <link rel="stylesheet" href="static/css/style.css">
-  <link rel="stylesheet" href="static/css/menu_bar.css">
-  <link rel="stylesheet" href="static/css/pdf_image.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="static/css/home.css">
+  <link rel="stylesheet" href="static/css/project.css">
+  <script src="static/js/home.js"></script>
 </head>
 <body>
-  <!-- ***********************  Side Bar  *********************** -->
-  <div id="menu"></div>
-  
-  <main>
-    <!-- ***********************  PROJECT DESCRIPTION  *********************** -->
-    <header>
-      <div class="content-wrap">
-        <h1>Evaluating Classifiers for Equity Performance Direction</h1>
-        <p>
-          The work done in this project aimed to explore machine learning approaches for predicting equity performance in the stock market. 
-          The study focused on evaluating three classifier models: Random Forest (RF), Multi-Layer Perceptron (MLP), and Support Vector Machines (SVM).
-          Through an extensive analysis that included hyperparameter tuning, sensitivity studies, and explainability using feature importance analysis, 
-          the project found that RF emerged as the best-performing model, with strong generalization abilities and suitability for explainability techniques.
-          The project also highlighted the challenges of predicting stock performance and emphasized the importance of data preprocessing and exploratory data analysis. 
-          Future work directions include exploring more deep learning architectures, studying additional market datasets, and considering 
-          regression problems to capture the magnitude of stock value changes. The findings of this project contribute to the growing field of machine learning in stock market 
-          prediction and provide valuable insights for both researchers and investors. The project repo can be found here: 
-          <a href="https://github.com/alexis-bruneau/UoftProjects/tree/main/CSC%202515/Evaluating%20Classifiers%20for%20Equity">Project Repo</a>.
 
-        </p>        
-      </div>
-    </header>
+<a class="skip" href="#main">Skip to content</a>
 
-    <!-- ***********************  PROJECT CONTENT  *********************** -->
-    <!-- Add your project content here -->
-    <section class="pdf-results">
-      <div class="paper-content-wrap">
-        <div class="image-pdf-container">
-          <h2 class="paper">Project Paper</h2>
-          <a href="Project_PDF_Reports/Project Report Evaluating Classifiers for Equity.pdf"  target="_blank">
-              <div class="image-overlay">
-                  <img src="static/images/Stock_Prediction_Paper.png" alt="Results">
-                  <div class="image-text">Click to view full report</div>
-              </div>
-          </a>
-      </div>      
-      </div>
-    </section>
-    
-    
-    
-    
-    
-      
+<nav id="nav" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="index.html">Alexis Bruneau</a>
+    <button class="menu-btn" type="button" aria-expanded="false" aria-controls="navlinks">
+      <span class="menu-icon" aria-hidden="true"></span>Menu
+    </button>
+    <ul id="navlinks">
+      <li><a href="index.html#dashboard">Dashboard</a></li>
+      <li><a class="here" href="index.html#projects">Projects</a></li>
+      <li><a href="index.html#experience">Experience</a></li>
+      <li><a href="index.html#skills">Skills</a></li>
+      <li><a href="#contact">Contact</a></li>
+    </ul>
+  </div>
+  <div id="progress"></div>
+</nav>
 
-      <footer>
-        <div id="contact"></div>
-      </footer>    
-  </main>
+<header class="hero sub-hero">
+  <canvas id="graph" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <p class="role intro">Classification</p>
+    <h1 class="intro">Evaluating Classifiers for Equity Performance Direction</h1>
+    <div class="btns intro">
+      <a class="btn solid" href="Project_PDF_Reports/Project%20Report%20Evaluating%20Classifiers%20for%20Equity.pdf" target="_blank" rel="noopener">Read the report (PDF)</a>
+      <a class="btn" href="index.html#projects">All projects</a>
+    </div>
+  </div>
+</header>
 
-  <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
-  <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.4.1/js/bootstrap.min.js"></script>
-  <script src="static/js/MenuBar.js"></script>
-  <script>
-    $(document).ready(function(){
-        $("#menu").load("menu_bar.html");
-        $("#contact").load("Contact.html")
-    });
-    </script>
+<main id="main">
+
+  <section class="block">
+    <div class="wrap read">
+      <h2>Overview</h2>
+      <p>The work done in this project aimed to explore machine learning approaches for predicting equity performance in the stock market. The study focused on evaluating three classifier models: Random Forest (RF), Multi-Layer Perceptron (MLP), and Support Vector Machines (SVM). Through an extensive analysis that included hyperparameter tuning, sensitivity studies, and explainability using feature importance analysis, the project found that RF emerged as the best-performing model, with strong generalization abilities and suitability for explainability techniques. The project also highlighted the challenges of predicting stock performance and emphasized the importance of data preprocessing and exploratory data analysis. Future work directions include exploring more deep learning architectures, studying additional market datasets, and considering regression problems to capture the magnitude of stock value changes. The findings of this project contribute to the growing field of machine learning in stock market prediction and provide valuable insights for both researchers and investors. The project repo can be found here: <a href="https://github.com/alexis-bruneau/UoftProjects/tree/main/CSC%202515/Evaluating%20Classifiers%20for%20Equity" target="_blank" rel="noopener">Project Repo</a>.</p>
+    </div>
+  </section>
+
+  <section class="block">
+    <div class="wrap read">
+      <h2>Project paper</h2>
+      <a class="paper-card reveal" href="Project_PDF_Reports/Project%20Report%20Evaluating%20Classifiers%20for%20Equity.pdf" target="_blank" rel="noopener">
+        <img src="static/images/Stock_Prediction_Paper.png" width="640" height="822" alt="First page of the project report" loading="lazy">
+        <span>Read the full report (PDF)</span>
+      </a>
+    </div>
+  </section>
+
+  <div class="back"><a class="btn dark" href="index.html#projects">Back to all projects</a></div>
+
+</main>
+
+<footer id="contact">
+  <div class="wrap reveal">
+    <h2>Let's keep in touch</h2>
+    <div class="btns">
+      <a class="btn solid" href="mailto:alexisbruneauwork@gmail.com">Email me</a>
+      <a class="btn" href="https://www.linkedin.com/in/alexisbruneau/" target="_blank" rel="noopener">LinkedIn</a>
+      <a class="btn" href="https://github.com/alexis-bruneau/UoftProjects" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</footer>
+
 </body>
 </html>

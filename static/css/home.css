@@ -1,6 +1,6 @@
-/* Portfolio home page (templates/index.html). The project pages use style.css and menu_bar.css instead.
+/* Portfolio pages: templates/index.html, and the project pages (which add project.css).
    home.js adds two classes to <html>: "js" (scripts run: collapse the role details, use the menu button) and "motion"
-   (scripts run and the visitor has not asked for reduced motion: reveals, counters, the animated graph). Without them
+   (scripts run and the visitor has not asked for reduced motion: reveals and the animated graph). Without them
    every section is visible and static. */
 :root{--navy:#10233a;--navy-2:#183353;--paper:#f6f5f1;--card:#fff;--ink:#14202e;--muted:#5b6776;--line:#e2e0d9;--accent:#0f6b5c;--mint:#6fd3bb;--ease:cubic-bezier(.22,1,.36,1)}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -30,7 +30,7 @@ nav .wrap{display:flex;align-items:center;justify-content:space-between;height:6
 .brand{font-size:18px;font-weight:700;text-decoration:none}
 nav ul{display:flex;gap:4px;list-style:none}
 nav ul a{display:block;padding:6px 14px;text-decoration:none;font-size:15px;border-radius:99px;color:#cfdae8;transition:background .25s,color .25s}
-nav ul a:hover,nav ul a.on{background:rgba(255,255,255,.13);color:#fff}
+nav ul a:hover,nav ul a.on,nav ul a.here{background:rgba(255,255,255,.13);color:#fff}
 #progress{position:absolute;left:0;bottom:0;height:2px;width:100%;background:var(--mint);transform-origin:left;transform:scaleX(0)}
 .menu-btn{display:none;align-items:center;gap:10px;padding:8px 14px;border-radius:99px;border:1px solid rgba(255,255,255,.3);background:none;color:#fff;font:600 15px Inter,sans-serif;cursor:pointer}
 .menu-icon,.menu-icon::before,.menu-icon::after{display:block;width:16px;height:2px;border-radius:2px;background:currentColor;transition:transform .25s var(--ease),background .25s}
@@ -58,12 +58,6 @@ nav.open .menu-icon::after{transform:translateY(-5px) rotate(-45deg)}
 .motion .hero .intro{animation:rise .9s var(--ease) both}
 .hero .intro:nth-child(2){animation-delay:.1s}.hero .intro:nth-child(3){animation-delay:.2s}.hero .intro:nth-child(4){animation-delay:.3s}
 @keyframes rise{from{opacity:0;transform:translateY(26px)}}
-
-/* stats */
-.stats{padding:0;background:var(--card);border-bottom:1px solid var(--line)}
-.stats .wrap{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;padding:34px 0}
-.stat b{display:block;font-size:40px;line-height:1.15;color:var(--accent);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-.stat span{font-size:14px;color:var(--muted);display:block;line-height:1.45}
 
 /* featured dashboard */
 .feature{display:grid;grid-template-columns:1.5fr 1fr;gap:48px;align-items:center}
@@ -119,13 +113,13 @@ html:not(.js) .badge,html:not(.motion) .media:has([data-gif]) .badge{display:non
 @keyframes pop{from{opacity:0;transform:translateY(18px) scale(.97)}}
 
 /* skills */
-.skills{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px}
+#skills{background:#fff;border-bottom:1px solid var(--line)}
+.skills{margin-top:32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px}
 .skill{background:#fff;border:1px solid var(--line);border-radius:14px;padding:22px;border-top:4px solid var(--tint)}
 .skill h3{font-size:17px;margin-bottom:14px}
 .skill ul{display:flex;flex-wrap:wrap;gap:7px;list-style:none}
 .skill li{font-size:13px;padding:4px 11px;border-radius:8px;background:var(--paper);transition:opacity .4s var(--ease),transform .4s var(--ease),background .2s;transition-delay:calc(var(--i)*45ms)}
 .skill li:hover{background:var(--tint);color:#fff;transition-delay:0s}
-.skill li.core{background:var(--navy);color:#fff;font-weight:600}
 .motion .skill.reveal:not(.in) li{opacity:0;transform:translateY(8px)}
 
 /* timeline */
@@ -182,7 +176,6 @@ html:not(.motion) *,html:not(.motion) *::before,html:not(.motion) *::after{trans
   .hero .wrap{grid-template-columns:1fr;gap:24px}
   .face{order:-1;width:140px;height:140px}
   .hero::after{background:rgba(16,35,58,.72)}
-  .stats .wrap{grid-template-columns:1fr 1fr}
   .feature{grid-template-columns:1fr;gap:28px}
   .grid,.skills{grid-template-columns:1fr}
   .timeline{padding-left:30px}

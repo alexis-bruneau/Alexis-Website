@@ -1,5 +1,5 @@
-/* Portfolio home page (templates/index.html), loaded in <head> without defer so the two classes below are on <html>
-   before anything is drawn: "js" (collapse role details, use the phone menu button) and "motion" (reveals, counters,
+/* Portfolio pages (templates/index.html and the project pages), loaded in <head> without defer so the two classes below are on <html>
+   before anything is drawn: "js" (collapse role details, use the phone menu button) and "motion" (reveals,
    the animated graph), the latter only when the visitor has not asked for reduced motion. Without a script, home.css
    shows everything as plain static content. */
 (function () {
@@ -64,30 +64,19 @@
       if (e.animationName === 'pop') e.target.classList.remove('pop');
     });
 
-    /* scroll reveal and counters. A jump (nav link, End key) can carry an element from below the screen to above it
+    /* scroll reveal. A jump (nav link, End key) can carry an element from below the screen to above it
        without it ever crossing the observer's threshold: onScroll reveals those (revealPassed). */
     var pending = [];
     function reveal(el, delay) {
       el.style.transitionDelay = delay + 'ms';
       el.classList.add('in');
       setTimeout(function () { el.style.transitionDelay = ''; }, 1200);
-      var n = el.querySelector('[data-count]');
-      if (n) countUp(n);
       var at = pending.indexOf(el);
       if (at >= 0) pending.splice(at, 1);
       if (seen) seen.unobserve(el);
     }
     function revealPassed() {
       pending.slice().forEach(function (el) { if (el.getBoundingClientRect().bottom < 0) reveal(el, 0); });
-    }
-    function countUp(el) {
-      var end = +el.dataset.count, dec = +(el.dataset.dec || 0), pre = el.dataset.pre || '', suf = el.dataset.suf || '';
-      var t0 = performance.now();
-      (function step(t) {
-        var p = Math.max(0, Math.min(1, (t - t0) / 1400));
-        el.textContent = pre + (end * (1 - Math.pow(1 - p, 3))).toFixed(dec) + suf;
-        if (p < 1) requestAnimationFrame(step);
-      })(t0);
     }
     var seen = null;
     if (motion && 'IntersectionObserver' in window) {
@@ -132,9 +121,11 @@
       nav.classList.toggle('scrolled', scrollY > 20);
       var max = document.documentElement.scrollHeight - innerHeight;
       progress.style.transform = 'scaleX(' + (max > 0 ? Math.min(1, scrollY / max) : 0) + ')';
-      var tl = timeline.getBoundingClientRect(), mark = innerHeight * 0.6;
-      fill.style.transform = 'scaleY(' + Math.max(0, Math.min(1, (mark - tl.top) / tl.height)) + ')';
-      jobs.forEach(function (j) { j.classList.toggle('lit', j.getBoundingClientRect().top + 24 < mark); });
+      if (timeline) {
+        var tl = timeline.getBoundingClientRect(), mark = innerHeight * 0.6;
+        fill.style.transform = 'scaleY(' + Math.max(0, Math.min(1, (mark - tl.top) / tl.height)) + ')';
+        jobs.forEach(function (j) { j.classList.toggle('lit', j.getBoundingClientRect().top + 24 < mark); });
+      }
       var cur = '';
       sections.forEach(function (s) { if (s.getBoundingClientRect().top < innerHeight * 0.4) cur = s.id; });
       if (max > 0 && scrollY >= max - 2) cur = 'contact';
@@ -148,7 +139,7 @@
 
     /* hero: a data lineage graph, sources -> bronze -> silver -> gold -> dashboards. Reduced motion: one still frame,
        redrawn only to highlight the nodes under the pointer. */
-    var cv = document.getElementById('graph'), cx = cv.getContext && cv.getContext('2d');
+    var cv = document.getElementById('graph'), cx = cv && cv.getContext && cv.getContext('2d');
     var nodes = [], edges = [], pulses = [], W = 0, H = 0, mouse = { x: -999, y: -999 };
     function build() {
       var r = cv.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2);
