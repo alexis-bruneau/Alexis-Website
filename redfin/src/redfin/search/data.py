@@ -60,8 +60,8 @@ SKIP_ATTRIBUTES = {"List AOR", "Raw Mls Property Sub Type"}     # administrative
 LOCAL_DIR = config.PROJECT_DIR / "data" / "search_cache"
 
 FEATURE_COLUMNS = ["sub_type", "tax_annual", "assoc_fee", "parking_total", "stories", "basement_finished",
-                   "has_basement", "has_garage", "has_fireplace", "pool", "lot_area_sqft", "heating", "cooling",
-                   "direction_faces"]
+                   "has_basement", "has_garage", "has_fireplace", "pool", "shared_pool", "lot_area_sqft",
+                   "heating", "cooling", "direction_faces"]
 LOCATION_COLUMNS = ["walk_score", "transit_score", "bike_score", "nearest_rail_km", "nearest_grocery_km",
                     "nearest_park_km", "schools"]
 
@@ -165,10 +165,21 @@ def attribute_map(attributes):
     return {mls: [(label, ", ".join(values)) for label, values in labels.items()] for mls, labels in grouped.items()}
 
 
+def _any_pool(private, shared):
+    """What a "pool" / "no pool" search reads (D60): True with a private or a shared pool, False only when the page says
+    no pool and names no shared one, else None."""
+    if private or shared:
+        return True
+    return False if private is False else None
+
+
 def _add_derived(frame, neighbourhoods):
     """The columns both corpora derive from the joined tables, in place."""
-    for col in ("basement_finished", "has_basement", "has_garage", "has_fireplace", "pool"):
+    # a silver file written before a column existed (shared_pool, D60) still loads: the column is all unknown
+    for col in ("basement_finished", "has_basement", "has_garage", "has_fireplace", "pool", "shared_pool"):
         frame[col] = [_bool_or_none(v) for v in frame[col]] if col in frame else None
+    frame["any_pool"] = pd.Series([_any_pool(_bool_or_none(p), _bool_or_none(s))
+                                   for p, s in zip(frame["pool"], frame["shared_pool"])], index=frame.index, dtype=object)
     frame["clean_description"] = [clean_description(d) for d in frame["description"]]
     frame["highlights"] = [_list_or_empty(v) for v in frame["highlight_tags"]]
     frame["key_facts_list"] = [_list_or_empty(v) for v in frame["key_facts"]]

@@ -5,6 +5,13 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **Pools: private and shared** (D60, branch `fix/chat-pool-filter`, 2026-12-04, tested offline
+  (redfin/tests/test_pool.py); **not merged**): a "pool" search found no condo. New silver column `shared_pool`
+  (building or community); `pool` stays private. "Pool" matches either, and the card, reasons, fact sheet, answers and
+  a note say which; "no pool" matches neither. On local copies of 2026-12-02: for sale 114 -> 286 (condos 0 -> 160),
+  sold 730 -> 1,066 (condos 16 -> 334, all 16 had shown a building pool as private). Active silver updates on the first
+  daily run after the merge; **sold silver needs one full `transform.details` rebuild** (D60). **Not checked with the
+  real model or in a browser.**
 - **The area follows between the two maps** (D61, branch `feature/keep-map-view`, 2026-12-04, tested in a local browser
   with made-up listings at desktop, laptop, phone and landscape widths; **not merged**): Sold ↔ Active keeps the centre,
   zoom, Circle | Neighbourhood, the circle and the picked neighbourhood; filters are not carried. A reload or direct

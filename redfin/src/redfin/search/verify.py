@@ -5,9 +5,12 @@
 - quote: whitespace-normalised exact substring of that listing's cleaned description and at most 25 words; otherwise
   the quote is dropped (`bad_quote` / `long_quote`) AND the reason is replaced by one built from columns, since it may
   rest on the bad quote
-- reason: replaced by a column reason when it mentions a steering term (`steering_reason`) or is empty or long
+- reason: replaced by a column reason when it mentions a steering term (`steering_reason`) or is empty or long, or
+  calls a pool private when the home's only pool is shared (D60)
 - at most 5 picks
 """
+import re
+
 from redfin.search import cards
 from redfin.search.clean import normalise
 from redfin.search.criteria import STEERING_RE
@@ -15,6 +18,7 @@ from redfin.search.criteria import STEERING_RE
 MAX_PICKS = 5
 MAX_QUOTE_WORDS = 25
 MAX_REASON_WORDS = 40
+_PRIVATE_POOL = re.compile(r"private[^.;]{0,30}\bpool|piscine[^.;]{0,20}priv", re.I)
 
 
 def quote_ok(quote, description):
@@ -55,6 +59,8 @@ def verify(picks, candidates, allowed_positions, state, column_reason=cards.colu
                 quote, reason_ok = "", False
         if reason and STEERING_RE.search(reason):
             issues["steering_reason"] += 1
+            reason_ok = False
+        if cards.pool_kind(row) == "shared" and _PRIVATE_POOL.search(reason):
             reason_ok = False
         if not reason or len(reason.split()) > MAX_REASON_WORDS:
             reason_ok = False

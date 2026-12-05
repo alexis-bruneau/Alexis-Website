@@ -1524,6 +1524,39 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   with a shape: not measured (no prompt changed). Use in production: TBD.
 - **Status**: accepted; not merged
 
+## D60 — Private and shared pools are two columns; a "pool" search matches either and says which (2026-12-04)
+
+Supersedes the pool rule of D32 ("a community pool is not `pool=True`", with nothing recording the shared pool).
+
+- **Problem**: "condo with a pool" always matched nothing. On the 2026-12-02 copy all 662 condos for sale had
+  `pool = None`: only `POOL_FEATURES` was read, 145 homes list a pool under `ASSOCIATION_AMENITIES` and 24 have
+  `POOL_YN` and no Pool Features. On sold homes, 16 condo apartments (and 5 homes saying "Community; In Ground" or
+  similar) had `pool = True`, so a building or community pool read as the home's own.
+- **Decision**: `pool` stays a private pool. New `shared_pool` (True / None; pages never state there is none) from
+  `ASSOCIATION_AMENITIES`, `COMMUNITY_FEATURES`, `BLDG_AMEN*`, and "Community" in Pool Features. A condo's Pool Features
+  name the building's pool, so they set `shared_pool`, not `pool` (condo: sub-type "Condo ...", or no sub-type and an
+  association fee). Descriptions are never read.
+- **`POOL_YN` alone**: shared on a condo or a home with an association fee, else private. Checked by reading all 24
+  descriptions: the 19 with a fee are apartments or a townhouse complex (17 describe the shared pool, 2 do not mention
+  one) and the 5 without describe the home's own pool or swim spa. Sold pages never carry `POOL_YN`.
+- **Search and wording**: "pool" matches private or shared, "no pool" needs `pool = False` and no shared pool. The card
+  text says "private", "shared (building or community)" or both; a pool search shows it on each result card, in column
+  reasons and saved-search reasons, and in a note with both counts; the fact sheet has a Pool row. In code, an answer
+  about a shared-only pool gets "This is a shared pool ..." added, and a model sentence calling it private is replaced.
+- **No prompt changed**: no prompt version change, so the CI eval does not run. The card text a model reads does change
+  for homes with a pool.
+- **Measured** (offline, the new function over the active attribute table and the sold bronze pages read once from
+  Azure): for sale 114 -> 286 matches, 119 private and 167 shared only (condos 0 -> 160, townhomes 2 -> 4,
+  single-family 111 -> 121, multi-family 1 -> 1); sold 730 -> 1,066, 709 private and 357 shared only (condos 16 -> 334,
+  townhomes 29 -> 33, single-family 679 -> 692, multi-family 3 -> 3). "No pool" counts are unchanged.
+- **Rebuild**: `transform.active` rewrites the active features on every run. Sold features are incremental, so old rows
+  need one full rebuild: `python -m redfin.transform.details` (into `silver_v2/`), `python
+  redfin/scripts/compare_silver.py --table listing_features.parquet`, then `python -m redfin.transform.details
+  --out-prefix silver`. A silver file without `shared_pool` still loads.
+- **Limits**: there is no "private pool only" filter, so such a request now also returns shared pools (labelled).
+  Redfin files some apartments as "Single Family Residential", so a "house with a pool" can return one. Eval request N2
+  ("A house with a pool in Rockcliffe Park under $500k", expects no match) would find 2 such apartments after widening
+  if the frozen eval snapshot were re-taken with the new column; the current snapshot does not have it.
 ## D61 — Switching between the sold and active maps keeps the area, in sessionStorage (2026-12-04)
 D60 is taken by `fix/chat-pool-filter` (not merged).
 

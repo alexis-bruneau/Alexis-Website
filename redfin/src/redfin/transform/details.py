@@ -275,7 +275,8 @@ NUMBER_FIELDS = {  # column -> (referenceName, raw column kept next to it)
     "stories": ("STORIES_TOTAL", "stories_raw"), "fireplaces": ("FIREPLACES_TOTAL", "fireplaces_raw"),
 }
 FEATURE_COLUMNS = (list(TEXT_FIELDS) + [c for pair in NUMBER_FIELDS.items() for c in (pair[0], pair[1][1])] + [
-    "basement_finished", "has_basement", "has_garage", "has_fireplace", "pool", "lot_width_ft", "lot_depth_ft",
+    "basement_finished", "has_basement", "has_garage", "has_fireplace", "pool", "shared_pool", "lot_width_ft",
+    "lot_depth_ft",
     "lot_area_sqft", "lot_area_source", "parking_total_source", "stories_source"])
 
 
@@ -292,15 +293,47 @@ def _flag(by_ref, ref):
     return True if by_ref.get(ref) else None
 
 
+_SHARED_WORDS = ("community", "shared")          # Pool Features values that mean the pool is not the home's own
+_POOL_WORD = re.compile(r"\bpool\b(?! table)", re.I)
+# Entries whose values name what the building or the community offers. Older pages use BLDG_AMEN<n>_OUT.
+_AMENITY_REFS = ("ASSOCIATION_AMENITIES", "COMMUNITY_FEATURES")
+_AMENITY_PREFIX = "BLDG_AMEN"
+
+
 def pool_flag(values):
-    """Pool Features -> True (the home has a pool), False ('None'), None (not said, or only a shared/community pool)."""
+    """Pool Features -> True (a private pool), False ('None'), None (not said, or a shared/community pool)."""
     v = {x.strip().lower() for x in values or []}
     if not v:
         return None
+    if any(w in x for x in v for w in _SHARED_WORDS):
+        return None                # "Community; In Ground" is the community's in-ground pool, not the home's
     if v <= {"none"}:
         return False
-    private = v - {"none", "community", "community pool", "shared"}
-    return True if private else None
+    return True
+
+
+def pool_flags(by_ref, sub_type=None, assoc_fee=None):
+    """(pool, shared_pool) of one page (D60). `pool` is a private pool: True / False / None (not said). `shared_pool` is a
+    building or community pool: True / None (pages never state that there is none). Descriptions are never read. Pure.
+
+    Pool Features on a condo name the building's pool ("Indoor; Outdoor Pool"). POOL_YN ("Has Pool") with no Pool
+    Features does not say whose: it is the building's on a condo or a home with an association fee, else the home's own,
+    unless the amenities already name a shared pool (then it adds nothing)."""
+    values = {x.strip().lower() for x in by_ref.get("POOL_FEATURES") or []}
+    kind = (sub_type or "").lower()
+    condo = kind.startswith("condo") or (not kind and assoc_fee is not None)
+    shared = any(w in x for x in values for w in _SHARED_WORDS) or any(
+        _POOL_WORD.search(v) for ref, vals in by_ref.items()
+        if ref in _AMENITY_REFS or ref.startswith(_AMENITY_PREFIX) for v in vals)
+    private = pool_flag(values)
+    if private and condo:
+        private, shared = None, True
+    if not values and by_ref.get("POOL_YN") and not shared:
+        if condo or assoc_fee is not None:
+            shared = True
+        else:
+            private = True
+    return private, True if shared else None
 
 
 def features_row(sections, census_home=None):
@@ -319,7 +352,7 @@ def features_row(sections, census_home=None):
     garage_words = " ".join(by_ref.get("PARKING_FEATURES", []) + by_ref.get("GARAGE_TYPE", [])).lower()
     row["has_garage"] = True if by_ref.get("GARAGE_YN") or by_ref.get("ATTACHED_GARAGE_YN") or "garage" in garage_words else None
     row["has_fireplace"] = True if by_ref.get("FIREPLACE_YN") or (row["fireplaces"] or 0) > 0 else None
-    row["pool"] = pool_flag(by_ref.get("POOL_FEATURES"))
+    row["pool"], row["shared_pool"] = pool_flags(by_ref, row["sub_type"], row["assoc_fee"])
     info = sections["listing_info"]
     width, depth = lot_dims_ft(row["lot_dims_raw"], row["lot_units_raw"])
     row["lot_width_ft"], row["lot_depth_ft"] = width, depth

@@ -95,7 +95,9 @@ def test_without_map_the_answers_are_byte_for_byte_the_active_chats():
     the clock), and the rest is byte for byte as before.
 
     D59 (drawn area): the echoed state also carries drawn_area, null without a shape; with that key removed the bytes
-    still hash to the previous value, 6a7f9c258ac1a4d5."""
+    still hash to the previous value, 6a7f9c258ac1a4d5.
+
+    D60 (pools): the fact sheet has a "Pool" row; without it the bytes still hash to d4fe410e964e7178."""
     client, *_ = web.make()
     web.login(client)
     out = []
@@ -107,7 +109,7 @@ def test_without_map_the_answers_are_byte_for_byte_the_active_chats():
         text = response.get_data(as_text=True).replace(response.get_json()["turn_id"], "ID")
         assert "meter" in response.get_json()
         out.append(METER.sub("", text))
-    assert hashlib.sha256("".join(out).encode()).hexdigest()[:16] == "d4fe410e964e7178"
+    assert hashlib.sha256("".join(out).encode()).hexdigest()[:16] == "ddcb24cfc9e2d05f"
 
 
 @pytest.mark.parametrize("extra", [{}, {"map": None}, {"map": ""}, {"map": "active"}])

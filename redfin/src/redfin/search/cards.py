@@ -46,6 +46,37 @@ def _tri(value):
     return {True: "yes", False: "no"}.get(value, "not stated")
 
 
+POOL_LABELS = {"private": ("private pool", "piscine privée"),
+               "shared": ("shared pool (building or community)", "piscine partagée (immeuble ou quartier)"),
+               "both": ("private and shared pools", "piscines privée et partagée")}
+
+
+def _yes(value):
+    """True for a True column value (also numpy's); None, NaN and False are not."""
+    return value is not None and value == value and bool(value)
+
+
+def pool_kind(row):
+    """"private", "shared" (building or community only), "both", or None when the home has no known pool (D60)."""
+    private, shared = _yes(row.get("pool")), _yes(row.get("shared_pool"))
+    if private and shared:
+        return "both"
+    return "private" if private else "shared" if shared else None
+
+
+def pool_text(row):
+    """The card's pool value: always says whose pool it is, so a building pool never reads as a private one."""
+    kind = pool_kind(row)
+    if kind == "private":
+        return "private"
+    if kind == "both":
+        return "private, and a shared (building or community) one"
+    if kind == "shared":
+        none_private = ", no private pool" if row.get("pool") is not None and row.get("pool") == False else ""  # noqa: E712
+        return "shared (building or community)" + none_private
+    return _tri(row.get("pool"))
+
+
 def _km(value):
     v = finite(value)
     return f"{v:.1f} km" if v is not None else "not stated"
@@ -98,7 +129,7 @@ def _home_lines(row):
         f"Neighbourhood: {row.get('neighbourhood_name') or 'not stated'} | Tax {_money(row.get('tax_annual'))}/yr | "
         f"Condo/assoc. fee {_money(row.get('assoc_fee'))}/mo | Basement: {basement_text(row)} | "
         f"Garage: {_tri(row.get('has_garage'))} | Parking spaces: {_num(row.get('parking_total'))} | "
-        f"Storeys: {_num(row.get('stories'))} | Fireplace: {_tri(row.get('has_fireplace'))} | Pool: {_tri(row.get('pool'))}",
+        f"Storeys: {_num(row.get('stories'))} | Fireplace: {_tri(row.get('has_fireplace'))} | Pool: {pool_text(row)}",
         f"Walk score {_num(row.get('walk_score'))} | Transit score {_num(row.get('transit_score'))} | "
         f"Nearest rail station {_km(row.get('nearest_rail_km'))} | Grocery {_km(row.get('nearest_grocery_km'))} | "
         f"Park {_km(row.get('nearest_park_km'))}",
@@ -214,6 +245,8 @@ def change_words(change, map="active"):
 def _asked_for(row, state):
     """The parts of a column reason that name the home-attribute criteria the listing meets."""
     parts = []
+    if state.get("pool") is True and (kind := pool_kind(row)):
+        parts.append(POOL_LABELS[kind][0])
     if state.get("garage") is True:
         parts.append("garage")
     if state.get("basement_finished") is True:

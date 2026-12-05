@@ -1,6 +1,8 @@
 """Hard filters over the corpus: the map's filters first (analytics.active_filters, so the chat and the map agree), then
 the D32 fields the map does not have.
 
+"Pool" means a private or a shared (building/community) pool; "no pool" means neither (D60). Cards say which.
+
 D32 tri-state: a filter on a field that can be None ("not stated or unclear": garage, basement, fireplace, pool, rail
 distance, scores, tax, parking, storeys) keeps only rows where the value is known and passes. The rows it drops ONLY
 because the value is unknown are counted per filter, so the answer can say "12 listings don't state a garage".
@@ -188,7 +190,7 @@ def retrieve(corpus, state, area_buffer_deg=0.0):
     checks = [
         ("garage", "has_garage", lambda want: (lambda v: bool(v) == want)),
         ("basement_finished", "basement_finished", lambda want: (lambda v: bool(v) == want)),
-        ("pool", "pool", lambda want: (lambda v: bool(v) == want)),
+        ("pool", "any_pool", lambda want: (lambda v: bool(v) == want)),      # private or shared (D60)
         ("fireplace", "has_fireplace", lambda want: (lambda v: bool(v) == want)),
         ("max_tax", "tax_annual", lambda x: (lambda v: v <= x)),
         ("max_fee", "assoc_fee", lambda x: (lambda v: v <= x)),
