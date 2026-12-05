@@ -12,15 +12,21 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
   sold 730 -> 1,066 (condos 16 -> 334, all 16 had shown a building pool as private). Active silver updates on the first
   daily run after the merge; **sold silver needs one full `transform.details` rebuild** (D60). **Not checked with the
   real model or in a browser.**
+- **The area follows between the two maps** (D61, branch `feature/keep-map-view`, 2026-12-04, tested in a local browser
+  with made-up listings at desktop, laptop, phone and landscape widths; **not merged**): Sold ↔ Active keeps the centre,
+  zoom, Circle | Neighbourhood, the circle and the picked neighbourhood; filters are not carried. A reload or direct
+  visit starts at the defaults. Affects the web app deploy. **Not checked on a real phone or with the real data.** Code:
+  `static/js/mapview.js`.
 
 - **Draw an area** (D59, branch `feature/draw-area`, 2026-12-04, tested offline
+- **Draw an area** (D59 merged in PR #49; D60 on branch `feature/draw-area`, 2026-12-04, **not merged**): "Draw area"
+  beside Circle | Neighbourhood on `/ottawa_active`; the shape filters the map, the listing chat and saved searches. An
+  answer that could not place a name offers "Draw it on the map" (both chats) and redoes the search with no model call.
+  Saved searches take `{"type": "polygon"}`; the daily job needs no change to its workflow. D60 replaces placing points
+  one by one with a freehand loop (OK / Redraw, no point dragging). Tested offline
   (redfin/tests/test_drawn_area.py, tests/test_drawn_area_web.py) and in a local browser with made-up listings and a
-  scripted model at desktop, phone and landscape widths; **not merged**): "Draw area" beside Circle | Neighbourhood on
-  `/ottawa_active`; the shape filters the map, the listing chat and saved searches. An answer that could not place a name
-  offers "Draw it on the map" (both chats) and redoes the search with no model call. Saved searches take
-  `{"type": "polygon"}`; the daily job needs no change to its workflow. Affects the web app deploy and
-  `saved_searches.yml`. **Not checked with the real model or on a real phone.** Code: `analytics/drawn_area.py`,
-  `static/js/drawarea.js`.
+  scripted model at desktop, phone and sideways sizes. **Not checked with the real model, on a real phone or in
+  Safari.** Code: `analytics/drawn_area.py`, `static/js/drawarea.js`, `static/js/drawshape.js`.
 
 - **Free chat questions for signed-out visitors** (D58, branch `feature/chat-free-questions`, 2026-12-04, tested offline
   (tests/test_free_chat.py) and in a local browser with a fake model at desktop, phone and landscape widths; **not

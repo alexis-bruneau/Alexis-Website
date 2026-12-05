@@ -73,12 +73,15 @@ function changeBadge(pt) {
 }
 
 /************** MAP **************/
-const map = L.map("map", { minZoom: 10, scrollWheelZoom: true, zoomControl: false }).setView([45.4215, -75.6972], 13);
+// Where the map starts: downtown, or where the visitor was on the sold map (mapview.js)
+const carriedView = window.mapView.carried;
+const map = L.map("map", { minZoom: 10, scrollWheelZoom: true, zoomControl: false })
+  .setView(carriedView ? carriedView.center : [45.4215, -75.6972], carriedView ? carriedView.zoom : 13);
 // Bottom right, like on phones: the top left belongs to the sidebars and the controls bar
 L.control.zoom({ position: "bottomright" }).addTo(map);
 // The map follows its own box: any layout change (a panel opening, a footer growing, a font loading) resizes it
 if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById("map"));
-const showWithinListings = limitMapToListings(map);   // how far it can be dragged (mapbounds.js)
+const showWithinListings = limitMapToListings(map, carriedView && carriedView.center);   // how far it can be dragged (mapbounds.js)
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
 
 const markersCluster = L.markerClusterGroup({
@@ -99,8 +102,9 @@ map.addLayer(markersCluster);
 
 /************** CIRCLE AND DRAGGABLE HANDLE **************/
 const radiusInput = document.getElementById("radiusInput");
-const currentRadius = parseFloat(radiusInput.value) || 5;
-const handle = L.marker([45.4215, -75.6972], {
+if (carriedView) radiusInput.value = carriedView.radiusKm;
+const currentRadius = carriedView ? carriedView.radiusKm : parseFloat(radiusInput.value) || 5;
+const handle = L.marker(carriedView ? carriedView.circle : [45.4215, -75.6972], {
   draggable: true,
   icon: L.divIcon({ className: "drag-handle", iconSize: [24, 24], iconAnchor: [12, 12] }),
   zIndexOffset: 10000,
@@ -1343,4 +1347,4 @@ if (chartsReady) {
   applyTab();
 })();
 
-fetchActivePoints();
+window.mapView.firstFetch(fetchActivePoints);

@@ -1557,4 +1557,47 @@ Supersedes the pool rule of D32 ("a community pool is not `pool=True`", with not
   Redfin files some apartments as "Single Family Residential", so a "house with a pool" can return one. Eval request N2
   ("A house with a pool in Rockcliffe Park under $500k", expects no match) would find 2 such apartments after widening
   if the frozen eval snapshot were re-taken with the new column; the current snapshot does not have it.
+## D61 — Switching between the sold and active maps keeps the area, in sessionStorage (2026-12-04)
+D60 is taken by `fix/chat-pool-filter` (not merged).
+
+- **Decision**: a plain click on a link to the other map saves the map's centre and zoom, the area mode, the circle
+  (centre, radius) and the picked neighbourhood in `sessionStorage`; the other map reads it once, removes it and starts
+  there (`static/js/mapview.js`). Filters are not carried: sold and active have different ones.
+- **Why not the URL**: the URLs stay clean (canonical addresses, nothing to share by accident), and a reload, bookmark or
+  typed address keeps the defaults. The note names its destination and expires after 2 minutes. A click that opens a new
+  tab or window saves nothing.
+- **First request**: the map, circle and radius box are created from the note, so nothing moves afterwards. A carried
+  neighbourhood is set up by `neighbourhoods.js`, so the page's first request waits for the scripts after it.
+- **Drag limits** (`mapbounds.js`): each map limits dragging to its own listings, which would pull a carried view away.
+  The carried centre stays reachable, with a screen around it.
+- **Drawn area** (D59): the sold map has none, so from "Draw area" the other map gets the view and Circle mode with the
+  circle left behind. The shape is not carried.
+- **Measured**: browser check without Azure (made-up listings) at desktop, laptop, phone and phone-landscape widths:
+  centre within 1 px, one points request on arrival. Real phone: not checked.
+## D60. A drawn area is traced as one freehand loop; supersedes D59's point-by-point map tool
+
+- **Problem**: the owner tried D59 (merged, PR #49): filtering by the shape works, but placing it point by point is not
+  intuitive.
+- **Options**: three were built as a throwaway prototype (not committed): a freehand lasso, a shape to drag and stretch,
+  and a thick brush. The owner chose the lasso.
+- **Decision**: "Draw area" holds the map still; one finger (or the mouse button) traces a loop, lifting closes it, then
+  "OK" or "Redraw", with "Cancel" (Esc) throughout. Two fingers and the wheel still zoom and pan; a second finger drops
+  the stroke. Same `window.drawArea` interface, so the map, both chats and saved searches are unchanged.
+- **No editing afterwards**: point dragging is gone on both maps. A traced shape has a few dozen points, too many to drag
+  one by one, and drawing it again takes seconds. "Redraw" and "Clear" remain.
+- **Stroke -> polygon** (`static/js/drawshape.js`): fill the stroke into a bitmap (600 px longest side), shrink and grow
+  it back to shave slivers, keep the largest piece, walk its outer edge, smooth, then Douglas-Peucker to at most 40
+  points, tightening until the ring does not cross itself. Chosen over repairing the traced line geometrically, which
+  needs a case each for a gap, an overshoot, a crossing and a double loop.
+- **Forgiveness**: an open loop closes with a straight line; of two loops only the larger is kept, and the toolbar says
+  so; a tap, a flick or a straight line draws nothing and says what to do.
+- **Unchanged**: `analytics/drawn_area.py` is still the only judge (asked once per stroke); the page repeats no size or
+  region rule. Nothing about the shape goes to a model or a log.
+- **Consequences**: the outline is as precise as the hand (detail under about 8 screen pixels is smoothed away; zoom in
+  first for street-level edges), and the toolbar does not say how many homes are inside before "OK".
+- **Measured**: 3,000 random strokes (loops, scribbles, self-crossing paths) through the page's own code in headless
+  Chromium: 2,646 shapes accepted by `clean_polygon`, 128 gave no shape, 226 were refused for size or region, none for
+  crossing or point count; slowest 58 ms on the development PC. Browser checks without Azure (made-up listings, a
+  scripted model) on both maps at desktop, phone and sideways sizes, with touch and mouse. Not tried on a real phone or
+  in Safari. Use in production: TBD.
 - **Status**: accepted; not merged

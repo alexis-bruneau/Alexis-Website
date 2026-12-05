@@ -653,7 +653,7 @@ function appendAreaBanner(container, total) {
 }
 
 // ─── switching between Circle, Neighbourhood and a drawn area ──
-async function setAreaMode(mode) {
+async function setAreaMode(mode, { refetch = true } = {}) {
   if (mode === areaMode) return;
   areaMode = mode;
   document.body.classList.toggle("area-mode-nb", mode === "neighbourhood");   // CSS leaves room for the legend
@@ -707,7 +707,7 @@ async function setAreaMode(mode) {
       }
     });
     updateAreaTitle();
-    NB.refetch();                                        // requests the summary, shows the "pick one" state
+    if (refetch) NB.refetch();                           // requests the summary, shows the "pick one" state
     setView("areas");                                    // table beside the map (desktop) / Areas tab (phones)
     if (window._syncMobileTabs) window._syncMobileTabs("areas");
   } else {
@@ -742,7 +742,7 @@ function pickAreaMode(mode) {
 }
 document.querySelectorAll("#areaToggle .area-btn").forEach(btn =>
   btn.addEventListener("click", () => pickAreaMode(btn.dataset.mode)));
-// A drawn point dragged, the shape redrawn or cleared. The chat takes it when the shape is its search's (chat.js).
+// The drawn shape redrawn or cleared with its toolbar. The chat takes it when the shape is its search's (chat.js).
 if (window.drawArea) {
   window.drawArea.onChange(points => {
     if (window.chatDraw && window.chatDraw(points)) return;
@@ -755,3 +755,10 @@ document.getElementById("toggleAreas").addEventListener("click", () => setView(c
 document.getElementById("areaClear").addEventListener("click", clearNeighbourhoodSelection);
 initAreaTables();
 renderAreaTables();
+
+// Neighbourhood mode carried over from the other map (mapview.js), with its pick. The map stays where it is (no zoom to
+// the area), and no request here: the page's first one follows (mapView.firstFetch).
+if (window.mapView.carried && window.mapView.carried.mode === "neighbourhood") {
+  selectedNeighbourhood = window.mapView.carried.neighbourhood;
+  setAreaMode("neighbourhood", { refetch: false });
+}
