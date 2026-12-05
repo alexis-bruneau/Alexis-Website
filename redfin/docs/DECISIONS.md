@@ -1524,6 +1524,23 @@ Status: `accepted` (in force), `accepted, not implemented`, `proposed` (open que
   with a shape: not measured (no prompt changed). Use in production: TBD.
 - **Status**: accepted; not merged
 
+## D61 — Switching between the sold and active maps keeps the area, in sessionStorage (2026-12-04)
+D60 is taken by `fix/chat-pool-filter` (not merged).
+
+- **Decision**: a plain click on a link to the other map saves the map's centre and zoom, the area mode, the circle
+  (centre, radius) and the picked neighbourhood in `sessionStorage`; the other map reads it once, removes it and starts
+  there (`static/js/mapview.js`). Filters are not carried: sold and active have different ones.
+- **Why not the URL**: the URLs stay clean (canonical addresses, nothing to share by accident), and a reload, bookmark or
+  typed address keeps the defaults. The note names its destination and expires after 2 minutes. A click that opens a new
+  tab or window saves nothing.
+- **First request**: the map, circle and radius box are created from the note, so nothing moves afterwards. A carried
+  neighbourhood is set up by `neighbourhoods.js`, so the page's first request waits for the scripts after it.
+- **Drag limits** (`mapbounds.js`): each map limits dragging to its own listings, which would pull a carried view away.
+  The carried centre stays reachable, with a screen around it.
+- **Drawn area** (D59): the sold map has none, so from "Draw area" the other map gets the view and Circle mode with the
+  circle left behind. The shape is not carried.
+- **Measured**: browser check without Azure (made-up listings) at desktop, laptop, phone and phone-landscape widths:
+  centre within 1 px, one points request on arrival. Real phone: not checked.
 ## D60. A drawn area is traced as one freehand loop; supersedes D59's point-by-point map tool
 
 - **Problem**: the owner tried D59 (merged, PR #49): filtering by the shape works, but placing it point by point is not

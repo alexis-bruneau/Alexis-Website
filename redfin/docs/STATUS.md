@@ -5,6 +5,13 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **The area follows between the two maps** (D61, branch `feature/keep-map-view`, 2026-12-04, tested in a local browser
+  with made-up listings at desktop, laptop, phone and landscape widths; **not merged**): Sold ↔ Active keeps the centre,
+  zoom, Circle | Neighbourhood, the circle and the picked neighbourhood; filters are not carried. A reload or direct
+  visit starts at the defaults. Affects the web app deploy. **Not checked on a real phone or with the real data.** Code:
+  `static/js/mapview.js`.
+
+- **Draw an area** (D59, branch `feature/draw-area`, 2026-12-04, tested offline
 - **Draw an area** (D59 merged in PR #49; D60 on branch `feature/draw-area`, 2026-12-04, **not merged**): "Draw area"
   beside Circle | Neighbourhood on `/ottawa_active`; the shape filters the map, the listing chat and saved searches. An
   answer that could not place a name offers "Draw it on the map" (both chats) and redoes the search with no model call.
