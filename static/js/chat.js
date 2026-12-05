@@ -765,7 +765,7 @@
     const picked = SOLD ? S.picked && S.picked.mls : typeof focusedMls !== "undefined" && focusedMls;
     return { selected_mls: picked || S.home || null, shown_mls: S.shown };
   }
-  // The shape to send with a turn: the map's drawn area when the chat has not seen it (drawn, or edited, by hand)
+  // The shape to send with a turn: the map's drawn area when the chat has not seen it (drawn or redrawn by hand)
   function newShape(action) {
     if (SOLD || !window.drawArea || areaMode !== "draw") return null;
     if (action && (action.type === "draw" || (action.type === "remove" && action.key === "drawn_area"))) return null;
@@ -1073,7 +1073,7 @@
   // ───────── the drawn area (D59) ─────────
   const chatHoldsArea = () => !!(S.state && S.state.drawn_area);
   window.chatHoldsArea = chatHoldsArea;
-  // A drawn point dragged (points) or "Clear" (null), from neighbourhoods.js. True: the chat has taken it and will
+  // The shape redrawn (points) or "Clear" (null), from neighbourhoods.js. True: the chat has taken it and will
   // redraw the map with its answer.
   window.chatDraw = (points) => {
     if (!chatHoldsArea()) return false;

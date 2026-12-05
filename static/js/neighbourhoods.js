@@ -742,7 +742,7 @@ function pickAreaMode(mode) {
 }
 document.querySelectorAll("#areaToggle .area-btn").forEach(btn =>
   btn.addEventListener("click", () => pickAreaMode(btn.dataset.mode)));
-// A drawn point dragged, the shape redrawn or cleared. The chat takes it when the shape is its search's (chat.js).
+// The drawn shape redrawn or cleared with its toolbar. The chat takes it when the shape is its search's (chat.js).
 if (window.drawArea) {
   window.drawArea.onChange(points => {
     if (window.chatDraw && window.chatDraw(points)) return;

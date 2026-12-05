@@ -1,4 +1,4 @@
-/* Draw an area (D59, static/js/drawarea.js): the toolbar, the points, and the map while drawing. */
+/* Draw an area (D59, D60, static/js/drawarea.js): the toolbar and the map while drawing. */
 .draw-bar {
   position: fixed; left: 50%; transform: translateX(-50%); top: 122px; z-index: 1170;
   display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 6px 10px;
@@ -7,8 +7,9 @@
   box-shadow: var(--shadow, 0 4px 18px rgba(15, 23, 42, 0.15)); font-size: 13px;
 }
 .draw-bar[hidden], .draw-bar [hidden] { display: none !important; }
+.draw-hint { font-weight: 600; }
 body.side-open .draw-bar, body.chat-open .draw-bar { left: calc(50% + 205px); max-width: min(640px, calc(100vw - 450px)); }
-.draw-error { flex-basis: 100%; order: 3; color: #b91c1c; font-weight: 600; text-align: center; }
+.draw-error { flex-basis: 100%; color: #b91c1c; font-weight: 600; text-align: center; }
 .draw-btns { display: flex; gap: 6px; }
 .draw-bar button {
   min-height: 32px; padding: 4px 12px; border: 1px solid var(--line, #dde4ee); border-radius: 8px;
@@ -20,13 +21,12 @@ body.side-open .draw-bar, body.chat-open .draw-bar { left: calc(50% + 205px); ma
 .draw-bar button:disabled { opacity: 0.45; cursor: default; }
 .draw-bar button:focus-visible { outline: 2px solid var(--accent, #0f6b5c); outline-offset: 2px; }
 
-.draw-dot, .draw-handle { box-sizing: border-box; border-radius: 50%; background: #fff; border: 2px solid var(--accent, #0f6b5c); }
-.draw-dot.first { background: var(--accent, #0f6b5c); box-shadow: 0 0 0 4px rgba(15, 107, 92, 0.25); }
-.draw-handle { cursor: grab; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); }
-
-/* While drawing, every click goes to the map: pins, clusters and shapes must not take it */
-.leaflet-container.is-drawing, .leaflet-container.is-drawing.leaflet-grab { cursor: crosshair; }
+/* While drawing, pins, clusters and shapes take no pointer */
 .leaflet-container.is-drawing .leaflet-interactive { pointer-events: none !important; }
+/* While tracing, the finger draws: the browser must not scroll, zoom, select or open a menu with it */
+.leaflet-container.is-tracing, .leaflet-container.is-tracing.leaflet-grab {
+  cursor: crosshair; touch-action: none !important; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
 body.is-drawing .chat-map-banner, body.is-drawing .chat-back-pill { display: none !important; }
 
 @media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
