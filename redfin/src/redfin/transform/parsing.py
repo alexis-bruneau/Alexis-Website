@@ -13,10 +13,15 @@ from bs4 import BeautifulSoup
 
 from redfin.transform.metrics import listing_metrics
 
-BASE_IMAGE_URL = "https://ssl.cdn-redfin.com/photo/248/mbphotov3/"
+IMAGE_CDN = "https://ssl.cdn-redfin.com/"
+# Photos sit under photo/<data source id>/..., and a listing's source is 247 or 248. Used only when the page does not show
+# the folder of the chosen photo.
+DEFAULT_PHOTO_DIR = "photo/248"
+PHOTO_VARIANT = "mbphotov3"
 
 _money_re = re.compile(r"[^\d]")
 _STREETVIEW_RE = re.compile(r'<(?:img|link)[^>]*?(?:src|href)="(https://maps\.googleapis\.com/maps/api/streetview\?[^"]+)"')
+_PHOTO_DIR_RE = re.compile(r"cdn-redfin\.com/(photo/\d+)/[a-z0-9]+/\d{3}/genMid\.([A-Za-z0-9_]+\.jpg)")
 _OG_URL_RE = re.compile(r'property="og:url"\s+content="([^"]+)"')
 
 
@@ -165,6 +170,15 @@ def find_genmid_values(html):
     return list(dict.fromkeys(re.findall(r"genMid\.([A-Za-z0-9_]+\.jpg)", html)))
 
 
+def find_photo_dirs(html):
+    """{photo file name: 'photo/<data source id>'} as the page's own image URLs show it. Listings of data source 247 keep
+    their photos under photo/247/, not photo/248/, so the folder cannot be assumed."""
+    dirs = {}
+    for photo_dir, name in _PHOTO_DIR_RE.findall(html):
+        dirs.setdefault(name, photo_dir)
+    return dirs
+
+
 def find_streetview_url(html):
     """The signed Google Street View URL Redfin embeds when a listing has no MLS photos."""
     m = _STREETVIEW_RE.search(html)
@@ -176,12 +190,15 @@ def pick_image(mls, html, streetview=True):
 
     Listing photos first. A re-listed property's page shows photos of its EARLIER listing (a different
     MLS number), so the CDN folder is taken from the photo's own MLS number, and photos that belong to
-    this MLS are preferred. Street View is only a fallback, and only when `streetview` is True."""
+    this MLS are preferred. The data-source folder (photo/247 or photo/248) is read from the page's own URL for that
+    photo; a wrong one is a 404 and the map shows a grey tile. Street View is only a fallback, and only when
+    `streetview` is True."""
     names = find_genmid_values(html)
     if names:
         names.sort(key=lambda n: not n.startswith(mls or ""))  # stable: keeps page order otherwise
         photo_mls = names[0].split("_")[0]
-        return f"{BASE_IMAGE_URL}{photo_mls[-3:]}/genMid.{names[0]}", "listing"
+        photo_dir = find_photo_dirs(html).get(names[0], DEFAULT_PHOTO_DIR)
+        return f"{IMAGE_CDN}{photo_dir}/{PHOTO_VARIANT}/{photo_mls[-3:]}/genMid.{names[0]}", "listing"
     if streetview:
         sv = find_streetview_url(html)
         if sv:
