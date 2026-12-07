@@ -28,8 +28,9 @@ sold_date, list_price_at_sale, diff_vs_ask, diff_vs_original) in place of the as
 A drawn area (D59): the state key "drawn_area" (a shape on the map) replaces named areas in the filters and the market
 figures. `drawn` on run_turn / run_action is a shape drawn with this turn: it wins over a place named with it, and the
 answer says so. The shape is carried between turns in code (criteria.carry_drawn); no prompt holds it. A result that used it has
-"drawn_vertices" (for the telemetry), and an answer that could not place a name has "draw_offer": what
-the page sends back, with the shape, to search it instead ({"state"}, or {"question"} for market figures).
+"drawn_vertices" (for the telemetry), and an answer that could place none of the names it was given has
+"draw_offer": what the page sends back, with the shape, to search it instead ({"state"}, or {"question"} for market
+figures). When at least one name was found the answer searches it, notes the others, and offers no drawing.
 
 `on_progress` (D47, optional on run_turn, run_action and search): called once, after the criteria call and the filters
 and just before the rerank call, with `progress_event`'s dict (state, chips, changes, counts, a "Checking N homes"
@@ -704,8 +705,6 @@ def search(corpus, state, model_client=None, cache=None, rerank_model=llm_mod.HA
            "suggestions": suggestions(route, effective if route != "no_match" else state, results, corpus, lang),
            "usage": records, "cost_usd": round(sum(r["usd"] for r in records), 6), "timings": timings,
            "seconds": round(time.perf_counter() - started, 3)}
-    if first.unresolved_areas:
-        out["draw_offer"] = {"state": state}
     _used_shape(out, state)
     _finish(out, lang)
     if key:
@@ -767,8 +766,9 @@ def market(corpus, question, previous, lang):
            "notes": answer["notes"] + routes.fixed_notes(question),
            "counts": {"searched": 0 if corpus.sold is None else len(corpus.sold), "matched": 0},
            "suggestions": suggestions(route, previous, [], corpus, lang) if route == "market_stats" else []}
-    # a place it could not find: the same question can be asked of a drawn shape instead
-    if question.get("areas") and (answer["question"] or any(n["key"] == "area_partial" for n in answer["notes"])):
+    # no place it named could be found: the same question can be asked of a drawn shape instead. Only then: when one of
+    # its places was found, the figures are already about an area the chat knows, so drawing is not offered
+    if question.get("areas") and answer["stats"] is None and answer["question"]:
         out["draw_offer"] = {"question": question}
     _used_shape(out, question)
     return _finish(out, lang)

@@ -1601,3 +1601,18 @@ D60 is taken by `fix/chat-pool-filter` (not merged).
   scripted model) on both maps at desktop, phone and sideways sizes, with touch and mouse. Not tried on a real phone or
   in Safari. Use in production: TBD.
 - **Status**: accepted; not merged
+
+## D63. The chat offers to draw an area only when it could place none of the names (2026-12-07)
+
+Narrows D59's offer.
+
+- **Problem**: the owner wants "Draw it on the map" only when the chat does not know which area the visitor means. D59
+  also offered it when some names were found ("3 beds in Bravo or Blorpville"): the answer showed Bravo's homes, said
+  Blorpville was not found, and still offered to draw.
+- **Decision**: `draw_offer` only on an answer where none of the named areas matched: the "I couldn't find X" question,
+  for a search and for market figures. When at least one matched, the answer searches it and the `area_partial` note
+  names the others, with no button. The map's own "Draw area" button is unchanged.
+- **Unchanged**: how a name is matched (`retrieve._area_mask`, `stats.area_ids`), the "draw" action, the prompts.
+- **Measured**: offline. Two tests in `redfin/tests/test_drawn_area.py` (search and market, one known name and one
+  unknown) fail on the old code and pass. Use in production: TBD.
+- **Status**: accepted; not merged

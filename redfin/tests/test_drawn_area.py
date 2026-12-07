@@ -274,9 +274,11 @@ def test_an_unknown_place_offers_to_draw_and_the_drawing_replaces_it(corpus):
     assert mls(after) == IN_SHAPE and after["state"]["beds_min"] == 3 and "Blorpville" in after["notes"][0]
 
 
-def test_a_partly_known_list_offers_to_draw_too(corpus):
+def test_a_partly_known_list_searches_the_known_place_and_offers_no_drawing(corpus):
+    """The chat knows one of the places, so it searches it and says which name it skipped; drawing is not offered."""
     out, _ = turn(corpus, "3 beds in Bravo or Blorpville", said(areas=["Bravo", "Blorpville"]))
-    assert mls(out) == {"B1"} and out["draw_offer"]["state"]["areas"] == ["Bravo", "Blorpville"]
+    assert mls(out) == {"B1"} and "draw_offer" not in out
+    assert any("Blorpville" in n for n in out["notes"])
 
 
 def test_no_offer_when_the_place_is_known(corpus):
@@ -352,6 +354,13 @@ def test_a_market_question_about_an_unknown_place_can_be_drawn(corpus):
                               model_client=model)
     assert messages.calls == [] and after["route_after_action"] == "market_stats"
     assert after["stats"]["count"] == 3 and after["state"]["drawn_area"] == SHAPE
+
+
+def test_a_market_question_with_one_known_place_offers_no_drawing(corpus, monkeypatch):
+    monkeypatch.setattr(stats, "MIN_MONTH_SALES", 2)
+    out, _ = turn(corpus, "average price in Alpha or Blorpville this year?", market_wire(areas=["Alpha", "Blorpville"]))
+    assert out["route"] == "market_stats" and "draw_offer" not in out
+    assert any("Blorpville" in n for n in out["notes"])
 
 
 # ---------------- saved searches -------------------------------------------------------------------------------------
