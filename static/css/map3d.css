@@ -1,0 +1,20 @@
+/* 3D view of the sold map, /ottawa_map?map=3d (map3d.js, D64). Loaded only there. */
+
+/* Sits over the Leaflet map, inside its box, so every layout rule for #map applies. Invisible until its style has
+   loaded: until then (and if it never does) the Leaflet map is what shows. */
+#map3d { position: absolute; inset: 0; z-index: 400; visibility: hidden; }   /* the level of Leaflet's own layers: panels stay above */
+#map3d.maplibregl-map { position: absolute; }
+body.map3d-on #map3d { visibility: visible; }
+body.map3d-on #map > .leaflet-pane,
+body.map3d-on #map > .leaflet-control-container { display: none; }
+
+#map3d .tilt-btn { font-size: 12px; font-weight: 600; }
+#map3d .drag-handle { cursor: grab; }
+
+/* Chat and neighbourhood mode draw on the Leaflet map only */
+body.map3d-mode #areaToggle,
+body.map3d-mode #toggleChat,
+body.map3d-mode #chatPanel,
+body.map3d-mode .mobile-tab[data-tab="ask"] { display: none !important; }
+
+body.map3d-mode .listing-info .sv-btn { margin-right: 6px; }

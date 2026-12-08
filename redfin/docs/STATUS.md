@@ -5,6 +5,9 @@ behaviour change (see redfin/CLAUDE.md, "End of task").
 
 ## Done
 
+- **3D sold map, a spike** (D64, branch `3d_map`, 2026-12-07, tested in a local browser, **not merged, not adopted**):
+  `/ottawa_map?map=3d` is MapLibre with 3D buildings and an "Open in Street View" link per listing; the usual pages are
+  unchanged. Waiting for the owner to try it, on a real phone too. Code: `static/js/map3d.js`.
 - **Pools: private and shared** (D60, branch `fix/chat-pool-filter`, 2026-12-04, tested offline
   (redfin/tests/test_pool.py); **not merged**): a "pool" search found no condo. New silver column `shared_pool`
   (building or community); `pool` stays private. "Pool" matches either, and the card, reasons, fact sheet, answers and

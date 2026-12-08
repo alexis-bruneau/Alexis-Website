@@ -1601,3 +1601,25 @@ D60 is taken by `fix/chat-pool-filter` (not merged).
   scripted model) on both maps at desktop, phone and sideways sizes, with touch and mouse. Not tried on a real phone or
   in Safari. Use in production: TBD.
 - **Status**: accepted; not merged
+
+## D64. A MapLibre 3D view of the sold map as an opt-in spike, with Street View as a plain Google link (2026-12-07)
+
+- **Decision**: `/ottawa_map?map=3d` shows MapLibre GL JS 5.24.1 with OpenFreeMap's "liberty" style (tilt, extruded
+  buildings), the same price pins and search circle, and "Open in Street View" on each listing. `/ottawa_map` and
+  `/ottawa_active` are unchanged. Not an adoption: that is a separate decision after the owner has tried it.
+- **Street View**: a Maps URL (`map_action=pano&viewpoint=lat,lng`), no key, opens Google's site. Google Maps Platform
+  terms forbid showing its Street View imagery on the same screen as a non-Google map, so no embedded panorama.
+- **Compared**: Mapbox GL JS (free at our traffic, needs a token), Google Maps JS (in-page Street View allowed; billing
+  account, key, vendor tie-in), CesiumJS with Google Photorealistic 3D Tiles (best looking, too heavy for phones, which
+  are about half the views). Chosen: no key, no cost, no secret, no vendor terms.
+- **Spike shortcut**: `map.js` runs unchanged on a hidden Leaflet map and `static/js/map3d.js` draws over it, reusing
+  each Leaflet marker's label and click handler. Adopting means replacing Leaflet, not keeping both.
+- **Not in the 3D view**: the chat, neighbourhood mode, the drag limit around the listings; the active map.
+- **Fallback**: without WebGL, or if the library or tile style does not load, the Leaflet map stays on screen.
+- **Risks**: OpenFreeMap is a free service with no guarantee (fallback: self-hosted Protomaps PMTiles); it receives
+  visitors' tile requests, as OpenStreetMap does today, so `/privacy` should be checked before adoption. Many buildings
+  have no height in OpenStreetMap and are drawn low.
+- **Measured** (local server, headless Chrome, RTX 2060, median of 3 cold loads): pins visible in 1.6 s against 0.5 s
+  for Leaflet on desktop, 3.7 s against 1.5 s in a phone simulation (4x CPU slowdown, 10 Mbps, 390 px); the spike also
+  loads Leaflet first. Dragging held 57 to 60 fps on both. A real mid-range phone: TBD.
+- **Status**: spike on branch `3d_map`; not merged

@@ -18,7 +18,8 @@ EXCLUDE_STATIC = {"js/map.js", "js/neighbourhoods.js", "js/active.js", "js/mapbo
                   "js/account.js", "css/account.css", "js/favourites.js", "css/favourites.css",   # + favourites (D53)
                   "js/searches.js", "js/savesearch.js",                                           # + saved searches (D54)
                   "js/accountnav.js", "css/accountnav.css",                                       # + account entry (D56)
-                  "js/drawshape.js", "js/drawarea.js", "css/drawarea.css"}                                           # + drawn area (D59)
+                  "js/drawshape.js", "js/drawarea.js", "css/drawarea.css",                                         # + drawn area (D59)
+                  "js/map3d.js", "css/map3d.css"}                                                                  # + 3D spike (D64)
 
 # The real-estate dashboard runs on Azure (Container App ca-alexis-web) under its own domain. The published menu links
 # there; change this one line if the address changes.
